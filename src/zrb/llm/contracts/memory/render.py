@@ -176,7 +176,7 @@ def render_core_note(budget: CoreBudget) -> str:
 
 
 def render_core(facts: Sequence[Fact], today: str = "") -> str:
-    """`core.md`: pinned facts under `## Always`, open loops under `## Open loops`.
+    """Projected core: pinned facts under `## Always`, open loops under `## Open loops`.
 
     Diary entries never reach it — a day is a page, not a standing belief — and a
     retired fact leaves it, which is what makes `forget` visible in the next
@@ -185,12 +185,20 @@ def render_core(facts: Sequence[Fact], today: str = "") -> str:
     *today* is an ISO day, and an open loop untouched for longer than
     `_LOOP_AGE_MARKER_DAYS` says how many days that is. It is a parameter rather
     than a call to `date.today()` so a render stays a pure function of its
-    arguments: the tests pin bytes, and the copy written to `core.md` passes no
-    day at all, because an age is something a reader of the block acts on and a
-    file does not. The count is derived from the claim's own `updated` and never
-    stored, so it cannot disagree with the file beside it. A caller deciding the
-    cap measures `render_widest_core`, since an age only grows.
+    arguments: the tests pin bytes. The count is derived from the claim's own
+    `updated` and never stored, so it cannot disagree with the file beside it. A
+    caller deciding the cap measures `render_widest_core`, since an age only
+    grows.
     """
+    return _render_core_with_headings(facts, today, ALWAYS_HEADING, LOOPS_HEADING)
+
+
+def _render_core_with_headings(
+    facts: Sequence[Fact],
+    today: str,
+    always_heading: str,
+    loops_heading: str,
+) -> str:
     pinned = sorted(
         (fact for fact in facts if _is_pinned_fact(fact)),
         key=lambda fact: fact.id,
@@ -202,13 +210,18 @@ def render_core(facts: Sequence[Fact], today: str = "") -> str:
     )
     blocks: list[str] = []
     if pinned:
-        blocks.append(_section(ALWAYS_HEADING, [_entry(fact) for fact in pinned]))
+        blocks.append(_section(always_heading, [_entry(fact) for fact in pinned]))
     if loops:
-        blocks.append(_section(LOOPS_HEADING, [_entry(fact, today) for fact in loops]))
+        blocks.append(_section(loops_heading, [_entry(fact, today) for fact in loops]))
     return "\n\n".join(blocks)
 
 
-def render_widest_core(facts: Sequence[Fact]) -> str:
+def render_widest_core(
+    facts: Sequence[Fact],
+    *,
+    always_heading: str = ALWAYS_HEADING,
+    loops_heading: str = LOOPS_HEADING,
+) -> str:
     """The core drawn on its latest day: the widest this store can ever render.
 
     An age marker is drawn from the day of the render rather than stored, so
@@ -222,10 +235,14 @@ def render_widest_core(facts: Sequence[Fact]) -> str:
     costs the same either way.
 
     This is a measure, not a view. The ages in it are nobody's today, so what a
-    caller writes or injects stays `render_core` — with the real day for the
-    block, and with none for `core.md`.
+    caller injects stays `render_core` / `render_scoped_core_view` with the real
+    day.
     """
-    return render_core(facts, _WIDEST_AGE_DAY)
+    if always_heading == ALWAYS_HEADING and loops_heading == LOOPS_HEADING:
+        return render_core(facts, _WIDEST_AGE_DAY)
+    return _render_core_with_headings(
+        facts, _WIDEST_AGE_DAY, always_heading, loops_heading
+    )
 
 
 @dataclass(frozen=True)
@@ -419,17 +436,6 @@ def render_scoped_core_view(
         scope,
         global_offset,
         project_offset,
-    )
-
-
-def render_widest_scoped_core_view(
-    facts: Sequence[Fact],
-    cap: int,
-    active_scope: str = GLOBAL_SCOPE,
-) -> CoreView:
-    """Two-tier projection drawn at ``_WIDEST_AGE_DAY`` for write-time cap checks."""
-    return render_scoped_core_view(
-        facts, cap=cap, today=_WIDEST_AGE_DAY, active_scope=active_scope
     )
 
 

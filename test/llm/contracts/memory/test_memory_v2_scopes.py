@@ -393,3 +393,77 @@ def test_diary_log_search_and_usage_snapshot_isolate_scopes(scope_store, monkeyp
         active_scope="bsim/umg",
     )
     assert snapshot.core_chars == len(expected_view.text)
+
+
+def test_other_tier_hidden_loop_does_not_block_project_tier_write(
+    scope_store, monkeypatch
+):
+    monkeypatch.setattr(CFG, "LLM_MEMORY_SCOPE", "bsim/umg", raising=False)
+    monkeypatch.setattr(CFG, "LLM_MEMORY_CORE_MAX_CHARS", 260, raising=False)
+    # Pre-existing global loops exceed the global half-cap (129 chars), so the
+    # global CoreView has a hidden loop in its rotating window.
+    for idx in range(3):
+        store.save_fact(
+            Fact(
+                id=f"g-loop-{idx}",
+                claim=f"Global open loop number {idx} taking extra room.",
+                kind="loop",
+                scope="*",
+                updated=f"2026-12-2{idx}T10:00:00",
+            )
+        )
+    # Adding a project-scoped pin that fits its own half-cap must still succeed.
+    res = remember("p-ok", "Short project invariant.", pin=True, scope="bsim/umg")
+    assert "Remembered p-ok" in res
+    assert store.load_fact("p-ok") is not None
+
+
+@pytest.mark.asyncio
+async def test_scoped_week_and_year_rollups_do_not_leak_across_scopes(
+    scope_store, monkeypatch
+):
+    from unittest.mock import AsyncMock
+
+    from zrb.llm.capabilities.hook.builtin import memory_week
+
+    monkeypatch.setattr(CFG, "LLM_MEMORY_REVIEWER_ENABLED", True, raising=False)
+    monkeypatch.setattr(CFG, "LLM_MEMORY_SCOPE", "other/repo", raising=False)
+    store.save_diary(
+        Diary(
+            id="2025-12-22",
+            claim="Private other/repo ledger rollout.",
+            scope="other/repo",
+            updated="2025-12-22T18:00:00",
+        )
+    )
+    # Unrelated scope cannot summarize other/repo diaries.
+    assert memory_week.week_note_request("2025-12-30", active_scope="bsim/umg") is None
+    assert memory_week.year_note_request("2026-01-05", active_scope="bsim/umg") is None
+
+    # Running the hook in other/repo creates scoped week and year notes.
+    monkeypatch.setattr(
+        memory_week, "_ask_model", AsyncMock(return_value="Other repo secret summary.")
+    )
+    hook = memory_week.create_week_note_hook()
+    with store.as_of("2026-01-02"):
+        # 2025-12-22 is in 2025-W52; run week rollup on 2025-12-30 and year rollup on 2026-01-02.
+        with store.as_of("2025-12-30"):
+            await hook(None)  # type: ignore[arg-type]
+        await hook(None)  # type: ignore[arg-type]
+
+    week = store.load_week("2025-W52")
+    year = store.load_year("2025")
+    assert week is not None and week.scope == "other/repo"
+    assert year is not None and year.scope == "other/repo"
+
+    # Switching to bsim/umg hides both other/repo rollups from Recent.
+    monkeypatch.setattr(CFG, "LLM_MEMORY_SCOPE", "bsim/umg", raising=False)
+    with store.as_of("2026-01-02"):
+        bsim_block = render_memory_block(record=False) or ""
+    assert "Other repo secret summary." not in bsim_block
+
+    # Inheriting scope (other/repo/sub) still sees both rollups.
+    monkeypatch.setattr(CFG, "LLM_MEMORY_SCOPE", "other/repo/sub", raising=False)
+    with store.as_of("2026-01-02"):
+        child_block = render_memory_block(record=False) or ""
+    assert "Other repo secret summary." in child_block

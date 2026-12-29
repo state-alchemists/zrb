@@ -604,13 +604,16 @@ def load_weeks() -> dict[str, WeekNote]:
     return notes
 
 
-def latest_week_note(today_day: str | None = None) -> WeekNote | None:
+def latest_week_note(
+    today_day: str | None = None, *, active_scope: str | None = None
+) -> WeekNote | None:
     """The newest week note still worth showing, or ``None``.
 
     Only a finished week is a note: the week being lived through has its days,
     and a summary of four of them would be rewritten before it was read. The
     first note that is old enough to be stale ends the search, because the rest
-    are older still.
+    are older still. When *active_scope* is given, notes outside its scope
+    chain are skipped so project-scoped rollups never leak across projects.
     """
     current = _as_date(today_day) or date.today()
     for week, note in load_weeks().items():
@@ -620,6 +623,10 @@ def latest_week_note(today_day: str | None = None) -> WeekNote | None:
             continue
         if (current - ended).days > _WEEK_NOTE_MAX_AGE_DAYS:
             return None
+        if active_scope is not None and not is_scope_inherited(
+            note.scope, active_scope
+        ):
+            continue
         return note
     return None
 
@@ -659,12 +666,19 @@ def load_years() -> dict[str, YearNote]:
     return notes
 
 
-def latest_year_note(today_day: str | None = None) -> YearNote | None:
-    """The newest finished calendar year note, or ``None``."""
+def latest_year_note(
+    today_day: str | None = None, *, active_scope: str | None = None
+) -> YearNote | None:
+    """The newest finished calendar year note visible in *active_scope*, or ``None``."""
     current_year = (today_day or today())[:4]
     for year_id, note in load_years().items():
-        if year_id < current_year:
-            return note
+        if year_id >= current_year:
+            continue
+        if active_scope is not None and not is_scope_inherited(
+            note.scope, active_scope
+        ):
+            continue
+        return note
     return None
 
 

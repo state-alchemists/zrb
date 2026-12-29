@@ -134,19 +134,24 @@ def _write_fact_locked(
     active_scope = resolve_active_scope()
     target_scope = fact.scope if fact.scope != GLOBAL_SCOPE else active_scope
     scoped_active = _facts_in_scope(active, target_scope)
-    # Render widest flat copy under the lock (preserving the render-under-lock
-    # contract) and validate against the exact two-tier scoped projection. Core
-    # memory is projected dynamically at runtime rather than persisted to disk,
-    # so concurrent sessions across scopes never overwrite each other.
-    flat_core = render.render_widest_core(scoped_active)
-    widest_view = render.render_widest_scoped_core_view(
-        scoped_active, limit, target_scope
+    # Enforce the cap on *fact*'s own tier at widest loop age without inspecting
+    # rotating CoreView.hidden (so pre-existing hidden loops in the other tier
+    # never block a valid write). Core memory is projected dynamically at
+    # runtime rather than persisted to disk, so concurrent sessions across
+    # scopes never overwrite each other.
+    measured, tier_limit = _measure_tier_budget(
+        fact, scoped_active, target_scope, limit
     )
-    if occupied and _is_overflowing_projected_core(fact, widest_view):
-        return _core_overflow_refusal(fact, scoped_active, target_scope)
+    if occupied and measured > tier_limit:
+        return _core_overflow_refusal(fact, measured, tier_limit, target_scope)
+    projected_len = len(
+        render.render_scoped_core_view(
+            scoped_active, limit, store.today(), target_scope
+        ).text
+    )
     store.save_fact(fact)
     store.git_commit(f"remember: {fact.id}")
-    return _describe_write(fact, len(widest_view.text or flat_core), active_scope)
+    return _describe_write(fact, projected_len, active_scope)
 
 
 def _merge_fact(
@@ -241,47 +246,46 @@ def _facts_in_scope(facts: list[Fact], target_scope: str) -> list[Fact]:
     return [item for item in facts if is_scope_inherited(item.scope, target_scope)]
 
 
-def _is_overflowing_projected_core(fact: Fact, view: render.CoreView) -> bool:
-    if view.pins_cut > 0 or bool(view.hidden) or len(view.text) > view.cap:
-        return True
-    included = {item.id for item in (*view.pins, *view.shown)}
-    return fact.id not in included
-
-
-def _measure_tier_overflow(
+def _measure_tier_budget(
     fact: Fact, scoped_active: list[Fact], target_scope: str, limit: int
 ) -> tuple[int, int]:
-    if target_scope != GLOBAL_SCOPE:
-        global_facts = [
-            f for f in scoped_active if normalize_scope(f.scope) == GLOBAL_SCOPE
-        ]
-        project_facts = [
-            f for f in scoped_active if normalize_scope(f.scope) != GLOBAL_SCOPE
-        ]
-        if global_facts and project_facts:
-            is_global = normalize_scope(fact.scope) == GLOBAL_SCOPE
-            tier_facts = global_facts if is_global else project_facts
-            usable = max(0, limit - 2)
-            tier_limit = usable // 2 if is_global else usable - (usable // 2)
-            tier_len = len(render.render_widest_core(tier_facts))
-            if not is_global:
-                tier_len += len(f" — {target_scope}")
-            return tier_len, tier_limit
-    return len(render.render_widest_core(scoped_active)), limit
+    """Return ``(measured_chars, tier_limit)`` for *fact*'s own core tier."""
+    if target_scope == GLOBAL_SCOPE:
+        return len(render.render_widest_core(scoped_active)), limit
+    global_facts = [
+        f for f in scoped_active if normalize_scope(f.scope) == GLOBAL_SCOPE
+    ]
+    project_facts = [
+        f for f in scoped_active if normalize_scope(f.scope) != GLOBAL_SCOPE
+    ]
+    always_h = f"{render.ALWAYS_HEADING} — {target_scope}"
+    loops_h = f"{render.LOOPS_HEADING} — {target_scope}"
+    global_text = render.render_widest_core(global_facts)
+    project_text = render.render_widest_core(
+        project_facts, always_heading=always_h, loops_heading=loops_h
+    )
+    is_global = normalize_scope(fact.scope) == GLOBAL_SCOPE
+    if global_text and project_text:
+        usable = max(0, limit - 2)
+        half = usable // 2
+        if is_global:
+            return len(global_text), half
+        return len(project_text), usable - half
+    return (len(global_text) if is_global else len(project_text)), limit
 
 
 def _core_overflow_refusal(
-    fact: Fact, scoped_active: list[Fact], target_scope: str = GLOBAL_SCOPE
+    fact: Fact,
+    measured: int,
+    tier_limit: int,
+    target_scope: str = GLOBAL_SCOPE,
 ) -> str:
     """The refusal: what did not fit, by how much, and what to do about it."""
     limit = CFG.LLM_MEMORY_CORE_MAX_CHARS
-    measured, tier_limit = _measure_tier_overflow(
-        fact, scoped_active, target_scope, limit
-    )
     previous = render.render_scoped_core_view(
         store.load_facts(), limit, store.today(), target_scope
     ).text
-    deficit = max(1, measured - tier_limit)
+    deficit = measured - tier_limit
     return (
         f"[SYSTEM SUGGESTION]: adding `{fact.id}` brings the memory core to "
         f"{measured}/{tier_limit} characters with every open loop's age marker at "

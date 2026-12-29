@@ -286,6 +286,7 @@ class Diary:
 _WEEK_FIELDS = (
     "id",
     "kind",
+    "scope",
     "claim",
     "status",
     "source",
@@ -305,6 +306,7 @@ class WeekNote:
 
     id: str
     claim: str
+    scope: str = GLOBAL_SCOPE
     status: str = STATUS_ACTIVE
     source: str = ""
     updated: str = ""
@@ -319,6 +321,7 @@ class WeekNote:
         values = {
             "id": self.id,
             "kind": KIND_WEEK,
+            "scope": normalize_scope(self.scope),
             "claim": self.claim,
             "status": self.status,
             "source": self.source,
@@ -336,6 +339,7 @@ class WeekNote:
         return cls(
             id=week,
             claim=claim,
+            scope=normalize_scope(front.get("scope", GLOBAL_SCOPE)),
             status=front.get("status", STATUS_ACTIVE).strip() or STATUS_ACTIVE,
             source=front.get("source", "").strip(),
             updated=front.get("updated", "").strip(),
@@ -348,6 +352,7 @@ class YearNote:
 
     id: str
     claim: str
+    scope: str = GLOBAL_SCOPE
     status: str = STATUS_ACTIVE
     source: str = ""
     updated: str = ""
@@ -362,6 +367,7 @@ class YearNote:
         values = {
             "id": self.id,
             "kind": KIND_YEAR,
+            "scope": normalize_scope(self.scope),
             "claim": self.claim,
             "status": self.status,
             "source": self.source,
@@ -379,6 +385,7 @@ class YearNote:
         return cls(
             id=year,
             claim=claim,
+            scope=normalize_scope(front.get("scope", GLOBAL_SCOPE)),
             status=front.get("status", STATUS_ACTIVE).strip() or STATUS_ACTIVE,
             source=front.get("source", "").strip(),
             updated=front.get("updated", "").strip(),

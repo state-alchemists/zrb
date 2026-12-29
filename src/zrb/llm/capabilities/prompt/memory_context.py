@@ -250,8 +250,8 @@ def _render_recent(
                 CFG.LLM_MEMORY_RECENT_LOG_LINES, active_scope=active_scope
             ),
             previous_entry=visible_previous,
-            week_note=store.latest_week_note(today_day),
-            year_note=store.latest_year_note(today_day),
+            week_note=store.latest_week_note(today_day, active_scope=active_scope),
+            year_note=store.latest_year_note(today_day, active_scope=active_scope),
             handover_scope=handover_scope,
             handover_text=handover_text,
             v1_layout=v1_layout,
