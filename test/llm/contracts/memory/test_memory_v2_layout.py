@@ -259,3 +259,66 @@ def test_v2_contract_and_diary_errors_use_journal_days_paths(v2_store, monkeypat
     )
     assert "`journal/days/2026-12-28.md`" in stale
     assert "`diary/2026-12-28.md`" not in stale
+
+
+def test_lock_timeout_on_prepare_does_not_let_v2_write_shadow_v1(tmp_path, monkeypatch):
+    from contextlib import contextmanager
+
+    from zrb.util.file_lock import FileLockTimeout
+
+    notes = tmp_path / "llm-notes"
+    v1 = notes / "memory-v1"
+    v2 = notes / "memory-v2"
+    (v1 / "facts").mkdir(parents=True)
+    (v1 / "facts" / "deploy-port.md").write_text(
+        "---\nid: deploy-port\nkind: fact\nclaim: Staging SSH is port 2222.\n"
+        "status: active\npin: true\ntags: staging\nupdated: 2026-12-20T10:00:00\n"
+        "---\nOriginal body.\n",
+        encoding="utf-8",
+    )
+    (v1 / "facts" / "other-v1.md").write_text(
+        "---\nid: other-v1\nkind: fact\nclaim: Other migrated claim.\n"
+        "status: active\nupdated: 2026-12-20T10:00:00\n---\n",
+        encoding="utf-8",
+    )
+
+    monkeypatch.setattr(CFG, "LLM_NOTES_DIR", str(notes), raising=False)
+    monkeypatch.setattr(CFG, "LLM_MEMORY_DIR", str(v2), raising=False)
+    monkeypatch.setattr(CFG, "LLM_MEMORY_GIT_ENABLED", False, raising=False)
+    monkeypatch.setattr(CFG, "LLM_MEMORY_LOCK_TIMEOUT", 0.5, raising=False)
+
+    real_lock = store.hold_file_lock
+    fail_remaining = {"count": 3}
+
+    @contextmanager
+    def flaky_lock(path, timeout=30.0):
+        if fail_remaining["count"] > 0:
+            fail_remaining["count"] -= 1
+            raise FileLockTimeout(path, timeout)
+        with real_lock(path, timeout=timeout):
+            yield
+
+    monkeypatch.setattr(store, "hold_file_lock", flaky_lock)
+
+    # 1. Startup times out waiting for the lock: read degrades cleanly, no write happens.
+    paths.prepare()
+    assert not paths.is_v2_converted()
+    assert store.load_fact("deploy-port") is None
+
+    # 2. A write while lock is still held (both prepare + locked time out) is refused.
+    refused = remember("deploy-port", "Staging SSH is port 2223.")
+    assert "lock was not free" in refused
+    assert store.load_fact("deploy-port") is None
+
+    # 3. Exact race: prepare() times out once, then store.locked() acquires the lock.
+    # store.locked() must run v1->v2 migration BEFORE yielding to Remember so v1
+    # metadata (pin, tags) and sibling v1 facts are never shadowed or skipped.
+    fail_remaining["count"] = 1
+    remember("deploy-port", "Staging SSH is port 2223.")
+    assert paths.is_v2_converted()
+    updated = store.load_fact("deploy-port")
+    assert updated is not None
+    assert updated.claim == "Staging SSH is port 2223."
+    assert updated.pin is True
+    assert updated.tags == ("staging",)
+    assert store.load_fact("other-v1") is not None

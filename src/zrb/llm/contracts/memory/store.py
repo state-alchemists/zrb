@@ -151,10 +151,18 @@ def write_document(path: str, content: str) -> None:
 
 
 @contextmanager
-def locked() -> Iterator[None]:
-    """Hold the store's write lock. Taken *before* the read, always."""
+def locked(*, migrate: bool = True) -> Iterator[None]:
+    """Hold the store's write lock. Taken *before* the read, always.
+
+    When a pending ``memory-v1 -> memory-v2`` migration has not completed yet
+    (for example because an earlier read timed out waiting for the lock), the
+    migration runs under this lock before yielding so no normal v2 write can
+    shadow an unmigrated v1 entry.
+    """
     paths.ensure_store()
     with hold_file_lock(paths.lock_path(), timeout=CFG.LLM_MEMORY_LOCK_TIMEOUT):
+        if migrate and paths.should_convert_v2():
+            paths.convert_v2_locked()
         yield
 
 

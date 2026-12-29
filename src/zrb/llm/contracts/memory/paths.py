@@ -377,6 +377,16 @@ def _checked_name(name: str) -> str:
     return name
 
 
+def convert_v2_locked() -> None:
+    """Run ``memory-v1 -> memory-v2`` migration while the caller holds the lock."""
+    if not should_convert_v2():
+        return
+    # Deferred: the migration reads the store, and the store reads this module.
+    from zrb.llm.contracts.memory import migrate_v2
+
+    migrate_v2.convert_v1_if_needed_locked()
+
+
 def _convert_once() -> None:
     """Migrate ``memory-v1`` (preferred) or unconverted legacy notes at most once."""
     if should_convert_v2():

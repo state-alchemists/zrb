@@ -62,7 +62,7 @@ def migrate_v1_to_v2(
     if dry_run:
         return _migrate_v1_to_v2_locked(v1_dir, dry_run=True)
     paths.ensure_store()
-    with store.locked():
+    with store.locked(migrate=False):
         return _migrate_v1_to_v2_locked(v1_dir, dry_run=False)
 
 
@@ -99,18 +99,23 @@ def convert_v1_if_needed() -> None:
     if not paths.should_convert_v2():
         return
     paths.ensure_store()
-    with store.locked():
-        if paths.is_v2_converted():
-            return
-        report = _migrate_v1_to_v2_locked(paths.v1_memory_dir(), dry_run=False)
-        if report.skipped_files:
-            CFG.LOGGER.warning(
-                "Memory v2 migration skipped %d unreadable v1 file(s); leaving "
-                "`.version-v2` unset so the next startup retries.",
-                len(report.skipped_files),
-            )
-            return
-        paths.mark_v2_converted()
+    with store.locked(migrate=False):
+        convert_v1_if_needed_locked()
+
+
+def convert_v1_if_needed_locked() -> None:
+    """Migrate ``memory-v1`` into ``memory-v2`` while the caller holds the lock."""
+    if not paths.should_convert_v2():
+        return
+    report = _migrate_v1_to_v2_locked(paths.v1_memory_dir(), dry_run=False)
+    if report.skipped_files:
+        CFG.LOGGER.warning(
+            "Memory v2 migration skipped %d unreadable v1 file(s); leaving "
+            "`.version-v2` unset so the next startup retries.",
+            len(report.skipped_files),
+        )
+        return
+    paths.mark_v2_converted()
 
 
 def _write_v2_artifacts(
