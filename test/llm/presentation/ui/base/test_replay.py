@@ -57,6 +57,57 @@ def test_replay_plain_user_message_has_no_live_context_output():
     assert "live_context" not in kinds
 
 
+def test_replay_keeps_each_prompt_time():
+    from datetime import datetime, timezone
+
+    old = datetime(2026, 12, 28, 10, 26, tzinfo=timezone.utc)
+    new = datetime(2026, 12, 29, 1, 1, tzinfo=timezone.utc)
+    message = SimpleNamespace(
+        kind="request",
+        timestamp=new,
+        parts=[
+            SimpleNamespace(
+                part_kind="user-prompt",
+                content="old request",
+                timestamp=old,
+            ),
+            SimpleNamespace(
+                part_kind="user-prompt",
+                content="new request",
+                timestamp=new,
+            ),
+        ],
+    )
+    ui = MockUI()
+
+    ui.replay_history([message])
+
+    rendered = " ".join(text for text, _kind in ui.calls)
+    assert f"💬 {old.strftime('%H:%M')} >> old request" in rendered
+    assert f"💬 {new.strftime('%H:%M')} >> new request" in rendered
+
+
+def test_replay_prompt_without_its_own_time_uses_the_message_time():
+    from datetime import datetime, timezone
+
+    when = datetime(2026, 12, 11, 1, 20, tzinfo=timezone.utc)
+    message = SimpleNamespace(
+        kind="request",
+        timestamp=when,
+        parts=[
+            SimpleNamespace(
+                part_kind="user-prompt", content="make it green", timestamp=None
+            )
+        ],
+    )
+    ui = MockUI()
+
+    ui.replay_history([message])
+
+    rendered = " ".join(text for text, _kind in ui.calls)
+    assert f"💬 {when.strftime('%H:%M')} >> make it green" in rendered
+
+
 def test_replay_strips_live_context_and_renders_it_faint():
     ui = MockUI()
     content = "hello there\n\n<live-context>\n- Time: now\n</live-context>"

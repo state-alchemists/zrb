@@ -39,6 +39,42 @@ def test_a_text_part_with_no_content_drops_the_message_that_held_it():
     assert sanitize_history(data) == []
 
 
+def test_a_request_lends_its_time_to_a_prompt_that_has_none():
+    data = [
+        {
+            "kind": "request",
+            "timestamp": "2026-01-01T00:00:00Z",
+            "parts": [
+                {"part_kind": "user-prompt", "content": "older prompt"},
+                {
+                    "part_kind": "user-prompt",
+                    "content": "already timed",
+                    "timestamp": "2026-01-02T00:00:00Z",
+                },
+            ],
+        }
+    ]
+
+    repaired = sanitize_history(data)
+
+    assert repaired[0]["parts"][0]["timestamp"] == "2026-01-01T00:00:00Z"
+    assert repaired[0]["parts"][1]["timestamp"] == "2026-01-02T00:00:00Z"
+
+
+def test_a_request_without_a_time_leaves_its_prompt_without_one():
+    """No message time means no part time is invented in the stored payload."""
+    data = [
+        {
+            "kind": "request",
+            "parts": [{"part_kind": "user-prompt", "content": "older prompt"}],
+        }
+    ]
+
+    repaired = sanitize_history(data)
+
+    assert "timestamp" not in repaired[0]["parts"][0]
+
+
 def test_a_message_that_still_has_a_part_is_kept():
     data = [
         {"kind": "request", "parts": [{"part_kind": "user-prompt", "content": "hi"}]}

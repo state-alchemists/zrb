@@ -2,6 +2,7 @@
 
 from collections.abc import Callable, Sequence
 from dataclasses import replace
+from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any
 
 from zrb.context.any_context import zrb_print
@@ -15,8 +16,10 @@ from zrb.llm.contracts.shared.message import (
 from zrb.llm.contracts.shared.message_text import render_verbatim_messages
 from zrb.llm.contracts.util.history_text import format_multimodal_item
 from zrb.llm.contracts.util.synthetic_part import (
+    KIND_OPENING_MARKER,
     KIND_SUMMARY,
     KIND_VERBATIM_TAIL,
+    OPENING_MARKER,
     VERBATIM_TAIL_HEADER,
     create_synthetic_request,
     is_reattach_part,
@@ -65,12 +68,14 @@ def assemble_summarized_history(
     structured_tail: "list[ModelMessage]",
     limiter: "LLMLimiter",
 ) -> list[Any]:
-    """Join the summary, the opening user turn, the re-attached skills, the
-    rendered recent tail, and any still-unresolved tool call.
+    """Join the summary, the historical-opening marker, the opening user turn,
+    the re-attached skills, the rendered recent tail, and any still-unresolved
+    tool call.
 
     The opening user turn holds the original goal and is kept as the session's
-    first genuine prompt alone (see `_opening_turn`); `to_keep` only
-    decides whether that turn already appears further down.
+    first genuine prompt alone (see `_opening_turn`); a labelled marker before
+    it says that it is history rather than the turn that just arrived. `to_keep`
+    only decides whether that turn already appears further down.
     Skill bodies the summarized messages carried do not survive as messages, so
     the newest block per skill is re-attached (see
     `zrb.llm.capabilities.skill.reattach`), measured with the run's own
@@ -90,6 +95,7 @@ def assemble_summarized_history(
     kept = list(to_keep)
     if opening is not None and all(m is not opening[0] for m in to_keep):
         opening_turn = _opening_turn(*opening)
+        result.append(create_synthetic_request(OPENING_MARKER, KIND_OPENING_MARKER))
         result.append(opening_turn)
         kept.append(opening_turn)
     dropped = [m for m in messages if all(m is not surviving for surviving in kept)]
@@ -110,7 +116,10 @@ def create_summary_model_request(summary_content: str) -> "ModelMessage":
     `render_summary_content`, which measures it against the cap as well;
     rebuilding it here would count it twice and change the text the cap approved.
     """
-    return create_synthetic_request(summary_content, KIND_SUMMARY)
+    return replace(
+        create_synthetic_request(summary_content, KIND_SUMMARY),
+        timestamp=datetime.now(timezone.utc),
+    )
 
 
 def create_verbatim_tail_model_request(text: str) -> "ModelMessage":

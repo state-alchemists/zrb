@@ -57,23 +57,69 @@ def test_model_request_to_text_media_parts():
     assert "[Document URL: http://doc]" in text
 
 
-def test_a_user_line_carries_the_time_the_message_was_stamped():
-    """A summary has to say when a question was asked; only the message knows."""
+def test_a_user_line_carries_the_time_its_part_was_stamped():
+    """A summary has to say when a question was asked; the part knows."""
     from datetime import datetime, timezone
 
+    when = datetime(2026, 12, 11, 1, 20, tzinfo=timezone.utc)
     stamped = ModelRequest(
-        parts=[UserPromptPart(content="make it green")],
-        timestamp=datetime(2026, 12, 11, 1, 20, tzinfo=timezone.utc),
+        parts=[UserPromptPart(content="make it green", timestamp=when)],
+        timestamp=when,
     )
-    shown = (
-        datetime(2026, 12, 11, 1, 20, tzinfo=timezone.utc)
-        .astimezone()
-        .strftime("%Y-%m-%d %H:%M")
-    )
+    shown = when.astimezone().strftime("%Y-%m-%d %H:%M")
     assert f"User [{shown}]: make it green" in message_to_text(stamped)
-    # Built by hand: no time, and no invented one.
+    # Built by hand with no message time: no invented time, whatever the part
+    # defaulted to.
     plain = ModelRequest(parts=[UserPromptPart(content="hi")])
     assert message_to_text(plain) == "User: hi"
+
+
+def test_an_unstamped_message_reads_without_a_time():
+    from datetime import datetime, timezone
+
+    when = datetime(2026, 12, 11, 1, 20, tzinfo=timezone.utc)
+    stamped = ModelRequest(
+        parts=[UserPromptPart(content="make it green", timestamp=when)],
+    )
+
+    assert message_to_text(stamped) == "User: make it green"
+
+
+def test_a_prompt_without_its_own_time_uses_the_message_time():
+    from datetime import datetime, timezone
+
+    when = datetime(2026, 12, 11, 1, 20, tzinfo=timezone.utc)
+    stamped = ModelRequest(
+        parts=[UserPromptPart(content="make it green", timestamp=None)],
+        timestamp=when,
+    )
+
+    assert (
+        f"User [{when.astimezone().strftime('%Y-%m-%d %H:%M')}]: make it green"
+        in message_to_text(stamped)
+    )
+
+
+def test_a_merged_message_keeps_each_user_prompts_own_time():
+    """Role alternation puts several prompts in one message; each keeps its time."""
+    from datetime import datetime, timezone
+
+    old = datetime(2026, 12, 28, 10, 26, tzinfo=timezone.utc)
+    new = datetime(2026, 12, 29, 1, 1, tzinfo=timezone.utc)
+    merged = ModelRequest(
+        parts=[
+            UserPromptPart(content="old request", timestamp=old),
+            UserPromptPart(content="new request", timestamp=new),
+        ],
+        timestamp=new,
+    )
+
+    text = message_to_text(merged)
+
+    old_shown = old.astimezone().strftime("%Y-%m-%d %H:%M")
+    new_shown = new.astimezone().strftime("%Y-%m-%d %H:%M")
+    assert f"User [{old_shown}]: old request" in text
+    assert f"User [{new_shown}]: new request" in text
 
 
 @pytest.mark.asyncio

@@ -18,9 +18,11 @@ from pydantic_ai.messages import (
 from zrb.llm.capabilities.history_manager.file_history_manager import FileHistoryManager
 from zrb.llm.contracts.shared.message import ensure_alternating_roles
 from zrb.llm.contracts.util.synthetic_part import (
+    KIND_OPENING_MARKER,
     KIND_REATTACH,
     KIND_SUMMARY,
     KIND_VERBATIM_TAIL,
+    OPENING_MARKER,
     PROVENANCE_KEY,
     REATTACH_HEADER,
     SUMMARY_END_MARKER,
@@ -28,6 +30,7 @@ from zrb.llm.contracts.util.synthetic_part import (
     VERBATIM_TAIL_HEADER,
     adopt_legacy_provenance,
     create_synthetic_request,
+    is_opening_marker_part,
     is_reattach_part,
     is_summary_part,
     is_synthetic_user_part,
@@ -51,6 +54,7 @@ def _compaction_output() -> list:
     return ensure_alternating_roles(
         [
             create_synthetic_request(SUMMARY, KIND_SUMMARY),
+            create_synthetic_request(OPENING_MARKER, KIND_OPENING_MARKER),
             _request("my first prompt"),
             create_synthetic_request(SKILLS, KIND_REATTACH),
             create_synthetic_request(TAIL, KIND_VERBATIM_TAIL),
@@ -65,9 +69,13 @@ def _kinds(message) -> list:
             "summary"
             if is_summary_part(part, message)
             else (
-                "tail"
-                if is_verbatim_tail_part(part, message)
-                else "reattach" if is_reattach_part(part, message) else "genuine"
+                "opening_marker"
+                if is_opening_marker_part(part, message)
+                else (
+                    "tail"
+                    if is_verbatim_tail_part(part, message)
+                    else "reattach" if is_reattach_part(part, message) else "genuine"
+                )
             )
         )
         for part in message.parts
@@ -87,6 +95,7 @@ def test_a_merge_keeps_each_part_known_for_what_it_is():
 
     assert _kinds(merged) == [
         "summary",
+        "opening_marker",
         "genuine",
         "reattach",
         "tail",
@@ -101,7 +110,14 @@ def test_provenance_survives_a_save_and_load(tmp_path):
 
     (loaded,) = FileHistoryManager(str(tmp_path)).load("s")
 
-    assert _kinds(loaded) == ["summary", "genuine", "reattach", "tail", "genuine"]
+    assert _kinds(loaded) == [
+        "summary",
+        "opening_marker",
+        "genuine",
+        "reattach",
+        "tail",
+        "genuine",
+    ]
 
 
 def test_provenance_survives_the_serialised_form_and_a_dropped_neighbour():
@@ -113,7 +129,13 @@ def test_provenance_survives_the_serialised_form_and_a_dropped_neighbour():
         restored, [p for p in restored.parts if p.content != "my first prompt"]
     )
 
-    assert _kinds(without_first_genuine) == ["summary", "reattach", "tail", "genuine"]
+    assert _kinds(without_first_genuine) == [
+        "summary",
+        "opening_marker",
+        "reattach",
+        "tail",
+        "genuine",
+    ]
 
 
 def test_a_user_prompt_that_looks_like_a_summary_is_genuine():
@@ -121,6 +143,7 @@ def test_a_user_prompt_that_looks_like_a_summary_is_genuine():
     typed = _request(SUMMARY)
     tail_typed = _request(TAIL)
     skills_typed = _request(SKILLS)
+    marker_typed = _request(OPENING_MARKER)
     already_compacted = ensure_alternating_roles(
         [create_synthetic_request(SUMMARY + " (earlier)", KIND_SUMMARY), typed]
     )
@@ -128,8 +151,46 @@ def test_a_user_prompt_that_looks_like_a_summary_is_genuine():
     assert not is_synthetic_user_part(typed.parts[0], typed)
     assert not is_synthetic_user_part(tail_typed.parts[0], tail_typed)
     assert not is_reattach_part(skills_typed.parts[0], skills_typed)
+    assert not is_opening_marker_part(marker_typed.parts[0], marker_typed)
+    assert not is_synthetic_user_part(marker_typed.parts[0], marker_typed)
     assert _kinds(already_compacted[0]) == ["summary", "genuine"]
     assert without_synthetic_parts(already_compacted)[0].parts[0].content == SUMMARY
+
+
+def test_an_opening_marker_is_synthetic_history_not_the_users_words():
+    message = ensure_alternating_roles(
+        [
+            create_synthetic_request(OPENING_MARKER, KIND_OPENING_MARKER),
+            _request("my first prompt"),
+        ]
+    )[0]
+
+    marker, opening = message.parts
+
+    assert is_opening_marker_part(marker, message)
+    assert is_synthetic_user_part(marker, message)
+    assert not is_synthetic_user_part(opening, message)
+    assert _kinds(message) == ["opening_marker", "genuine"]
+    assert without_synthetic_parts([message])[0].parts[0].content == "my first prompt"
+
+
+def test_a_user_prompt_equal_to_the_marker_stays_genuine():
+    message = ensure_alternating_roles(
+        [
+            create_synthetic_request(OPENING_MARKER, KIND_OPENING_MARKER),
+            _request(OPENING_MARKER),
+        ]
+    )[0]
+
+    marker, typed = message.parts
+
+    assert is_opening_marker_part(marker, message)
+    assert not is_opening_marker_part(typed, message)
+    assert is_synthetic_user_part(marker, message)
+    assert not is_synthetic_user_part(typed, message)
+    assert [part.content for part in without_synthetic_parts([message])[0].parts] == [
+        OPENING_MARKER
+    ]
 
 
 def test_removing_a_synthetic_part_forgets_it():

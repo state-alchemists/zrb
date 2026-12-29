@@ -83,7 +83,7 @@ async def test_summarize_fat_tool_results():
 
 
 def test_message_to_text():
-    req = ModelRequest(parts=[UserPromptPart(content="User input")])
+    req = ModelRequest(parts=[UserPromptPart(content="User input", timestamp=None)])
     res = ModelResponse(parts=[TextPart(content="Model output")])
 
     assert "User: User input" in message_to_text(req)
@@ -94,9 +94,10 @@ def test_message_to_text():
 def test_model_request_to_text_complex():
     parts = [
         SystemPromptPart(content="Sys prompt"),
-        UserPromptPart(content="Hello"),
+        UserPromptPart(content="Hello", timestamp=None),
         ToolReturnPart(content="Result", tool_name="calc", tool_call_id="1"),
         UserPromptPart(
+            timestamp=None,
             content=[
                 "Multi-part",
                 ImageUrl(url="http://img"),
@@ -105,7 +106,7 @@ def test_model_request_to_text_complex():
                 VideoUrl(url="http://video"),
                 DocumentUrl(url="http://doc"),
                 CachePoint(),
-            ]
+            ],
         ),
     ]
     req = ModelRequest(parts=parts)
