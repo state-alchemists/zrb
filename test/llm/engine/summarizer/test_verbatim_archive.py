@@ -6,6 +6,7 @@ file per conversation under `<LLM_HISTORY_DIR>/verbatim/`.
 """
 
 import os
+from datetime import datetime, timezone
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -87,6 +88,26 @@ def test_a_later_compaction_appends_a_second_section(tmp_path):
     assert "fix the parser" in text and "Looking at it." in text
     # The first section is still first: append-only, never a rewrite.
     assert text.index("fix the parser") < text.index("Looking at it.")
+
+
+def test_a_merged_message_keeps_each_prompt_its_own_time(tmp_path):
+    "The archive is the record of when the user said each thing."
+    old = datetime(2026, 12, 28, 10, 26, tzinfo=timezone.utc)
+    new = datetime(2026, 12, 29, 1, 1, tzinfo=timezone.utc)
+    merged = ModelRequest(
+        parts=[
+            UserPromptPart(content="old request", timestamp=old),
+            UserPromptPart(content="new request", timestamp=new),
+        ],
+        timestamp=new,
+    )
+    path = verbatim_archive_path("times", str(tmp_path))
+
+    archive_verbatim_history([merged], path=path)
+
+    text = open(path, encoding="utf-8").read()
+    assert f"User [{old.astimezone().strftime('%Y-%m-%d %H:%M')}]: old request" in text
+    assert f"User [{new.astimezone().strftime('%Y-%m-%d %H:%M')}]: new request" in text
 
 
 def test_nothing_to_archive_writes_nothing(tmp_path):

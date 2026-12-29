@@ -3,6 +3,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from pydantic_ai.messages import ModelRequest, ModelResponse, TextPart, UserPromptPart
 
+from zrb.llm.contracts.util.synthetic_part import OPENING_MARKER
 from zrb.llm.engine.summarizer import summarize_history
 
 
@@ -47,8 +48,8 @@ async def test_summarize_history_consecutive_user_messages():
             # The tail budget is 40% of the threshold: 24 tokens here, so the
             # last turn (m3, m4 — 20 tokens) is what stays verbatim — rendered
             # as text rather than kept as separate structured messages, so it
-            # merges into the same ModelRequest as the summary and the opening
-            # user turn (all three are ModelRequests).
+            # merges into the same ModelRequest as the summary, the opening
+            # marker and the opening user turn (all four are ModelRequests).
             limiter=limiter,
             conversational_token_threshold=60,
         )
@@ -56,9 +57,10 @@ async def test_summarize_history_consecutive_user_messages():
     assert len(new_history) == 1
     assert isinstance(new_history[0], ModelRequest)
 
-    assert len(new_history[0].parts) == 3
+    assert len(new_history[0].parts) == 4
     contents = [str(getattr(p, "content", "")) for p in new_history[0].parts]
     assert any("SYSTEM: Automated Context Restoration" in c for c in contents)
+    assert any(OPENING_MARKER in c for c in contents)
     assert any("User 1" in c for c in contents)
     assert any("User 2" in c for c in contents)
     assert any("AI 2" in c for c in contents)

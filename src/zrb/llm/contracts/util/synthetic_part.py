@@ -1,10 +1,11 @@
 """The turns a compaction writes, told apart from what a person typed.
 
-A compaction stores its summary, the recent messages it kept and the skills it
-re-attached as user turns, because that is what the model has to be handed. A
-reader that shows the conversation back — the replay, the input box's recall,
-the plain-text dump — and the next compaction, which must find the session's
-first genuine prompt, have to leave them out.
+A compaction stores its summary, the recent messages it kept, the marker before
+its re-appended opening and the skills it re-attached as user turns, because
+that is what the model has to be handed. A reader that shows the conversation
+back — the replay, the input box's recall, the plain-text dump — and the next
+compaction, which must find the session's first genuine prompt, have to leave
+them out.
 
 Which parts those are is recorded, not guessed. Whoever writes one registers it
 in the metadata of the `ModelRequest` that holds it (`PROVENANCE_KEY`): a map
@@ -60,6 +61,9 @@ KIND_VERBATIM_TAIL = "verbatim_tail"
 KIND_REATTACH = "reattach"
 """The skill blocks a compaction re-attached."""
 
+KIND_OPENING_MARKER = "opening_marker"
+"""The historical label a compaction writes before the re-appended opening."""
+
 SUMMARY_HEADER = "SYSTEM: Automated Context Restoration"
 """Behind a `#`, the first line of the turn a compaction writes instead of the
 history it replaced."""
@@ -80,6 +84,16 @@ VERBATIM_TAIL_HEADER = (
 REATTACH_HEADER = "Skills re-attached after compaction"
 """Behind a `#`, the first line of the turn carrying the skill blocks a
 compaction re-attached."""
+
+OPENING_MARKER = (
+    "# Original request (historical; kept for the goal, not the current turn)"
+)
+"""The line a compaction places before the re-appended opening prompt.
+
+The opening is the session's first prompt, not the turn that just arrived. The
+label tells the reader which one it is, so an old request is not answered again
+after a compaction.
+"""
 
 
 def create_synthetic_request(content: str, kind: str) -> "ModelRequest":
@@ -120,16 +134,25 @@ def is_verbatim_tail_part(part: object, message: object) -> bool:
     return synthetic_kind(part, message) == KIND_VERBATIM_TAIL
 
 
-def is_synthetic_user_part(part: object, message: object) -> bool:
-    """Whether compaction wrote *part* as history: a summary, or a rendered tail.
+def is_opening_marker_part(part: object, message: object) -> bool:
+    """Whether *part* is the historical label before a re-appended opening."""
+    return synthetic_kind(part, message) == KIND_OPENING_MARKER
 
-    Neither is something the user said. Both are what the model is handed, so
-    they belong in the history; a reader that shows the conversation back — the
+
+def is_synthetic_user_part(part: object, message: object) -> bool:
+    """Whether compaction wrote *part* as history: a summary, a marker or a tail.
+
+    None is something the user said. All are what the model is handed, so they
+    belong in the history; a reader that shows the conversation back — the
     replay, the recall of earlier messages — leaves them out, or a resumed
     session opens on a wall of its own transcript. The re-attached skill turn is
     separate (`is_reattach_part`): it is instructions the user did activate.
     """
-    return synthetic_kind(part, message) in (KIND_SUMMARY, KIND_VERBATIM_TAIL)
+    return synthetic_kind(part, message) in (
+        KIND_SUMMARY,
+        KIND_VERBATIM_TAIL,
+        KIND_OPENING_MARKER,
+    )
 
 
 def without_synthetic_parts(

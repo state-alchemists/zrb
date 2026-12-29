@@ -47,7 +47,7 @@ class BaseUIReplay:
                         kind="thinking",
                     )
                     announced_synthetic = True
-                self._replay_request_parts(parts, ts_display, pending_tool_calls)
+                self._replay_request_parts(parts, timestamp, pending_tool_calls)
             elif kind == "response":
                 self._base_ui.append_to_output(f"\n🤖 {ts_display}>>\n")
                 self._replay_response_parts(parts, pending_tool_calls)
@@ -65,7 +65,7 @@ class BaseUIReplay:
     def _replay_request_parts(
         self,
         parts: list,
-        ts_display: str,
+        message_timestamp: str,
         pending_tool_calls: dict[str, str],
     ) -> None:
         """Render parts of a replayed ModelRequest (user/tool-return/retry)."""
@@ -80,6 +80,11 @@ class BaseUIReplay:
                 # Multimodal content is a list of text and attachment items;
                 # `str()` on it would paste the attachment's bytes and the
                 # repr of every part into the transcript.
+                part_timestamp = (
+                    format_timestamp(getattr(part, "timestamp", None))
+                    or message_timestamp
+                )
+                ts_display = f"{part_timestamp} " if part_timestamp else ""
                 content, live_context = split_live_context(
                     render_user_prompt_content(getattr(part, "content", ""))
                 )

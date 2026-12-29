@@ -1,12 +1,13 @@
 """The opening turn a compaction re-appends is the session's first prompt alone.
 
 After a compaction, message 0 is the compaction's own turn: the summary, the
-opening, the re-attached skills and the rendered tail, merged into one request
-by `ensure_alternating_roles`, with the prompts the user typed next merged in
-behind them. Behaviour, not helpers: every test drives `summarize_history`
-through several compactions and reads the history it returns.
+historical marker, the opening, the re-attached skills and the rendered tail,
+merged into one request by `ensure_alternating_roles`, with the prompts the user
+typed next merged in behind them. Behaviour, not helpers: every test drives
+`summarize_history` through several compactions and reads the history it returns.
 """
 
+from datetime import datetime, timezone
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -20,6 +21,13 @@ from pydantic_ai.messages import (
 
 from zrb.llm.contracts.config.limiter import LLMLimiter
 from zrb.llm.contracts.shared.message import ensure_alternating_roles
+from zrb.llm.contracts.util.synthetic_part import (
+    OPENING_MARKER,
+    is_opening_marker_part,
+    is_reattach_part,
+    is_synthetic_user_part,
+)
+from zrb.llm.engine.summarizer import message_to_text
 from zrb.llm.engine.summarizer.history_summarizer import summarize_history
 from zrb.llm.engine.summarizer.history_summarizer.history_assembly import (
     assemble_summarized_history,
@@ -108,6 +116,14 @@ def _user_prompts(message) -> list:
     return [p for p in message.parts if isinstance(p, UserPromptPart)]
 
 
+def _genuine_user_prompts(message) -> list:
+    return [
+        p
+        for p in _user_prompts(message)
+        if not is_synthetic_user_part(p, message) and not is_reattach_part(p, message)
+    ]
+
+
 async def _compactions(count: int, **turn_options) -> list[list]:
     """The history after each of *count* successive compactions, each followed
     by new turns the way a session continues: the first new prompt arrives with
@@ -133,12 +149,43 @@ async def test_message_zero_holds_only_the_original_opening_after_three_compacti
 
     for history in snapshots:
         genuine = [
-            p
-            for p in _user_prompts(history[0])
-            if isinstance(p.content, str)
-            and not p.content.startswith(("# SYSTEM", "# Recent", "# Skills"))
+            p for p in _genuine_user_prompts(history[0]) if isinstance(p.content, str)
         ]
         assert [p.content for p in genuine] == [OPENING]
+
+
+@pytest.mark.asyncio
+async def test_each_compaction_labels_the_opening_as_history():
+    snapshots = await _compactions(3)
+
+    for history in snapshots:
+        prompts = _user_prompts(history[0])
+        texts = [str(p.content) for p in prompts]
+        assert texts.count(OPENING_MARKER) == 1
+        assert texts.index(OPENING_MARKER) < texts.index(OPENING)
+        markers = [p for p in prompts if is_opening_marker_part(p, history[0])]
+        assert len(markers) == 1
+        assert [p.content for p in _genuine_user_prompts(history[0])] == [OPENING]
+
+
+@pytest.mark.asyncio
+async def test_the_compacted_turn_keeps_the_openings_own_time():
+    old = datetime(2026, 12, 28, 10, 26, tzinfo=timezone.utc)
+    history = [
+        ModelRequest(
+            parts=[UserPromptPart(content=OPENING, timestamp=old)], timestamp=old
+        ),
+        ModelResponse(parts=[TextPart(content="on it")]),
+        *_turn("t0"),
+        *_turn("t1"),
+    ]
+
+    compacted = await _compress(history)
+
+    first = compacted[0]
+    assert first.timestamp is not None
+    shown = old.astimezone().strftime("%Y-%m-%d %H:%M")
+    assert f"User [{shown}]: {OPENING}" in message_to_text(first)
 
 
 @pytest.mark.asyncio
@@ -175,7 +222,7 @@ async def test_the_openings_own_attachment_becomes_a_one_line_placeholder():
 
     compacted = await _compress(history)
 
-    opening = _user_prompts(compacted[0])[1]
+    opening = _genuine_user_prompts(compacted[0])[0]
     assert isinstance(opening.content, str)
     assert OPENING in opening.content
     assert "[Binary Content: image/png]" in opening.content
@@ -242,11 +289,7 @@ async def test_the_skill_turn_a_compaction_wrote_is_not_carried_as_the_opening()
     snapshots = await _compactions(3, skill=True)
 
     for history in snapshots:
-        genuine = [
-            str(p.content)
-            for p in _user_prompts(history[0])
-            if not str(p.content).startswith(("# SYSTEM", "# Recent", "# Skills"))
-        ]
+        genuine = [str(p.content) for p in _genuine_user_prompts(history[0])]
         assert genuine == [OPENING]
 
 
