@@ -1,9 +1,10 @@
 """The turns waiting for a memory review, written as a session receipt.
 
 One page per conversation, `journal/sessions/<hash16>.md` (`paths.receipt_path`).
-It is a committed Markdown page rather than a machine-only JSON file: the store
+It is a Markdown page rather than a machine-only JSON file: the store
 is where what happened is said, and a receipt says it in the same shape as every
-other page — frontmatter, then one section per turn (`receipt.py`). A receipt
+other page — frontmatter, then one section per turn (`receipt.py`). It is
+gitignored all the same, because retention deletes it. A receipt
 holds no tool arguments and no tool results; what a turn was is distilled before
 it reaches the store.
 

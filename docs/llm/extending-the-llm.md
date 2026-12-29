@@ -434,7 +434,7 @@ The building blocks are in `zrb.llm.engine.summarizer`, all `async` except `spli
 
 ### Memory
 
-Long-term memory is a store of five file kinds — `facts/<id>.md`, `diary/<YYYY-MM-DD>.md`, `week/<YYYY-Www>.md`, `log/<YYYY-MM-DD>.md` and a generated `core.md` — that the agent writes through `Remember` and `Forget` and reads through `SearchMemory`. A reviewer Stop hook writes most of it from the turn's transcript, and separate hooks close a finished week and recall a claim whose name a prompt contains. How it is stored and when it reaches the model: [LLM Memory](../technical-specs/llm-memory.md). Knobs: [LLM Configuration → Memory & Notes Storage](../configuration/llm-context.md#memory--notes-storage).
+Long-term memory is a store of Markdown pages — `facts/<id>.md`, `journal/days/<YYYY-MM-DD>.md`, `journal/weeks/<YYYY-Www>.md`, `journal/years/<YYYY>.md`, `journal/archive/`, `journal/sessions/<hash16>.md` and `log/<YYYY-MM-DD>.md` — that the agent writes through `Remember` and `Forget` and reads through `SearchMemory`; the core a session opens with is projected from the pinned claims and open loops rather than written to a file. A reviewer Stop hook writes most of it from the turn's transcript, and separate hooks close a finished week and recall a claim whose name a prompt contains. How it is stored and when it reaches the model: [LLM Memory](../technical-specs/llm-memory.md). Knobs: [LLM Configuration → Memory & Notes Storage](../configuration/llm-context.md#memory--notes-storage).
 
 ---
 

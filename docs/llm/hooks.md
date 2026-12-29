@@ -364,11 +364,11 @@ A runnable version of this snippet is `security-review-agent-example` in `exampl
 
 ## Built-in Hooks
 
-Six hooks ship with zrb. All are registered in Python on every chat session, so they appear in no `hooks.json`. Their prompts are ordinary prompt files (`memory_reviewer`, `memory_week`, `finish_nudge`), overridable like any other — a file under `ZRB_LLM_PROMPT_DIR`, or a variable such as `ZRB_LLM_PROMPT_MEMORY_REVIEWER`.
+Nine hooks ship with zrb. All are registered in Python on every chat session, so they appear in no `hooks.json`. Their prompts are ordinary prompt files (`memory_reviewer`, `memory_week`, `finish_nudge`), overridable like any other — a file under `ZRB_LLM_PROMPT_DIR`, or a variable such as `ZRB_LLM_PROMPT_MEMORY_REVIEWER`.
 
 ### The memory reviewer
 
-A small sub-agent reads completed turns and writes what is durable: a fact, a correction, today's diary entry, or the day's handover. It runs asynchronously, so it never delays the response, and its normal answer is "nothing" — most turns teach nothing that outlives them. It reads them in batches: each run costs a prompt, tool rounds and reasoning whatever the turn held, so a completed turn waits until `ZRB_LLM_MEMORY_REVIEWER_BATCH_TURNS` of them (default 3) are pending and the reviewer reads those together, each under a `### Turn i of n` heading. Every turn is still reviewed; only the number of runs drops. See [Batching](#batching-the-reviewer) below.
+A small sub-agent reads completed turns and writes what is durable: a fact, a correction, today's diary entry, or the day's handover. It runs asynchronously, so it never delays the response, and its normal answer is "nothing" — most turns teach nothing that outlives them. It reads them in batches: each run costs a prompt, tool rounds and reasoning whatever the turn held, so a completed turn waits until `ZRB_LLM_MEMORY_REVIEWER_BATCH_TURNS` of them (default 3) are pending and the reviewer reads those together, each under a `### Receipt i of n` heading. Every turn is still reviewed; only the number of runs drops. See [Batching](#batching-the-reviewer) below.
 
 - **On** while memory is on (`ZRB_LLM_MEMORY_ENABLED`, default on) and the reviewer is (`ZRB_LLM_MEMORY_REVIEWER_ENABLED`, default on); its hook name is `memory-reviewer`.
 - **Never a lane's Stop.** A delegated sub-agent's run ends with its own `Stop`, and the reviewer fires on `Stop` — so it is gated on `event_data.nested_run` being false, the flag the finish gate also reads. Without that gate a lane's ending would be read as if it were a turn: a transcript nobody asked it to read, a small-model call, and possibly a claim out of a sub-agent's report.
@@ -388,7 +388,7 @@ A small sub-agent reads completed turns and writes what is durable: a fact, a co
 
 #### Batching the reviewer
 
-Waiting turns are kept on disk, one file per conversation under the memory store (`.state/pending/`, which git ignores, so a queue write is never a commit). A turn leaves the wait by one of six doors, and these are all of them:
+Waiting turns are kept on disk, one Markdown receipt page per conversation at `journal/sessions/<hash16>.md` — gitignored, owner-only, and pruned by `LLM_MEMORY_RECEIPT_RETENTION_DAYS` (3). `.state/` holds only the loop-rotation cursor and the entry cache. A turn leaves the wait by one of six doors, and these are all of them:
 
 | Door | When |
 |------|------|
@@ -401,9 +401,9 @@ Waiting turns are kept on disk, one file per conversation under the memory store
 
 The web chat reaches the last two doors too, per conversation (below).
 
-A turn is not gone when a door takes it: it leaves the file only when a review that read it has finished. A review that fails or is cancelled at its timeout leaves its turns at the front of the conversation's queue, and a backlog is reviewed in batches of at most the setting and never across a date.
+A turn is not gone when a door takes it: it leaves the queue only when a review that read it has finished. A review that fails or is cancelled at its timeout leaves its turns at the front of the conversation's queue, and a backlog is reviewed in batches of at most the setting and never across a date.
 
-The third to fifth doors are `memory-review-flush`, a fourth built-in hook with no model behind it. It is registered whatever the batch size: with a batch of one the reviewer reads each turn directly, and the flush still drains a queue an earlier run with a larger batch left. A sub-agent's `Stop`, compaction and idle spell carry `nested_run: true` and neither join nor flush the parent's turns.
+`memory-review-flush` covers the third to fifth doors, with no model behind it. It is registered whatever the batch size: with a batch of one the reviewer reads each turn directly, and the flush still drains a queue an earlier run with a larger batch left. A sub-agent's `Stop`, compaction and idle spell carry `nested_run: true` and neither join nor flush the parent's turns.
 
 **What a crash costs.** Nothing waiting is lost. A process that is killed (`kill -9`, a crash, a power cut) leaves its queue on disk, and the next process filed under the same conversation reviews it at its first door. A review claims its turns before it starts, naming its process and spending one of the turn's two attempts; another review skips a turn a running process holds, and a claim whose process has died is nobody's, so a review killed twice drops its turn instead of paying for it on every start. A quit that cuts a review counts the same way: quit twice while the same turn is under review and it is dropped, where before the quit usually let the review finish. A normal quit, Ctrl+C and a closed terminal that lets the process exit are the fifth door. With `ZRB_LLM_IDLE_COMPACTION_DELAY_MINUTES=0` the quiet-spell door is closed too. The one-line event log (`memory-event-log`) is written per turn and is not batched, so the day still records that the turn happened. A claim from a waiting turn reaches the store up to a batch later, so the next turns do not see it in their `<memory>` delta until then. The reviewer's timeout grows with the batch (`ZRB_LLM_HOOK_MEMORY_REVIEWER_TIMEOUT` for one turn, half that again for each extra), and so does the wait at the end of a one-shot run; the interactive quit waits `ZRB_HOOKS_EXIT_TIMEOUT` whatever the batch.
 
@@ -426,7 +426,7 @@ How an agent-type hook like this one is wired internally is traced in [LLM Chat 
 
 ### The interrupt log
 
-A cancelled turn has no completed transcript, so the reviewer — whose premise is one — stays out. A third hook, `memory-interrupt-log`, matches the `Stop` payload's `turn_cancelled` and writes the single line `the turn was cancelled`, with no model call. It covers Esc, Ctrl+C and Ctrl+D while a turn is running — and a send-now that has to fall back to cancelling the turn, because that turn is cut the same way and leaves no other line. It announces a cut turn once however many keys were pressed, and fires through a `MultiUI` parent's turn too.
+A cancelled turn has no completed transcript, so the reviewer — whose premise is one — stays out. `memory-interrupt-log` matches the `Stop` payload's `turn_cancelled` and writes the single line `the turn was cancelled`, with no model call. It covers Esc, Ctrl+C and Ctrl+D while a turn is running — and a send-now that has to fall back to cancelling the turn, because that turn is cut the same way and leaves no other line. It announces a cut turn once however many keys were pressed, and fires through a `MultiUI` parent's turn too.
 
 Both log hooks are registered whenever memory is on, independent of the reviewer's switch. The day's record is not the reviewer's business: a turn's line is written even with `ZRB_LLM_MEMORY_REVIEWER_ENABLED=off`; only the per-turn model call stops. Neither hook carries a timeout.
 
@@ -436,9 +436,9 @@ Both log hooks are registered whenever memory is on, independent of the reviewer
 
 ```
 ## Recent
-- Week (2026-W45): The week the store learned to reach for what it knew. [week/2026-W45.md]
+- Week (2026-W45): The week the store learned to reach for what it knew. [journal/weeks/2026-W45.md]
 - Handover: the summariser fix is green and waiting on a merge.
-- Today (2026-11-10): Wrote the last-day line and deleted a dead renderer. [diary/2026-11-10.md, body 1210 chars]
+- Today (2026-11-10): Wrote the last-day line and deleted a dead renderer. [journal/days/2026-11-10.md, body 1210 chars]
 ```
 
 - **On** while memory is on and the reviewer is (`ZRB_LLM_MEMORY_ENABLED`, `ZRB_LLM_MEMORY_REVIEWER_ENABLED`); its hook name is `memory-week`; `ZRB_LLM_HOOK_MEMORY_WEEK_MODEL` and `ZRB_LLM_HOOK_MEMORY_WEEK_THINKING` move its model and thinking alone, and `ZRB_LLM_HOOK_MEMORY_WEEK_TIMEOUT` its timeout (60 seconds). Both spend a model call on memory's behalf, and one switch stops both.
@@ -446,7 +446,7 @@ Both log hooks are registered whenever memory is on, independent of the reviewer
 - **Only the week that just ended.** An older gap is left alone: the block shows one note, and a call spent on a week nobody will read is how a background job becomes a bill.
 - **The material is the day claims**, with the gap counted — `3 of 7 days written`. A note that lists the days is the days again.
 - **One sentence, at most 160 characters.** If the model returns more, the note is clipped at a word boundary the way a log line is: this writer cannot be corrected the way a tool call can, so it keeps the start of a sentence rather than losing one to its last clause.
-- **A note is never rewritten by hand.** It is ordinary frontmatter in `week/<YYYY-Www>.md`, so it can be edited or deleted; the next session after a deletion writes it again from the same days.
+- **A note is never rewritten by hand.** It is ordinary frontmatter in `journal/weeks/<YYYY-Www>.md`, so it can be edited or deleted; the next session after a deletion writes it again from the same days.
 
 ### Recall by cue
 

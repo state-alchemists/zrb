@@ -295,7 +295,7 @@ Auto-approval policies that covered the journal directory now cover `CFG.LLM_NOT
 
 ### Your notes are still read
 
-`~/.zrb/llm-notes` is not deleted and is not dead weight: the store lives inside it as `memory-v1`, and its notes are read into the store once, on first use. An upgrade that silently started an empty memory would look exactly like a memory that was lost. To see the counts first, or to fill a store you pointed somewhere else:
+`~/.zrb/llm-notes` is not deleted and is not dead weight: the store lives inside it as `memory-v2`, the notes are copied into it once on first use, and `memory-v1` is left read-only beside it as the migration source, with `.version-v2` in the notes directory recording that the copy finished. An upgrade that silently started an empty memory would look exactly like a memory that was lost. To see the counts first, or to fill a store you pointed somewhere else:
 
 ```bash
 zrb memory migrate --dry_run=true   # count, write nothing

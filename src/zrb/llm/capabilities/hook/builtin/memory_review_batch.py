@@ -487,7 +487,7 @@ def _distill_turn(
 
     The last thing the person asked, the last thing the agent said, and the tools
     that ran. Nothing is copied from a tool call but its name, and nothing at all
-    from a tool's return: the store is committed and read back into a prompt.
+    from a tool's return: the store is read back into a prompt.
     """
     section = TurnSection(
         date=(ended_at or started_at or "")[:10],

@@ -269,8 +269,9 @@ def state_path(key: str) -> str:
 def journal_dir() -> str:
     """What a session wrote, kept with the notes rather than with the machine.
 
-    Committed, unlike `.state/`: a receipt is a claim about a conversation, and
-    the store's history is where claims live.
+    The days, weeks, years and the archive are committed: a day is a claim about
+    a conversation, and the store's history is where claims live. `journal/sessions/`
+    under it is not — retention deletes a receipt once every turn on it is settled.
     """
     return os.path.join(memory_dir(), JOURNAL_DIR)
 
