@@ -333,3 +333,100 @@ def test_the_cue_hook_runs_on_a_completed_tool_call():
     assert config.events == [HookEvent.POST_TOOL_USE]
     assert config.is_async is False
     assert config.timeout is None
+
+
+@pytest.mark.asyncio
+async def test_pre_tool_guard_pauses_once_on_mutating_closed_set_cue_then_allows_retry(
+    store_dir,
+):
+    from zrb.llm.capabilities.hook.builtin.memory_cue import (
+        CUE_GUARD_NAME,
+        create_cue_guard_hook,
+        create_cue_guard_hook_config,
+    )
+
+    _special_dirs()
+    config = create_cue_guard_hook_config()
+    assert config.name == CUE_GUARD_NAME
+    assert config.events == [HookEvent.PRE_TOOL_USE]
+
+    guard = create_cue_guard_hook()
+    ctx = HookContext(
+        event=HookEvent.PRE_TOOL_USE,
+        event_data={},
+        tool_name="Edit",
+        tool_input={"path": "/work/alpha/settings.py"},
+    )
+    first = await guard(ctx)
+    assert first.modifications.get("permissionDecision") == "deny"
+    assert "Two directories are special" in str(
+        first.modifications.get("permissionDecisionReason", "")
+    )
+
+    retry = await guard(ctx)
+    assert retry.modifications == {}
+
+
+@pytest.mark.asyncio
+async def test_pre_tool_guard_ignores_read_only_tools_and_non_closed_set_and_nested(
+    store_dir, monkeypatch
+):
+    from zrb.llm.capabilities.hook.builtin.memory_cue import create_cue_guard_hook
+    from zrb.llm.contracts.memory import store
+    from zrb.llm.contracts.memory.model import Fact
+
+    _special_dirs()
+    store.save_fact(
+        Fact(
+            id="plain-cue",
+            claim="Beta note without closed_set.",
+            cues=("delta",),
+            closed_set=False,
+        )
+    )
+    guard = create_cue_guard_hook()
+
+    # Read-only tool never pauses.
+    read_res = await guard(
+        HookContext(
+            event=HookEvent.PRE_TOOL_USE,
+            event_data={},
+            tool_name="Read",
+            tool_input={"path": "/work/alpha/settings.py"},
+        )
+    )
+    assert read_res.modifications == {}
+
+    # Non-closed_set cue never pauses on PreToolUse.
+    non_closed_res = await guard(
+        HookContext(
+            event=HookEvent.PRE_TOOL_USE,
+            event_data={},
+            tool_name="Edit",
+            tool_input={"path": "/work/delta/settings.py"},
+        )
+    )
+    assert non_closed_res.modifications == {}
+
+    # Nested subagent/hook call never pauses.
+    nested_res = await guard(
+        HookContext(
+            event=HookEvent.PRE_TOOL_USE,
+            event_data={"nested_run": True},
+            tool_name="Shell",
+            tool_input={"command": "rm -rf /work/alpha"},
+        )
+    )
+    assert nested_res.modifications == {}
+
+    # Toggle off disables the guard.
+    monkeypatch.setattr(CFG, "LLM_MEMORY_TOOL_GUARD_ENABLED", False, raising=False)
+    off_res = await guard(
+        HookContext(
+            event=HookEvent.PRE_TOOL_USE,
+            event_data={},
+            tool_name="Write",
+            tool_input={"path": "/work/alpha/new.py"},
+        )
+    )
+    assert off_res.modifications == {}

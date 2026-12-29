@@ -19,6 +19,8 @@ from zrb.llm.capabilities.hook.builtin.finish_nudge import (
     register_finish_nudge_hook,
 )
 from zrb.llm.capabilities.hook.builtin.memory_cue import (
+    create_cue_guard_hook,
+    create_cue_guard_hook_config,
     create_cue_hook,
     create_cue_hook_config,
     register_cue_hook,
@@ -71,6 +73,8 @@ __all__ = [
     "register_recall_hook",
     "create_cue_hook_config",
     "create_cue_hook",
+    "create_cue_guard_hook_config",
+    "create_cue_guard_hook",
     "register_cue_hook",
     "create_week_note_hook_config",
     "create_week_note_hook",

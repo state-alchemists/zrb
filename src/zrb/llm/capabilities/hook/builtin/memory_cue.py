@@ -37,10 +37,33 @@ if TYPE_CHECKING:
     from zrb.llm.capabilities.hook.manager import HookManager
 
 CUE_NAME = "memory-cue"
+CUE_GUARD_NAME = "memory-cue-guard"
 
 # The tools that read and write the store. Their arguments are stored names, so a
 # cue matched against them hands the writer back the claim it just wrote.
 MEMORY_TOOL_CALLS = ("Remember", "Forget", "SearchMemory")
+
+# Tools that mutate state on disk or via a shell. Only these trigger the one-time
+# PreToolUse soft-gate when they touch an unshown `closed_set` cue.
+MUTATING_TOOLS = frozenset(
+    {
+        "Edit",
+        "Write",
+        "RM",
+        "MV",
+        "Shell",
+        "ReplaceInFile",
+        "WriteFile",
+        "Delete",
+        "DeleteFile",
+        "Bash",
+        "replace_in_file",
+        "write_file",
+        "remove_file",
+        "move_file",
+        "run_shell_command",
+    }
+)
 
 # Two is what a reader acts on beside a tool result; the result is already the
 # turn's own work, and three claims turn it into a search nobody asked for.
@@ -104,6 +127,13 @@ CUE_HEADER = (
     'longer true is retired with `Forget(id, "stale")`:'
 )
 
+CUE_GUARD_HEADER = (
+    "Paused once before executing this mutating tool — an unshown closed-set "
+    "memory rule applies to what you are about to change. Review it and retry "
+    "the tool call if your action still complies (it will not pause again for "
+    "these IDs in this session):"
+)
+
 
 def create_cue_hook_config() -> HookConfig:
     """The tool-time cue hook's `HookConfig`, on every completed tool call."""
@@ -126,11 +156,54 @@ def create_cue_hook_config() -> HookConfig:
     )
 
 
+def create_cue_guard_hook_config() -> HookConfig:
+    """The one-time PreToolUse soft-gate's `HookConfig`, before mutating calls."""
+    return HookConfig(
+        name=CUE_GUARD_NAME,
+        events=[HookEvent.PRE_TOOL_USE],
+        type=HookType.AGENT,
+        config=AgentHookConfig(
+            system_prompt="",
+            tools=[],
+            model=resolve_configured_small_model(),
+            auto_approve=False,
+        ),
+        is_async=False,
+        timeout=None,
+    )
+
+
 def register_cue_hook(manager: "HookManager") -> None:
-    """Register the tool-time cue hook once per manager, while memory is on."""
+    """Register the tool-time cue hook (and PreToolUse guard) while memory is on."""
     if not CFG.LLM_MEMORY_ENABLED:
         return
     register_callable_hook(manager, create_cue_hook_config(), create_cue_hook)
+    if CFG.LLM_MEMORY_TOOL_GUARD_ENABLED:
+        register_callable_hook(
+            manager, create_cue_guard_hook_config(), create_cue_guard_hook
+        )
+
+
+def create_cue_guard_hook() -> "HookCallable":
+    """Return the PreToolUse soft-gate: pause once on unshown closed-set cues."""
+
+    async def guard(context: "HookContext") -> "HookResult":
+        if _is_nested(context):
+            return HookResult()
+        tool_name = context.tool_name or ""
+        if tool_name in MEMORY_TOOL_CALLS or tool_name not in MUTATING_TOOLS:
+            return HookResult()
+        reason = await asyncio.to_thread(cue_guard_reason, context.tool_input or {})
+        if not reason:
+            return HookResult()
+        return HookResult(
+            modifications={
+                "permissionDecision": "deny",
+                "permissionDecisionReason": reason,
+            }
+        )
+
+    return guard
 
 
 def create_cue_hook() -> "HookCallable":
@@ -179,6 +252,19 @@ def cue_text(tool_input: dict[str, object]) -> str:
     """
     if not CFG.LLM_MEMORY_ENABLED:
         return ""
+    return _collect_cue_block(tool_input, header=CUE_HEADER, closed_set_only=False)
+
+
+def cue_guard_reason(tool_input: dict[str, object]) -> str:
+    """One-time soft-gate reminder for an unshown `closed_set` cue, or ``""``."""
+    if not CFG.LLM_MEMORY_ENABLED or not CFG.LLM_MEMORY_TOOL_GUARD_ENABLED:
+        return ""
+    return _collect_cue_block(tool_input, header=CUE_GUARD_HEADER, closed_set_only=True)
+
+
+def _collect_cue_block(
+    tool_input: dict[str, object], *, header: str, closed_set_only: bool
+) -> str:
     touched = touched_text(tool_input)
     if not touched:
         return ""
@@ -186,7 +272,7 @@ def cue_text(tool_input: dict[str, object]) -> str:
         shown = shown_claim_ids()
         # Filtered while matching, not after it: ten claims this conversation has
         # already been shown must not spend the window and hide the one behind it.
-        hits = search.cue_hits(touched, skip=shown)
+        hits = search.cue_hits(touched, skip=shown, closed_set_only=closed_set_only)
         if hits:
             # The core is already in front of the reader, and reading it costs a
             # store load and a render: the usual call, which touches no stored name,
@@ -200,7 +286,7 @@ def cue_text(tool_input: dict[str, object]) -> str:
         # next both treat the claim as given — and inside the lock, so a parallel
         # call cannot have read the same list a moment earlier.
         note_claims_shown([hit.id for hit in hits[: len(lines)]])
-    return "\n".join([CUE_HEADER, search.RESULT_CONTRACT, *lines])
+    return "\n".join([header, search.RESULT_CONTRACT, *lines])
 
 
 def touched_text(tool_input: dict[str, object]) -> str:
