@@ -75,8 +75,9 @@ async def write_todos(
         list[dict[str, object]],
         Field(
             description=(
-                '{content, status: "pending"(default)|"in_progress"|"completed"|'
-                '"cancelled", id: auto if omitted}'
+                "{id: required, one stable name per task, kept when the task is "
+                'rewritten; content; status: "pending"(default)|"in_progress"|'
+                '"completed"|"cancelled"}'
             )
         ),
     ],
@@ -100,6 +101,11 @@ async def write_todos(
     edit that should accomplish it has landed. An item whose verification is
     still outstanding stays `in_progress`; one that is blocked stays
     `in_progress` and gains a follow-up item naming the blocker.
+
+    A task sent without an `id` is given one, and the reply names it: send that
+    id back with the same task next time. An id the store picked is a position,
+    and a `replace` recycles it, so until a task carries an id its caller chose
+    the list cannot tell a reworded task from a removed one.
 
     A write that removes tasks the list held still happens, and the result then
     names them with their text. The store keeps no history of a removed task, so
@@ -127,6 +133,9 @@ async def write_todos(
         result, change_description=f"📋 Todo list {verb} ({len(todos)} items)"
     )
     report = _format_write_result(session_name, result)
+    assigned = _assigned_ids_note(result)
+    if assigned:
+        report = "\n".join((report, assigned))
     dropped = _dropped_tasks(before, result)
     if not dropped:
         return report
@@ -359,6 +368,24 @@ def _take_matching(
 def _task_text(content: str) -> str:
     """A task's words, with runs of whitespace collapsed and case folded."""
     return " ".join(content.split()).casefold()
+
+
+def _assigned_ids_note(document: TodoDocument) -> str:
+    """Name the ids this write picked, so the next write can send them back.
+
+    A number the store picks is a position, and a `replace` recycles it: the
+    first task of two different writes is `1` in both. So the write says which
+    ids it used while the model can still connect them to the tasks it meant.
+    """
+    assigned = [todo for todo in document.get("todos", []) if todo.get("auto_id")]
+    if not assigned:
+        return ""
+    lines = [
+        "Ids this write assigned. Send them back with the same task when you "
+        "rewrite the list, so a reworded task is not read as a removed one:",
+        *(f"  [{todo['id']}] {todo['content']}" for todo in assigned),
+    ]
+    return "\n".join(lines)
 
 
 def _dropped_warning(dropped: list[TodoEntry]) -> str:

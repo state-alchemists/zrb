@@ -214,3 +214,16 @@ def test_a_legacy_entry_is_taken_as_written_not_as_numbered():
     }
 
     assert [todo["id"] for todo in _dropped_tasks(before, after)] == ["b"]
+
+    @pytest.mark.asyncio
+    async def test_a_task_sent_without_an_id_is_given_one_and_told(self):
+        result = await write_todos([{"content": "A"}], session="assign")
+
+        assert "Ids this write assigned" in result
+        assert "Send them back with the same task" in result
+
+    @pytest.mark.asyncio
+    async def test_a_write_that_supplies_every_id_has_no_such_note(self):
+        result = await write_todos([{"id": "a", "content": "A"}], session="noassign")
+
+        assert "Ids this write assigned" not in result
