@@ -203,9 +203,7 @@ def note_claims_shown(claim_ids: "list[str]") -> None:
         _write_state(known, shown + added, diary)
 
 
-def _render_recent(
-    today_day: str, today_entry, *, v1_layout: bool = False
-) -> str:
+def _render_recent(today_day: str, today_entry, *, v1_layout: bool = False) -> str:
     return render.cut_lines(
         render.render_recent(
             store.latest_handover(today_day),

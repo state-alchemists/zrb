@@ -52,7 +52,9 @@ MEMORY_CONTRACT = (
     "not left for a later session to trust."
 )
 
-MEMORY_CONTRACT_V1 = MEMORY_CONTRACT.replace("`journal/days/<date>.md`", "`diary/<date>.md`")
+MEMORY_CONTRACT_V1 = MEMORY_CONTRACT.replace(
+    "`journal/days/<date>.md`", "`diary/<date>.md`"
+)
 
 # A loop untouched for this long carries the count on its own line. Nothing
 # expires at it: the count is there so a reader can tell a thread nobody has
