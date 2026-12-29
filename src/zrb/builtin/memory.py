@@ -48,7 +48,8 @@ def migrate_notes(ctx: AnyContext) -> str:
             f"Memory v2 store: {paths.memory_dir()}\n"
             f"{verb} {report.facts_migrated} facts, {report.loops_migrated} loops, "
             f"{report.retired_migrated} retired, {report.days_migrated} days, "
-            f"{report.weeks_migrated} weeks and {report.logs_archived} archived logs "
+            f"{report.weeks_migrated} weeks, {report.sessions_migrated} session "
+            f"receipts and {report.logs_archived} archived logs "
             f"from {v1_dir}\n"
             "memory-v1 was not modified."
         )

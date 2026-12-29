@@ -98,7 +98,7 @@ def test_lossless_v1_to_v2_migration_and_dry_run(tmp_path, monkeypatch):
     notes = tmp_path / "llm-notes"
     v1 = notes / "memory-v1"
     v2 = notes / "memory-v2"
-    for sub in ("facts", "diary", "week", "log"):
+    for sub in ("facts", "diary", "week", "log", "journal/sessions"):
         (v1 / sub).mkdir(parents=True)
 
     (v1 / "facts" / "run-black.md").write_text(
@@ -121,6 +121,13 @@ def test_lossless_v1_to_v2_migration_and_dry_run(tmp_path, monkeypatch):
         "# 2024-01-01\n- 10:00 — Ran tests. (zrb)\n",
         encoding="utf-8",
     )
+    pending_receipt = (
+        "---\nid: abc123def4567890\ndate: 2026-12-28\nstatus: pending\n---\n"
+        "## Turn 1\nUser asked to check deploy.\n"
+    )
+    (v1 / "journal" / "sessions" / "abc123def4567890.md").write_text(
+        pending_receipt, encoding="utf-8"
+    )
     v1_before = (v1 / "facts" / "run-black.md").read_text(encoding="utf-8")
 
     monkeypatch.setattr(CFG, "LLM_NOTES_DIR", str(notes), raising=False)
@@ -131,11 +138,13 @@ def test_lossless_v1_to_v2_migration_and_dry_run(tmp_path, monkeypatch):
     assert dry.facts_migrated == 1
     assert dry.days_migrated == 1
     assert dry.weeks_migrated == 1
+    assert dry.sessions_migrated == 1
     assert dry.logs_archived == 1
     assert not (v2 / "facts" / "run-black.md").exists()
 
     report = migrate_v2.migrate_v1_to_v2(str(v1), dry_run=False)
     assert report.facts_migrated == 1
+    assert report.sessions_migrated == 1
     migrated = store.load_fact("run-black")
     assert migrated is not None
     assert migrated.kind == KIND_LEARNING
@@ -143,6 +152,9 @@ def test_lossless_v1_to_v2_migration_and_dry_run(tmp_path, monkeypatch):
     assert migrated.evidence == "sess-1, sess-2"
     assert store.load_diary("2026-12-20") is not None
     assert store.load_week("2026-W51") is not None
+    migrated_receipt = paths.session_path("abc123def4567890")
+    assert os.path.isfile(migrated_receipt)
+    assert store.read_document(migrated_receipt) == pending_receipt
     archived = paths.archive_path("2024-01-01-v1-log")
     assert os.path.isfile(archived)
     assert not os.path.exists(paths.session_path("2024-01-01-v1-log"))

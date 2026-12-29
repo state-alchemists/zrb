@@ -8,6 +8,7 @@ Invariants:
 - **Never unpins a pinned claim.** Every active and retired fact, loop,
   learning, cue, tag, evidence, body and metadata field is copied verbatim.
 - Migrates ``diary/`` -> ``journal/days/``, ``week/`` -> ``journal/weeks/``,
+  ``journal/sessions/`` -> ``journal/sessions/`` (preserving pending receipts),
   and archives ``log/`` -> ``journal/archive/<YYYY-MM-DD>-v1-log.md``
   (permanent, excluded from receipt and log retention pruning).
 - Writes ``.version-v2`` in ``LLM_NOTES_DIR`` only after a clean pass with zero
@@ -44,6 +45,7 @@ class V2MigrationReport:
     retired_migrated: int = 0
     days_migrated: int = 0
     weeks_migrated: int = 0
+    sessions_migrated: int = 0
     logs_archived: int = 0
     skipped_files: list[str] = field(default_factory=list)
 
@@ -74,12 +76,13 @@ def _migrate_v1_to_v2_locked(
     facts = _collect_v1_facts(src, report)
     days = _collect_v1_days(src, report)
     weeks = _collect_v1_weeks(src, report)
+    sessions = _collect_v1_sessions(src, report)
     archived_logs = _collect_v1_logs(src, report)
 
     if dry_run:
         return report
 
-    _write_v2_artifacts(facts, days, weeks, archived_logs)
+    _write_v2_artifacts(facts, days, weeks, sessions, archived_logs)
     store.git_commit(
         f"migrate: v1 -> v2 ({report.facts_migrated} facts, "
         f"{report.loops_migrated} loops, {report.days_migrated} days, "
@@ -111,6 +114,7 @@ def _write_v2_artifacts(
     facts: list[Fact],
     days: list[Diary],
     weeks: list[WeekNote],
+    sessions: list[tuple[str, str]],
     archived_logs: list[tuple[str, str]],
 ) -> None:
     existing_facts = {f.id for f in store.load_facts(include_retired=True)}
@@ -123,6 +127,10 @@ def _write_v2_artifacts(
     for week in weeks:
         if store.load_week(week.id) is None:
             store.save_week(week)
+    for session_id, markdown in sessions:
+        target = paths.session_path(session_id)
+        if not os.path.exists(target):
+            store.write_document(target, markdown)
     for archive_id, markdown in archived_logs:
         target = paths.archive_path(archive_id)
         if not os.path.exists(target):
@@ -223,6 +231,24 @@ def _collect_v1_weeks(src: str, report: V2MigrationReport) -> list[WeekNote]:
             continue
         found.append(note)
         report.weeks_migrated += 1
+    return found
+
+
+def _collect_v1_sessions(src: str, report: V2MigrationReport) -> list[tuple[str, str]]:
+    directory = os.path.join(src, paths.JOURNAL_DIR, paths.SESSIONS_DIR)
+    if not os.path.isdir(directory):
+        return []
+    found: list[tuple[str, str]] = []
+    for name in sorted(os.listdir(directory)):
+        if not name.endswith(".md") or name.startswith("."):
+            continue
+        text = store.read_document_strict(os.path.join(directory, name))
+        if text is None:
+            report.skipped_files.append(f"journal/sessions/{name}")
+            continue
+        session_id = name.removesuffix(".md")
+        found.append((session_id, text))
+        report.sessions_migrated += 1
     return found
 
 
