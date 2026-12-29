@@ -27,14 +27,19 @@ from zrb.llm.contracts.memory.audit_trail import git_commit  # noqa: F401
 from zrb.llm.contracts.memory.model import (
     Diary,
     Fact,
+    MonthNote,
     WeekNote,
+    YearNote,
     date_error,
     format_stamp,
     id_error,
+    month_error,
     week_error,
     week_span,
+    year_error,
 )
 from zrb.llm.contracts.memory.render import render_core
+from zrb.llm.contracts.memory.scope import GLOBAL_SCOPE
 from zrb.util.contextvar_scope import scoped
 from zrb.util.file_lock import hold_file_lock
 from zrb.util.owner_only import makedirs_owner_only, write_text_owner_only
@@ -385,6 +390,94 @@ def latest_week_note(today_day: str | None = None) -> WeekNote | None:
     return None
 
 
+def load_month(month: str) -> MonthNote | None:
+    try:
+        note = MonthNote.from_markdown(read_document(paths.month_path(month)))
+    except ValueError:
+        return None
+    if note is None or note.id != month:
+        return None
+    return note
+
+
+def save_month(note: MonthNote) -> None:
+    write_document(paths.month_path(note.id), note.to_markdown())
+
+
+def load_months() -> dict[str, MonthNote]:
+    """Every active month note, keyed by ``YYYY-MM``, newest first."""
+    notes: dict[str, MonthNote] = {}
+    try:
+        names = sorted(os.listdir(paths.month_dir()), reverse=True)
+    except OSError:
+        return notes
+    for name in names:
+        if not name.endswith(".md") or name.startswith("."):
+            continue
+        note = MonthNote.from_markdown(
+            read_document(os.path.join(paths.month_dir(), name))
+        )
+        if note is None or not note.is_active:
+            continue
+        if name.removesuffix(".md") != note.id or month_error(note.id) is not None:
+            continue
+        notes[note.id] = note
+    return notes
+
+
+def latest_month_note(today_day: str | None = None) -> MonthNote | None:
+    """The newest finished calendar month note, or ``None``."""
+    current_month = (today_day or today())[:7]
+    for month_id, note in load_months().items():
+        if month_id < current_month:
+            return note
+    return None
+
+
+def load_year(year: str) -> YearNote | None:
+    try:
+        note = YearNote.from_markdown(read_document(paths.year_path(year)))
+    except ValueError:
+        return None
+    if note is None or note.id != year:
+        return None
+    return note
+
+
+def save_year(note: YearNote) -> None:
+    write_document(paths.year_path(note.id), note.to_markdown())
+
+
+def load_years() -> dict[str, YearNote]:
+    """Every active year note, keyed by ``YYYY``, newest first."""
+    notes: dict[str, YearNote] = {}
+    try:
+        names = sorted(os.listdir(paths.year_dir()), reverse=True)
+    except OSError:
+        return notes
+    for name in names:
+        if not name.endswith(".md") or name.startswith("."):
+            continue
+        note = YearNote.from_markdown(
+            read_document(os.path.join(paths.year_dir(), name))
+        )
+        if note is None or not note.is_active:
+            continue
+        if name.removesuffix(".md") != note.id or year_error(note.id) is not None:
+            continue
+        notes[note.id] = note
+    return notes
+
+
+def latest_year_note(today_day: str | None = None) -> YearNote | None:
+    """The newest finished calendar year note, or ``None``."""
+    current_year = (today_day or today())[:4]
+    for year_id, note in load_years().items():
+        if year_id < current_year:
+            return note
+    return None
+
+
 def latest_handover(today_day: str | None = None) -> Diary | None:
     """The newest entry carrying a handover, within the last week."""
     current = _as_date(today_day) or date.today()
@@ -395,6 +488,22 @@ def latest_handover(today_day: str | None = None) -> Diary | None:
             continue
         if entry.handover.strip():
             return entry
+    return None
+
+
+def latest_scoped_handover(
+    today_day: str | None = None, active_scope: str = GLOBAL_SCOPE
+) -> tuple[Diary, str, str] | None:
+    """Newest ``(entry, matched_scope, text)`` handover inherited by *active_scope*."""
+    current = _as_date(today_day) or date.today()
+    oldest = current - timedelta(days=_HANDOVER_MAX_AGE_DAYS)
+    for day, entry in load_diaries().items():
+        when = _as_date(day)
+        if when is None or when < oldest or when > current:
+            continue
+        found = entry.handover_for_scope(active_scope)
+        if found is not None:
+            return entry, found[0], found[1]
     return None
 
 

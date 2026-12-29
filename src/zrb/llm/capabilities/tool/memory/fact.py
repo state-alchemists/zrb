@@ -8,6 +8,9 @@ nothing is written that the prompt could not carry.
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from typing import TypeVar
+
 from zrb.config.config import CFG
 from zrb.llm.capabilities.tool.memory.common import restore_document, run_locked_write
 from zrb.llm.contracts.memory import paths, render, store
@@ -23,6 +26,11 @@ from zrb.llm.contracts.memory.model import (
     injection_reason,
     is_date_shaped,
     normalize_names,
+    normalize_scope,
+    normalize_when,
+    scope_error,
+    until_error,
+    when_error,
 )
 
 
@@ -37,6 +45,9 @@ def write_fact(
     applies_when: str | None,
     source: str | None,
     body: str | None,
+    scope: str | None = None,
+    when: list[str] | None = None,
+    until: str | None = None,
 ) -> str:
     """Write a fact or a loop, merging it with the one the id already names."""
     if is_date_shaped(fact_id):
@@ -49,6 +60,9 @@ def write_fact(
         id_error(fact_id),
         claim_error(claim),
         body_error(body, kind or KIND_FACT),
+        scope_error(normalize_scope(scope)) if scope is not None else None,
+        when_error(when) if when is not None else None,
+        until_error(until) if until is not None else None,
     ):
         if problem:
             return f"{problem} [SYSTEM SUGGESTION]: nothing was written."
@@ -64,6 +78,9 @@ def write_fact(
             applies_when,
             source,
             body,
+            scope,
+            when,
+            until,
         )
     )
 
@@ -79,6 +96,9 @@ def _write_fact_locked(
     applies_when: str | None,
     source: str | None,
     body: str | None,
+    scope: str | None = None,
+    when: list[str] | None = None,
+    until: str | None = None,
 ) -> str:
     # Read under the lock: two sessions revising one subject must not each read
     # the old claim.
@@ -95,6 +115,9 @@ def _write_fact_locked(
         applies_when,
         source,
         body,
+        scope,
+        when,
+        until,
     )
     # Checked on the merge, not on the call: a revision that keeps its stored cues
     # and shortens its claim is judged as the file it will become, and a claim that
@@ -139,32 +162,45 @@ def _merge_fact(
     applies_when: str | None,
     source: str | None,
     body: str | None,
+    scope: str | None = None,
+    when: list[str] | None = None,
+    until: str | None = None,
 ) -> Fact:
-    """*old* with this call's fields applied; an omitted argument keeps its value.
-
-    `kind` is one of them: a revision that does not repeat `kind="loop"` leaves a
-    loop a loop. Only a new subject takes the default.
-
-    Re-remembering a retired fact revives it: the subject is true again, and the
-    reason it was retired survives in git rather than blocking the new claim.
-    """
+    """*old* with this call's fields applied; an omitted argument keeps its value."""
     base = old or Fact(id=fact_id, claim=claim)
     return Fact(
         id=fact_id,
         claim=claim,
         kind=kind or base.kind,
+        scope=_pick_mapped(base.scope, scope, normalize_scope),
         status=STATUS_ACTIVE,
-        pin=base.pin if pin is None else pin,
-        tags=base.tags if tags is None else tuple(tag.strip() for tag in tags if tag),
-        cues=base.cues if cues is None else normalize_names(cues),
-        closed_set=base.closed_set if closed_set is None else closed_set,
-        applies_when=(
-            base.applies_when if applies_when is None else applies_when.strip()
-        ),
-        source=base.source if source is None else source.strip(),
+        pin=_pick(base.pin, pin),
+        tags=_pick_mapped(base.tags, tags, _clean_tags),
+        cues=_pick_mapped(base.cues, cues, normalize_names),
+        closed_set=_pick(base.closed_set, closed_set),
+        when=_pick_mapped(base.when, when, normalize_when),
+        until=_pick_mapped(base.until, until, str.strip),
+        applies_when=_pick_mapped(base.applies_when, applies_when, str.strip),
+        source=_pick_mapped(base.source, source, str.strip),
         updated=base.updated,
-        body=base.body if body is None else body,
+        body=_pick(base.body, body),
     )
+
+
+def _clean_tags(tags: list[str]) -> tuple[str, ...]:
+    return tuple(tag.strip() for tag in tags if tag)
+
+
+_T = TypeVar("_T")
+_U = TypeVar("_U")
+
+
+def _pick(default: _T, value: _T | None) -> _T:
+    return default if value is None else value
+
+
+def _pick_mapped(default: _T, value: _U | None, transform: Callable[[_U], _T]) -> _T:
+    return default if value is None else transform(value)
 
 
 def _collect_active_facts(fact: Fact) -> list[Fact]:

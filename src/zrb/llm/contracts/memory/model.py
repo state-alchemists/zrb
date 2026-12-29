@@ -29,6 +29,19 @@ from datetime import datetime
 FENCE = "---"
 
 
+from zrb.llm.contracts.memory.schedule import (  # noqa: F401 -- re-exported
+    is_expired,
+    is_when_matching,
+    normalize_when,
+    until_error,
+    when_error,
+)
+from zrb.llm.contracts.memory.scope import (  # noqa: F401 -- re-exported
+    GLOBAL_SCOPE,
+    normalize_scope,
+    scope_ancestors,
+    scope_error,
+)
 from zrb.llm.contracts.memory.validation import (  # noqa: F401 -- re-exported
     BODY_APPEND,
     BODY_MODES,
@@ -37,7 +50,9 @@ from zrb.llm.contracts.memory.validation import (  # noqa: F401 -- re-exported
     KIND_DIARY,
     KIND_FACT,
     KIND_LOOP,
+    KIND_MONTH,
     KIND_WEEK,
+    KIND_YEAR,
     KINDS,
     LINE_BREAKS,
     MAX_CLAIM_CHARS,
@@ -67,12 +82,14 @@ from zrb.llm.contracts.memory.validation import (  # noqa: F401 -- re-exported
     injection_reason,
     is_date_shaped,
     iso_week,
+    month_error,
     normalize_names,
     reason_error,
     rewrite_not_compacted,
     rewrite_starts_later,
     week_error,
     week_span,
+    year_error,
 )
 
 # Field order in the file is fixed: a diff stays readable when a claim is revised.
@@ -80,11 +97,14 @@ _FACT_FIELDS = (
     "id",
     "claim",
     "kind",
+    "scope",
     "status",
     "pin",
     "tags",
     "cues",
     "closed_set",
+    "when",
+    "until",
     "applies_when",
     "source",
     "updated",
@@ -112,6 +132,7 @@ class Fact:
     id: str
     claim: str
     kind: str = KIND_FACT
+    scope: str = GLOBAL_SCOPE
     status: str = STATUS_ACTIVE
     pin: bool = False
     tags: tuple[str, ...] = ()
@@ -120,6 +141,8 @@ class Fact:
     # it is excluded, not merely unlisted.
     cues: tuple[str, ...] = ()
     closed_set: bool = False
+    when: tuple[str, ...] = ()
+    until: str = ""
     applies_when: str = ""
     source: str = ""
     updated: str = ""
@@ -139,11 +162,14 @@ class Fact:
             "id": self.id,
             "claim": self.claim,
             "kind": self.kind,
+            "scope": normalize_scope(self.scope),
             "status": self.status,
             "pin": "true" if self.pin else "false",
             "tags": ", ".join(self.tags),
             "cues": ", ".join(self.cues),
             "closed_set": "true" if self.closed_set else "false",
+            "when": ", ".join(self.when),
+            "until": self.until,
             "applies_when": self.applies_when,
             "source": self.source,
             "updated": self.updated,
@@ -165,11 +191,14 @@ class Fact:
             id=fact_id,
             claim=claim,
             kind=kind if kind in KINDS else KIND_FACT,
+            scope=normalize_scope(front.get("scope", GLOBAL_SCOPE)),
             status=front.get("status", STATUS_ACTIVE).strip() or STATUS_ACTIVE,
             pin=front.get("pin", "").strip().lower() == "true",
             tags=_split_tags(front.get("tags", "")),
             cues=_split_names(front.get("cues", "")),
             closed_set=front.get("closed_set", "").strip().lower() == "true",
+            when=normalize_when(front.get("when", "")),
+            until=front.get("until", "").strip(),
             applies_when=front.get("applies_when", "").strip(),
             source=front.get("source", "").strip(),
             updated=front.get("updated", "").strip(),
@@ -187,6 +216,7 @@ class Diary:
     id: str
     claim: str
     handover: str = ""
+    handovers: dict[str, str] = field(default_factory=dict)
     status: str = STATUS_ACTIVE
     source: str = ""
     updated: str = ""
@@ -200,8 +230,19 @@ class Diary:
     def is_active(self) -> bool:
         return self.status == STATUS_ACTIVE
 
+    def handover_for_scope(
+        self, active_scope: str = GLOBAL_SCOPE
+    ) -> tuple[str, str] | None:
+        """Most-specific non-empty ``(scope, text)`` handover for *active_scope*."""
+        for ancestor in reversed(scope_ancestors(active_scope)):
+            if ancestor in self.handovers and self.handovers[ancestor].strip():
+                return ancestor, self.handovers[ancestor].strip()
+            if ancestor == GLOBAL_SCOPE and self.handover.strip():
+                return GLOBAL_SCOPE, self.handover.strip()
+        return None
+
     def to_markdown(self) -> str:
-        values = {
+        values: dict[str, str] = {
             "id": self.id,
             "kind": KIND_DIARY,
             "claim": self.claim,
@@ -212,7 +253,20 @@ class Diary:
             "reason": self.reason,
             "retired_on": self.retired_on,
         }
-        return _document(_DIARY_FIELDS, values, self.body)
+        extra_keys: list[str] = []
+        for scope_key in sorted(self.handovers):
+            text = self.handovers[scope_key].strip()
+            if not text:
+                continue
+            norm = normalize_scope(scope_key)
+            if norm == GLOBAL_SCOPE:
+                if not values["handover"].strip():
+                    values["handover"] = text
+                continue
+            key = f"handover[{norm}]"
+            values[key] = text
+            extra_keys.append(key)
+        return _document((*_DIARY_FIELDS, *extra_keys), values, self.body)
 
     @classmethod
     def from_markdown(cls, text: str) -> "Diary | None":
@@ -221,10 +275,16 @@ class Diary:
         claim = front.get("claim", "").strip()
         if not day or not claim:
             return None
+        handovers: dict[str, str] = {}
+        for key, value in front.items():
+            if key.startswith("handover[") and key.endswith("]") and value.strip():
+                norm = normalize_scope(key[len("handover[") : -1])
+                handovers[norm] = value.strip()
         return cls(
             id=day,
             claim=claim,
             handover=front.get("handover", "").strip(),
+            handovers=handovers,
             status=front.get("status", STATUS_ACTIVE).strip() or STATUS_ACTIVE,
             source=front.get("source", "").strip(),
             updated=front.get("updated", "").strip(),
@@ -286,6 +346,92 @@ class WeekNote:
             return None
         return cls(
             id=week,
+            claim=claim,
+            status=front.get("status", STATUS_ACTIVE).strip() or STATUS_ACTIVE,
+            source=front.get("source", "").strip(),
+            updated=front.get("updated", "").strip(),
+        )
+
+
+@dataclass
+class MonthNote:
+    """One calendar month (``YYYY-MM``) rolled up from its weeks or days."""
+
+    id: str
+    claim: str
+    status: str = STATUS_ACTIVE
+    source: str = ""
+    updated: str = ""
+
+    kind: str = field(default=KIND_MONTH, init=False)
+
+    @property
+    def is_active(self) -> bool:
+        return self.status == STATUS_ACTIVE
+
+    def to_markdown(self) -> str:
+        values = {
+            "id": self.id,
+            "kind": KIND_MONTH,
+            "claim": self.claim,
+            "status": self.status,
+            "source": self.source,
+            "updated": self.updated,
+        }
+        return _document(_WEEK_FIELDS, values, "")
+
+    @classmethod
+    def from_markdown(cls, text: str) -> "MonthNote | None":
+        front, _ = split_document(text)
+        month = front.get("id", "").strip()
+        claim = front.get("claim", "").strip()
+        if not month or not claim:
+            return None
+        return cls(
+            id=month,
+            claim=claim,
+            status=front.get("status", STATUS_ACTIVE).strip() or STATUS_ACTIVE,
+            source=front.get("source", "").strip(),
+            updated=front.get("updated", "").strip(),
+        )
+
+
+@dataclass
+class YearNote:
+    """One calendar year (``YYYY``) rolled up from its months."""
+
+    id: str
+    claim: str
+    status: str = STATUS_ACTIVE
+    source: str = ""
+    updated: str = ""
+
+    kind: str = field(default=KIND_YEAR, init=False)
+
+    @property
+    def is_active(self) -> bool:
+        return self.status == STATUS_ACTIVE
+
+    def to_markdown(self) -> str:
+        values = {
+            "id": self.id,
+            "kind": KIND_YEAR,
+            "claim": self.claim,
+            "status": self.status,
+            "source": self.source,
+            "updated": self.updated,
+        }
+        return _document(_WEEK_FIELDS, values, "")
+
+    @classmethod
+    def from_markdown(cls, text: str) -> "YearNote | None":
+        front, _ = split_document(text)
+        year = front.get("id", "").strip()
+        claim = front.get("claim", "").strip()
+        if not year or not claim:
+            return None
+        return cls(
+            id=year,
             claim=claim,
             status=front.get("status", STATUS_ACTIVE).strip() or STATUS_ACTIVE,
             source=front.get("source", "").strip(),

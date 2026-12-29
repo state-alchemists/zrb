@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from zrb.llm.contracts.memory.model import Diary, Fact
+from zrb.llm.contracts.memory.model import GLOBAL_SCOPE, Diary, Fact, is_expired
 from zrb.llm.contracts.memory.render import (
     DELTA_CLOSE,
     DELTA_OPEN,
@@ -17,6 +17,8 @@ from zrb.llm.contracts.memory.render import (
     is_injectable_memory_text,
     normalize_one_line,
 )
+from zrb.llm.contracts.memory.schedule import parse_iso_date
+from zrb.llm.contracts.memory.scope import is_scope_inherited
 
 _DELTA_MAX_LINES = 3
 _DELTA_MAX_CHARS = 400
@@ -38,6 +40,9 @@ def plan_delta(
     shown_ids: Sequence[str] | None = None,
     today_entry: Diary | None = None,
     known_diary: str | None = None,
+    *,
+    active_scope: str = GLOBAL_SCOPE,
+    today: str = "",
 ) -> DeltaPlan:
     """Compute the delta for this turn and the exact versions it spoke for."""
     if known is None:
@@ -48,16 +53,19 @@ def plan_delta(
         if shown_ids is not None
         else {id_of(key) for key in shown_versions}
     )
-    tombstones = _get_tombstone_ids(facts, pool)
+    today_date = parse_iso_date(today) if today else None
+    tombstones = _get_tombstone_ids(facts, pool, today_date)
     tombstone_lines = {
-        fact_id: _format_tombstone(fact_id, facts) for fact_id in tombstones
+        fact_id: _format_tombstone(fact_id, facts, today_date) for fact_id in tombstones
     }
     lines: list[str] = []
     today_line, next_diary_key = _get_diary_delta(today_entry, known_diary)
     if today_line:
         lines.append(today_line)
     lines.extend(tombstone_lines.values())
-    entries = _get_delta_entries(facts, shown_versions, shown_ids)
+    entries = _get_delta_entries(
+        facts, shown_versions, shown_ids, active_scope, today_date
+    )
     lines.extend(line for _fact, line in entries)
     plan = _fit_delta(lines, entries, tombstone_lines)
     if today_line and today_line not in plan.text:
@@ -87,8 +95,15 @@ def _get_diary_delta(
     return "", known_diary or ""
 
 
-def _get_tombstone_ids(facts: Sequence[Fact], shown_ids: set[str]) -> list[str]:
-    active_ids = {fact.id for fact in facts if fact.is_active}
+def _get_tombstone_ids(
+    facts: Sequence[Fact], shown_ids: set[str], today_date
+) -> list[str]:
+    active_ids = {
+        fact.id
+        for fact in facts
+        if fact.is_active
+        and (today_date is None or not is_expired(fact.until, today_date))
+    }
     return sorted(shown_ids - active_ids)
 
 
@@ -96,12 +111,16 @@ def _get_delta_entries(
     facts: Sequence[Fact],
     known_versions: set[str],
     shown_ids: Sequence[str] | None,
+    active_scope: str = GLOBAL_SCOPE,
+    today_date=None,
 ) -> list[tuple[Fact, str]]:
     delivered_ids = set(shown_ids) if shown_ids is not None else None
     pending = [
         fact
         for fact in facts
         if fact.is_active
+        and is_scope_inherited(fact.scope, active_scope)
+        and (today_date is None or not is_expired(fact.until, today_date))
         and is_injectable_memory_text(fact.claim)
         and (
             claim_key(fact) not in known_versions
@@ -137,12 +156,21 @@ def _fit_delta(
     return DeltaPlan(f"{DELTA_OPEN}\n{body}\n{DELTA_CLOSE}", emitted, forgotten)
 
 
-def _format_tombstone(fact_id: str, facts: Sequence[Fact]) -> str:
+def _format_tombstone(fact_id: str, facts: Sequence[Fact], today_date=None) -> str:
     for fact in facts:
         if fact.id != fact_id:
             continue
         if not is_injectable_memory_text(fact.claim):
             return f"- Forget {fact.id}: it is no longer remembered."
+        if (
+            today_date is not None
+            and fact.is_active
+            and is_expired(fact.until, today_date)
+        ):
+            return (
+                f"- Forget this claim (expired {fact.until}): "
+                f"{normalize_one_line(fact.claim)} [{fact.id}]"
+            )
         reason = f" ({fact.reason})" if fact.reason else ""
         return (
             f"- Forget this claim: {normalize_one_line(fact.claim)} [{fact.id}]{reason}"

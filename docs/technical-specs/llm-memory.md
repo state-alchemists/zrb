@@ -42,16 +42,22 @@ Everything lives inside those six slots — including the diary, which is a `rem
 ## 2. Folder Structure
 
 ```
-${LLM_MEMORY_DIR}                 default: ${LLM_NOTES_DIR}/memory-v1 — ~/.zrb/llm-notes/memory-v1/
+${LLM_MEMORY_DIR}                 default: ${LLM_NOTES_DIR}/memory-v2 — ~/.zrb/llm-notes/memory-v2/
 ├── core.md                       GENERATED. Injected. Never hand-edited.
 ├── facts/
-│   ├── staging-ssh-port.md       one claim per file
+│   ├── staging-ssh-port.md       one claim per file (optional scope:, when:, until:)
 │   ├── rotate-staging-cert.md    a loop is a fact with kind: loop
 │   └── gofrendi-prefers-diagrams.md
-├── diary/
-│   └── 2026-11-03.md             one entry per day, first person
-├── week/
-│   └── 2026-W45.md               one note per ISO week, first person
+├── journal/
+│   ├── sessions/                 per-conversation logs and archived v1 logs
+│   ├── days/                     permanent daily narratives + per-scope handovers
+│   │   └── 2026-11-03.md
+│   ├── weeks/                    lazy ISO-week rollups
+│   │   └── 2026-W45.md
+│   ├── months/                   lazy calendar-month rollups
+│   │   └── 2026-11.md
+│   └── years/                    lazy calendar-year rollups
+│       └── 2026.md
 ├── log/
 │   └── 2026-11-03.md             append-only, one file per day
 ├── .lock                         serialises write transactions (gitignored)
@@ -761,7 +767,9 @@ Two lines the Journal section had are absent rather than zeroed. A search's **ou
 |---|---|---|
 | `LLM_MEMORY_ENABLED` | `on` | The privacy switch, not a choice between stores. Off means the session reads and writes no memory: the three tools, the `<memory>` block, the delta and the reviewer all go, and nothing else takes their place |
 | `LLM_NOTES_DIR` | `~/.zrb/llm-notes/` | The directory the store lives inside and the one `zrb memory migrate` reads. One directory to back up, and the notes it was converted from stay beside the store |
-| `LLM_MEMORY_DIR` | `${LLM_NOTES_DIR}/memory-v1` | Point this at an Obsidian vault subfolder to browse memory as a graph. The version segment keeps an older install from reading a newer format as its own |
+| `LLM_MEMORY_DIR` | `${LLM_NOTES_DIR}/memory-v2` | Point this at an Obsidian vault subfolder to browse memory as a graph. The version segment keeps an older install reading `memory-v1` untouched |
+| `LLM_MEMORY_SCOPE` | empty | Explicit hierarchical project scope (`*` or `org/repo`); empty resolves deterministically from `.zrb-scope`, `LLM_MEMORY_WORKSPACE_ROOTS`, git remote, or cwd basename |
+| `LLM_MEMORY_WORKSPACE_ROOTS` | empty | Path-separator delimited workspace roots for deriving hierarchical scopes |
 | `LLM_MEMORY_CORE_MAX_CHARS` | `4000` | The core cap; the number in every overflow refusal |
 | `LLM_MEMORY_RECENT_LOG_LINES` | `4` | Log lines in the recent block |
 | `LLM_MEMORY_RECENT_MAX_CHARS` | `1600` | The recent block cap |

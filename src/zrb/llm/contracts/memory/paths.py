@@ -1,20 +1,20 @@
-"""Where the memory lives on disk.
+"""Where the memory-v2 store lives on disk.
 
-One directory holds four kinds of file and a lock. This module is the only place
-that knows their names, so the tools, the renderer and the migration cannot drift
-apart: a path is derived from an id or a date, never supplied by a model.
+One versioned directory holds the store: ``~/.zrb/llm-notes/memory-v2``.
+Version segmentation keeps older installs reading ``memory-v1`` safely and makes
+rollback instant (point ``LLM_MEMORY_DIR`` at ``~/.zrb/llm-notes/memory-v1``).
 
-The store sits *inside* the notes directory, under a version segment:
-``~/.zrb/llm-notes/memory-v1``. Two zrb installs share this machine — pipx and a
-development checkout — and a versioned directory is what keeps an older install
-from reading a newer format as its own: it looks for the version it understands
-and leaves the rest alone. Keeping it inside the notes directory means one
-directory to back up, and the notes it was converted from stay beside it.
+Layout:
+- ``facts/<id>.md`` — facts, open loops, and learnings
+- ``journal/sessions/<id>.md`` — per-conversation logs / archived v1 logs
+- ``journal/days/<YYYY-MM-DD>.md`` — permanent daily narratives and scoped handovers
+- ``journal/weeks/<YYYY-Www>.md`` — lazy weekly rollups
+- ``journal/months/<YYYY-MM>.md`` — lazy monthly rollups
+- ``journal/years/<YYYY>.md`` — lazy yearly rollups
+- ``.lock`` and ``.state/`` — local write lock and disposable caches (gitignored)
 
-``.version`` at the root of the notes directory records that the conversion ran,
-which is a different question from which schema the store speaks — that one the
-directory name already answers. Neither has to agree with the other, which is the
-point of keeping them apart.
+``.version-v2`` at the root of ``LLM_NOTES_DIR`` records that the lossless
+v1-to-v2 migration has completed without touching ``.version`` or ``memory-v1/``.
 """
 
 from __future__ import annotations
@@ -27,6 +27,12 @@ from zrb.util.owner_only import makedirs_owner_only, tighten_once, write_text_ow
 
 CORE_FILE = "core.md"
 FACTS_DIR = "facts"
+JOURNAL_DIR = "journal"
+DAYS_DIR = "days"
+WEEKS_DIR = "weeks"
+MONTHS_DIR = "months"
+YEARS_DIR = "years"
+SESSIONS_DIR = "sessions"
 DIARY_DIR = "diary"
 WEEK_DIR = "week"
 LOG_DIR = "log"
@@ -35,15 +41,11 @@ GITIGNORE_FILE = ".gitignore"
 STATE_DIR = ".state"
 PENDING_DIR = "pending"
 NOTES_VERSION_FILE = ".version"
+NOTES_V2_VERSION_FILE = ".version-v2"
 
-# What a converted notes directory says. A marker is evidence that somebody has
-# already read these notes, so it is written only after a conversion finished; a
-# value this build does not know is left alone rather than converted again.
 NOTES_VERSION = "1"
+NOTES_V2_VERSION = "2"
 
-# What git must never track: the lock is a descriptor, and the state directory is
-# this machine's bookkeeping rather than a claim about the world. Entries are
-# appended to any `.gitignore` already there, never written over it.
 _GITIGNORE_ENTRIES = (LOCK_FILE, f"{STATE_DIR}/")
 
 
@@ -53,26 +55,25 @@ def memory_dir() -> str:
 
 
 def notes_dir() -> str:
-    """The directory the store was converted from, and lives inside."""
+    """The notes directory the store lives inside."""
     return os.path.abspath(os.path.expanduser(CFG.LLM_NOTES_DIR))
+
+
+def v1_memory_dir() -> str:
+    """The previous ``memory-v1`` store inside ``notes_dir()``."""
+    return os.path.join(notes_dir(), "memory-v1")
 
 
 def notes_version_path() -> str:
     return os.path.join(notes_dir(), NOTES_VERSION_FILE)
 
 
+def notes_v2_version_path() -> str:
+    return os.path.join(notes_dir(), NOTES_V2_VERSION_FILE)
+
+
 def is_converted() -> bool:
-    """Whether the notes directory has already been read into a store.
-
-    Any marker counts. A value this build does not recognise belongs to a newer
-    zrb, and reading those notes again with an older idea of them is the one
-    mistake here that loses data.
-
-    A marker that will not decode as UTF-8 says nothing either way: it names no
-    version this build could trust, and a bad byte in the notes directory must
-    not take a turn down, so it reads as absent and the notes convert again —
-    a walk, not a duplicate.
-    """
+    """Whether the legacy notes directory has already been read into a store."""
     try:
         with open(notes_version_path(), encoding="utf-8") as f:
             return bool(f.read().strip())
@@ -80,34 +81,49 @@ def is_converted() -> bool:
         return False
 
 
-def should_convert() -> bool:
-    """Whether first use should convert: unconverted notes, and a store inside them.
+def is_v2_converted() -> bool:
+    """Whether the v2 store migration has already completed for ``notes_dir()``."""
+    try:
+        with open(notes_v2_version_path(), encoding="utf-8") as f:
+            return bool(f.read().strip())
+    except (OSError, UnicodeError):
+        return False
 
-    The second half keeps the trigger where it belongs. A user who pointed
-    `LLM_MEMORY_DIR` somewhere else — a checkout, a temporary store, a test —
-    gets no surprise conversion of their notes into it, and `zrb memory migrate`
-    remains the explicit way to do that.
-    """
+
+def should_convert() -> bool:
+    """Whether first use should convert legacy notes into the store."""
     return not is_converted() and is_store_within_notes()
 
 
-def is_store_within_notes() -> bool:
-    """Whether the store sits inside the notes directory — the default layout.
+def should_convert_v2() -> bool:
+    """Whether first use should migrate ``memory-v1`` into ``memory-v2``."""
+    if is_v2_converted() or not is_store_within_notes():
+        return False
+    if os.path.abspath(memory_dir()) == os.path.abspath(v1_memory_dir()):
+        return False
+    return os.path.isdir(v1_memory_dir())
 
-    The audit trail asks the same question: in this layout the store belongs in
-    the notes repository above it, and anywhere else it keeps one of its own.
-    """
+
+def is_store_within_notes() -> bool:
+    """Whether the store sits inside the notes directory — the default layout."""
     return _is_within(memory_dir(), notes_dir())
 
 
 def mark_converted() -> None:
-    """Record that the notes have been read. Written after the pass, never before."""
+    """Record that legacy notes have been read. Written after the pass."""
     try:
         makedirs_owner_only(notes_dir())
         write_text_owner_only(notes_version_path(), NOTES_VERSION + "\n")
     except OSError:
-        # Without the marker the next start converts again; every id it would
-        # write already exists, so that costs a walk, not a duplicate.
+        pass
+
+
+def mark_v2_converted() -> None:
+    """Record that ``memory-v1 -> memory-v2`` completed without touching ``.version``."""
+    try:
+        makedirs_owner_only(notes_dir())
+        write_text_owner_only(notes_v2_version_path(), NOTES_V2_VERSION + "\n")
+    except OSError:
         pass
 
 
@@ -123,12 +139,33 @@ def facts_dir() -> str:
     return os.path.join(memory_dir(), FACTS_DIR)
 
 
+def journal_dir() -> str:
+    return os.path.join(memory_dir(), JOURNAL_DIR)
+
+
 def diary_dir() -> str:
-    return os.path.join(memory_dir(), DIARY_DIR)
+    """Permanent daily journal directory: ``journal/days/``."""
+    return os.path.join(journal_dir(), DAYS_DIR)
 
 
 def week_dir() -> str:
-    return os.path.join(memory_dir(), WEEK_DIR)
+    """Weekly rollup directory: ``journal/weeks/``."""
+    return os.path.join(journal_dir(), WEEKS_DIR)
+
+
+def month_dir() -> str:
+    """Monthly rollup directory: ``journal/months/``."""
+    return os.path.join(journal_dir(), MONTHS_DIR)
+
+
+def year_dir() -> str:
+    """Yearly rollup directory: ``journal/years/``."""
+    return os.path.join(journal_dir(), YEARS_DIR)
+
+
+def sessions_dir() -> str:
+    """Per-conversation session logs directory: ``journal/sessions/``."""
+    return os.path.join(journal_dir(), SESSIONS_DIR)
 
 
 def log_dir() -> str:
@@ -136,23 +173,33 @@ def log_dir() -> str:
 
 
 def fact_path(fact_id: str) -> str:
-    """``facts/<id>.md``.
-
-    *fact_id* is checked, not trusted: the tools validate it, and this refuses
-    anything a filesystem would read as a path even when a caller skipped that
-    check. `Fact` ids never hold a separator, so a value that does is a bug or an
-    attack, and a join is the wrong place to discover it.
-    """
+    """``facts/<id>.md``."""
     return os.path.join(facts_dir(), f"{_checked_name(fact_id)}.md")
 
 
 def diary_path(day: str) -> str:
+    """``journal/days/<YYYY-MM-DD>.md``."""
     return os.path.join(diary_dir(), f"{_checked_name(day)}.md")
 
 
 def week_path(week: str) -> str:
-    """``week/<YYYY-Www>.md``."""
+    """``journal/weeks/<YYYY-Www>.md``."""
     return os.path.join(week_dir(), f"{_checked_name(week)}.md")
+
+
+def month_path(month: str) -> str:
+    """``journal/months/<YYYY-MM>.md``."""
+    return os.path.join(month_dir(), f"{_checked_name(month)}.md")
+
+
+def year_path(year: str) -> str:
+    """``journal/years/<YYYY>.md``."""
+    return os.path.join(year_dir(), f"{_checked_name(year)}.md")
+
+
+def session_path(session_id: str) -> str:
+    """``journal/sessions/<session_id>.md``."""
+    return os.path.join(sessions_dir(), f"{_checked_name(session_id)}.md")
 
 
 def log_path(day: str) -> str:
@@ -184,18 +231,18 @@ def _hash_key(key: str) -> str:
 
 
 def ensure_store() -> str:
-    """Create the store's directories (and its git repository) if they are missing.
-
-    Owner-only, like every other place zrb keeps private text: a memory holds
-    what the user told the agent, and a `0755` directory on a shared machine
-    lists it to every local account. `tighten_once` narrows a store created by an
-    earlier build, once, and the marker it leaves records that it did.
-
-    Idempotent, and cheap enough to call before every read: an unwritten memory is
-    empty, not broken.
-    """
+    """Create the v2 store directories (owner-only) and `.gitignore` if missing."""
     root = memory_dir()
-    for path in (root, facts_dir(), diary_dir(), week_dir(), log_dir()):
+    for path in (
+        root,
+        facts_dir(),
+        diary_dir(),
+        week_dir(),
+        month_dir(),
+        year_dir(),
+        sessions_dir(),
+        log_dir(),
+    ):
         makedirs_owner_only(path)
     _write_gitignore(root)
     tighten_once(root)
@@ -203,12 +250,7 @@ def ensure_store() -> str:
 
 
 def prepare() -> str:
-    """The store, ready to use: directories created, unconverted notes read once.
-
-    Every entry point that reads or writes the memory calls this instead of
-    `ensure_store`, and the lock's own path deliberately does not: converting
-    takes the lock, so a trigger inside `ensure_store` would re-enter it.
-    """
+    """The store, ready to use: directories created, v1 or legacy notes migrated once."""
     root = ensure_store()
     _convert_once()
     return root
@@ -223,19 +265,23 @@ def _is_within(path: str, parent: str) -> bool:
 
 
 def _checked_name(name: str) -> str:
-    """*name* if the store can hold it, else `ValueError`.
-
-    A name is one path component: no separator of either platform's flavour, no
-    `.`/`..`, no NUL. Checking both separators on every platform is deliberate —
-    a store written on Windows and read on Linux must refuse the same names.
-    """
+    """*name* if the store can hold it, else `ValueError`."""
     if not name or name in (".", "..") or "\x00" in name or "/" in name or "\\" in name:
         raise ValueError(f"{name!r} is not a name the memory store can hold")
     return name
 
 
 def _convert_once() -> None:
-    """Bring an unconverted notes directory across, at most once."""
+    """Migrate ``memory-v1`` (preferred) or unconverted legacy notes at most once."""
+    if should_convert_v2():
+        # Deferred: the migration reads the store, and the store reads this module.
+        from zrb.llm.contracts.memory import migrate_v2
+
+        try:
+            migrate_v2.convert_v1_if_needed()
+        except OSError:
+            pass
+        return
     if not should_convert():
         return
     # Deferred: the migration reads the store, and the store reads this module.
@@ -244,21 +290,11 @@ def _convert_once() -> None:
     try:
         migrate.convert_if_needed()
     except OSError:
-        # A store that cannot be written is reported by the write that fails; a
-        # first turn should not die because the conversion could not run.
         pass
 
 
 def _write_gitignore(root: str) -> None:
-    """Add this store's entries to `.gitignore`, never rewriting what is there.
-
-    A user may configure `LLM_MEMORY_DIR` to a directory with its own ignore
-    rules — `secrets.md`, say. Rewriting the file would un-ignore that file, and
-    the next `git_commit`'s `git add -A` would then commit it into the store's
-    audit repository. Appending only the missing lines keeps both promises: the
-    lock and the state directory stay untracked, and nothing a human excluded
-    becomes tracked.
-    """
+    """Add this store's entries to `.gitignore`, never rewriting what is there."""
     path = os.path.join(root, GITIGNORE_FILE)
     try:
         with open(path, encoding="utf-8") as f:
@@ -266,10 +302,6 @@ def _write_gitignore(root: str) -> None:
     except FileNotFoundError:
         existing = ""
     except (OSError, UnicodeError):
-        # An ignore file that cannot be read or decoded is left as it is: its
-        # entries are the user's bytes, and rewriting them from a half-decoded
-        # read would drop whichever ones did not decode. The store still works;
-        # only this file keeps whatever rules it already had.
         return
     present = {line.strip() for line in existing.splitlines()}
     missing = [entry for entry in _GITIGNORE_ENTRIES if entry not in present]
@@ -279,6 +311,4 @@ def _write_gitignore(root: str) -> None:
     try:
         write_text_owner_only(path, existing + separator + "\n".join(missing) + "\n")
     except OSError:
-        # A store that cannot be written is reported when the write is attempted,
-        # not here: rendering a missing file must stay harmless.
         pass

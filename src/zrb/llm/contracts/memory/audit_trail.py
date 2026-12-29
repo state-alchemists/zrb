@@ -10,6 +10,7 @@ from zrb.llm.contracts.memory.paths import (
     DIARY_DIR,
     FACTS_DIR,
     GITIGNORE_FILE,
+    JOURNAL_DIR,
     LOG_DIR,
     WEEK_DIR,
 )
@@ -25,7 +26,15 @@ _GIT_TIMEOUT_SECONDS = 20
 # store that leaks them. Naming them at the commit matters as much as staging them:
 # the index is shared with whoever else works in the repository, and a bare commit
 # takes along everything they had staged.
-_MANAGED_PATHS = (CORE_FILE, FACTS_DIR, DIARY_DIR, WEEK_DIR, LOG_DIR, GITIGNORE_FILE)
+_MANAGED_PATHS = (
+    CORE_FILE,
+    FACTS_DIR,
+    DIARY_DIR,
+    WEEK_DIR,
+    LOG_DIR,
+    JOURNAL_DIR,
+    GITIGNORE_FILE,
+)
 
 # Written inside `.git` when *this* store created the repository. A `.git` without
 # it belongs to somebody else, and this store must not add its commits to that

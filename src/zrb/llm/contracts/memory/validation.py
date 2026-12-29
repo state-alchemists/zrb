@@ -25,6 +25,8 @@ KIND_FACT = "fact"
 KIND_LOOP = "loop"
 KIND_DIARY = "diary"
 KIND_WEEK = "week"
+KIND_MONTH = "month"
+KIND_YEAR = "year"
 KINDS = (KIND_FACT, KIND_LOOP, KIND_DIARY)
 
 # `body_mode`: whether a body replaces the stored one or is added after it. A
@@ -48,6 +50,8 @@ DIARY_REASONS = (REASON_WRONG,)
 _ID = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _WEEK = re.compile(r"^\d{4}-W\d{2}$")
+_MONTH = re.compile(r"^\d{4}-\d{2}$")
+_YEAR = re.compile(r"^\d{4}$")
 # A full stop, `!` or `?` followed by a space: where `cut_claim` may end a claim.
 _SENTENCE_END = re.compile(r"[.!?](?=\s)")
 
@@ -717,4 +721,26 @@ def _invisible_char(text: str) -> str | None:
         point = ord(char)
         if any(low <= point <= high for low, high in _INVISIBLE_RANGES):
             return f"U+{point:04X}"
+    return None
+
+
+def month_error(value: str) -> str | None:
+    """Why *value* is not a valid calendar month (`YYYY-MM`), or ``None``."""
+    text = value.strip()
+    if not _MONTH.match(text):
+        return f"`id` must be a calendar month YYYY-MM ({value!r} is not)."
+    month = int(text[5:7])
+    if not 1 <= month <= 12:
+        return f"{value!r} is not a real calendar month."
+    return None
+
+
+def year_error(value: str) -> str | None:
+    """Why *value* is not a valid four-digit year (`YYYY`), or ``None``."""
+    text = value.strip()
+    if not _YEAR.match(text):
+        return f"`id` must be a year YYYY ({value!r} is not)."
+    year = int(text)
+    if not 1 <= year <= 9999:
+        return f"{value!r} is not a real calendar year."
     return None

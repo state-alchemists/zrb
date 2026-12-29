@@ -24,7 +24,7 @@ import os
 from datetime import datetime
 
 from zrb.config.config import CFG
-from zrb.llm.contracts.memory import delta, paths, render, store
+from zrb.llm.contracts.memory import delta, paths, render, scope, store
 from zrb.llm.contracts.memory.model import Fact
 from zrb.llm.contracts.shared.ambient_state import get_session_ownership_key
 from zrb.util.owner_only import makedirs_owner_only, write_text_owner_only
@@ -64,15 +64,17 @@ def render_memory_block(record: bool = True) -> str | None:
         return None
     core_cap = CFG.LLM_MEMORY_CORE_MAX_CHARS
     today_day = store.today()
-    # The block may only show a day the store still remembers. `forget` keeps the
-    # file, so a plain read here would print the day the tools had just retired —
-    # the block undoing the forget on the next render.
+    active_scope = scope.resolve_active_scope()
     today_entry = store.load_diary(today_day, include_retired=False)
-    # Pins are reserved and loops rotate, so the block is a window rather than a
-    # prefix: what it leaves out is named in the note instead of vanishing.
-    view = render.render_core_view(facts, core_cap, today_day, _rotation_offset())
+    view = render.render_scoped_core_view(
+        facts,
+        core_cap,
+        today_day,
+        active_scope,
+        _rotation_offset(),
+    )
     core = view.text
-    recent = _render_recent(today_day, today_entry)
+    recent = _render_recent(today_day, today_entry, active_scope)
     if record:
         _record_block_baseline(facts, core, today_day, today_entry)
         # Advance only on a block this conversation keeps. A copy rendered for a
@@ -103,13 +105,22 @@ def render_memory_delta() -> str | None:
         # also converts a notes directory the store has not read yet.
         return render_memory_block()
     known, shown, diary = state
-    # Retired included: this is the path that has to be able to report a forget.
-    today_entry = store.load_diary(store.today(), include_retired=True)
+    today_day = store.today()
+    today_entry = store.load_diary(today_day, include_retired=True)
+    active_scope = scope.resolve_active_scope()
     try:
         facts = store.load_facts(include_retired=True)
     except OSError:
         return None
-    plan = delta.plan_delta(facts, known, shown, today_entry, diary)
+    plan = delta.plan_delta(
+        facts,
+        known,
+        shown,
+        today_entry,
+        diary,
+        active_scope=active_scope,
+        today=today_day,
+    )
     if not plan.text:
         # Today's entry may still have advanced; keep the baseline current so it
         # is not re-emitted on the next turn.
@@ -146,8 +157,13 @@ def reset_shown_after_compaction(block_carried: bool = True) -> None:
         return
     today_day = store.today()
     today_entry = store.load_diary(today_day, include_retired=False)
-    core = render.render_core_view(
-        facts, CFG.LLM_MEMORY_CORE_MAX_CHARS, today_day, _rotation_offset()
+    active_scope = scope.resolve_active_scope()
+    core = render.render_scoped_core_view(
+        facts,
+        CFG.LLM_MEMORY_CORE_MAX_CHARS,
+        today_day,
+        active_scope,
+        _rotation_offset(),
     ).text
     _record_block_baseline(
         facts, core if block_carried else "", today_day, today_entry, keep_shown=False
@@ -168,7 +184,10 @@ def get_core_claims() -> frozenset[str]:
         return frozenset()
     core_cap = CFG.LLM_MEMORY_CORE_MAX_CHARS
     today = store.today()
-    core = render.render_core_view(facts, core_cap, today, _rotation_offset()).text
+    active_scope = scope.resolve_active_scope()
+    core = render.render_scoped_core_view(
+        facts, core_cap, today, active_scope, _rotation_offset()
+    ).text
     return frozenset(_get_core_claim_ids(facts, set(core.splitlines()), today))
 
 
@@ -201,14 +220,24 @@ def note_claims_shown(claim_ids: "list[str]") -> None:
         _write_state(known, shown + added, diary)
 
 
-def _render_recent(today_day: str, today_entry) -> str:
+def _render_recent(
+    today_day: str, today_entry, active_scope: str = scope.GLOBAL_SCOPE
+) -> str:
+    scoped_handover = store.latest_scoped_handover(today_day, active_scope)
+    handover_entry = scoped_handover[0] if scoped_handover else None
+    handover_scope = scoped_handover[1] if scoped_handover else scope.GLOBAL_SCOPE
+    handover_text = scoped_handover[2] if scoped_handover else None
     return render.cut_lines(
         render.render_recent(
-            store.latest_handover(today_day),
+            handover_entry,
             today_entry,
             store.recent_log_lines(CFG.LLM_MEMORY_RECENT_LOG_LINES),
             previous_entry=store.latest_diary_before(today_day),
             week_note=store.latest_week_note(today_day),
+            month_note=store.latest_month_note(today_day),
+            year_note=store.latest_year_note(today_day),
+            handover_scope=handover_scope,
+            handover_text=handover_text,
         ),
         CFG.LLM_MEMORY_RECENT_MAX_CHARS,
     )

@@ -18,10 +18,10 @@ def _notes_dir_default(cfg) -> str:
 
 
 def _memory_dir_default(cfg) -> str:
-    """`LLM_MEMORY_DIR`: the configured value, else the versioned store in the notes."""
+    """`LLM_MEMORY_DIR`: the configured value, else the v2 store in the notes."""
     if cfg.DEFAULT_LLM_MEMORY_DIR:
         return cfg.DEFAULT_LLM_MEMORY_DIR
-    return os.path.join(cfg.LLM_NOTES_DIR, "memory-v1")
+    return os.path.join(cfg.LLM_NOTES_DIR, "memory-v2")
 
 
 class LLMMemoryMixin:
@@ -32,6 +32,8 @@ class LLMMemoryMixin:
         self.DEFAULT_LLM_NOTES_DIR: str = ""
         self.DEFAULT_LLM_MEMORY_ENABLED: str = "on"
         self.DEFAULT_LLM_MEMORY_DIR: str = ""
+        self.DEFAULT_LLM_MEMORY_SCOPE: str = ""
+        self.DEFAULT_LLM_MEMORY_WORKSPACE_ROOTS: str = ""
         self.DEFAULT_LLM_MEMORY_CORE_MAX_CHARS: str = "4000"
         self.DEFAULT_LLM_MEMORY_DIARY_MAX_CHARS: str = "40000"
         self.DEFAULT_LLM_MEMORY_DIARY_COMPACT_AT: str = "24000"
@@ -63,11 +65,10 @@ class LLMMemoryMixin:
         str,
         default_factory=_notes_dir_default,
         doc=(
-            "The notes directory: the memory store lives inside it as "
-            "`memory-v1`, and it is what `zrb memory migrate` reads. One "
-            "directory to back up, and the notes the store was converted from "
-            "stay beside it. `.version` at its root records that the conversion "
-            "ran."
+            "The notes directory: the memory-v2 store lives inside it as "
+            "`memory-v2`, beside any previous `memory-v1` store, and it is what "
+            "`zrb memory migrate` reads. `.version-v2` at its root records that "
+            "the v2 migration ran."
         ),
     )
 
@@ -75,11 +76,29 @@ class LLMMemoryMixin:
         str,
         default_factory=_memory_dir_default,
         doc=(
-            "The memory store: core.md, facts/, diary/, log/ and a git "
-            "repository. It sits inside `LLM_NOTES_DIR` under a version segment "
-            "because two zrb installs share this machine, and an older install "
-            "must not read a newer format as its own. Unconverted notes in the "
-            "notes directory are read into the store on first use, once."
+            "The memory-v2 store: facts/, journal/{sessions,days,weeks,months,years}/ "
+            "and a git repository. It sits inside `LLM_NOTES_DIR` under `memory-v2` "
+            "so older installs keep reading `memory-v1` untouched. An existing "
+            "`memory-v1` store is migrated losslessly on first use, once."
+        ),
+    )
+
+    LLM_MEMORY_SCOPE = EnvField(
+        str,
+        doc=(
+            "Explicit project scope for memory projection and recall (e.g. "
+            "`bsim/umg` or `*` for global). Empty resolves deterministically "
+            "from `.zrb-scope`, `LLM_MEMORY_WORKSPACE_ROOTS`, the git origin "
+            "remote, or the working directory basename."
+        ),
+    )
+
+    LLM_MEMORY_WORKSPACE_ROOTS = EnvField(
+        str,
+        doc=(
+            "OS path-separator delimited root directories used to derive a "
+            "hierarchical memory scope from the current working directory "
+            "(e.g. `~/work` maps `~/work/bsim/umg` to scope `bsim/umg`)."
         ),
     )
 

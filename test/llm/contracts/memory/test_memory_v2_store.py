@@ -1,0 +1,284 @@
+"""Memory v2 store: clean-break layout, hierarchical scope, when/until, rollups and v1 migration."""
+
+import os
+from datetime import date
+
+import pytest
+
+from zrb.config.config import CFG
+from zrb.llm.capabilities.hook.builtin.memory_week import (
+    month_note_request,
+    previous_month,
+    year_note_request,
+)
+from zrb.llm.capabilities.prompt.memory_context import (
+    render_memory_block,
+    render_memory_delta,
+)
+from zrb.llm.capabilities.tool.memory import remember
+from zrb.llm.contracts.memory import migrate_v2, paths, render, schedule, scope, store
+from zrb.llm.contracts.memory.model import Diary, Fact, MonthNote, WeekNote, YearNote
+
+
+@pytest.fixture
+def v2_store(tmp_path, monkeypatch):
+    notes = tmp_path / "llm-notes"
+    v2_dir = notes / "memory-v2"
+    monkeypatch.setattr(CFG, "LLM_NOTES_DIR", str(notes), raising=False)
+    monkeypatch.setattr(CFG, "LLM_MEMORY_DIR", str(v2_dir), raising=False)
+    monkeypatch.setattr(CFG, "LLM_MEMORY_ENABLED", True, raising=False)
+    monkeypatch.setattr(CFG, "LLM_MEMORY_REVIEWER_ENABLED", True, raising=False)
+    monkeypatch.setattr(CFG, "LLM_MEMORY_GIT_ENABLED", False, raising=False)
+    monkeypatch.setattr(CFG, "LLM_MEMORY_LOCK_TIMEOUT", 5.0, raising=False)
+    monkeypatch.setattr(CFG, "LLM_MEMORY_SCOPE", "*", raising=False)
+    paths.ensure_store()
+    return v2_dir
+
+
+def test_default_memory_dir_points_to_memory_v2(tmp_path, monkeypatch):
+    notes = tmp_path / "notes"
+    monkeypatch.setattr(CFG, "LLM_NOTES_DIR", str(notes), raising=False)
+    monkeypatch.setattr(CFG, "DEFAULT_LLM_MEMORY_DIR", "", raising=False)
+    monkeypatch.delenv("ZRB_LLM_MEMORY_DIR", raising=False)
+    assert os.path.basename(CFG.LLM_MEMORY_DIR) == "memory-v2"
+
+
+def test_scope_inheritance_and_resolution(tmp_path, monkeypatch):
+    assert scope.scope_ancestors("bsim/umg/a-special-umg") == (
+        "*",
+        "bsim",
+        "bsim/umg",
+        "bsim/umg/a-special-umg",
+    )
+    assert scope.is_scope_inherited("bsim/umg", "bsim/umg/a-special-umg")
+    assert not scope.is_scope_inherited("other/app", "bsim/umg/a-special-umg")
+    assert scope.extract_git_remote_scope("git@github.com:bsim/umg.git") == "bsim/umg"
+    assert (
+        scope.extract_git_remote_scope("https://github.com/bsim/umg.git") == "bsim/umg"
+    )
+
+    project = tmp_path / "work" / "bsim" / "umg"
+    project.mkdir(parents=True)
+    monkeypatch.setattr(CFG, "LLM_MEMORY_SCOPE", "", raising=False)
+    assert (
+        scope.resolve_active_scope(
+            str(project), workspace_roots=(str(tmp_path / "work"),)
+        )
+        == "bsim/umg"
+    )
+    (project / ".zrb-scope").write_text("bsim/umg/special\n", encoding="utf-8")
+    assert scope.resolve_active_scope(str(project)) == "bsim/umg/special"
+
+
+def test_when_and_until_day_granularity_schedule():
+    monday = date(2026, 12, 28)
+    assert schedule.when_error(["mon", "weekday", "month-end", "2026-12-*"]) is None
+    assert schedule.when_error(["not-a-matcher"]) is not None
+    assert schedule.until_error("2026-12-31") is None
+    assert schedule.until_error("2026-13-40") is not None
+
+    assert schedule.is_when_matching(("mon",), monday)
+    assert schedule.is_when_matching(("weekday",), monday)
+    assert not schedule.is_when_matching(("weekend",), monday)
+    assert schedule.is_when_matching(("2026-12-20..2026-12-31",), monday)
+    assert schedule.is_when_matching(("*-12-*",), monday)
+    assert not schedule.is_expired("2026-12-28", monday)
+    assert schedule.is_expired("2026-12-27", monday)
+
+
+def test_two_tier_projection_and_active_today_and_expiry(v2_store, monkeypatch):
+    monkeypatch.setattr(CFG, "LLM_MEMORY_SCOPE", "bsim/umg", raising=False)
+    store.save_fact(
+        Fact(
+            id="global-pref",
+            claim="Prefer diagrams.",
+            pin=True,
+            scope="*",
+            updated="2026-12-28T09:00:00",
+        )
+    )
+    store.save_fact(
+        Fact(
+            id="umg-rule",
+            claim="Special UMG rule.",
+            pin=True,
+            scope="bsim/umg",
+            updated="2026-12-28T09:00:00",
+        )
+    )
+    store.save_fact(
+        Fact(
+            id="other-rule",
+            claim="Other repo rule.",
+            pin=True,
+            scope="other/repo",
+            updated="2026-12-28T09:00:00",
+        )
+    )
+    store.save_fact(
+        Fact(
+            id="monday-check",
+            claim="Run Monday audit.",
+            pin=False,
+            scope="bsim/umg",
+            when=("mon",),
+            updated="2026-12-28T09:00:00",
+        )
+    )
+    store.save_fact(
+        Fact(
+            id="expired-fact",
+            claim="Old temporary override.",
+            pin=True,
+            scope="bsim/umg",
+            until="2026-12-20",
+            updated="2026-12-10T09:00:00",
+        )
+    )
+    with store.as_of("2026-12-28"):
+        block = render_memory_block() or ""
+    assert "## Always\n- Prefer diagrams. [global-pref]" in block
+    assert "## Always — bsim/umg\n- Special UMG rule. [umg-rule]" in block
+    assert "other-rule" not in block
+    assert "## Active Today (2026-12-28)" in block
+    assert "Run Monday audit. [monday-check]" in block
+    assert "expired-fact" not in block
+
+    # Expiring a shown claim emits a tombstone on the next turn's delta
+    store.save_fact(
+        Fact(
+            id="umg-rule",
+            claim="Special UMG rule.",
+            pin=True,
+            scope="bsim/umg",
+            until="2026-12-27",
+            updated="2026-12-28T10:00:00",
+        )
+    )
+    with store.as_of("2026-12-28"):
+        delta_text = render_memory_delta() or ""
+    assert "Forget this claim (expired 2026-12-27)" in delta_text
+
+
+def test_scoped_handovers_do_not_overwrite_each_other(v2_store, monkeypatch):
+    remember(
+        "2026-12-28",
+        "Worked on UMG and Zrb.",
+        kind="diary",
+        handover="UMG PR needs dual approval.",
+        body="09:00 Worked on both repos.",
+        scope="bsim/umg",
+    )
+    remember(
+        "2026-12-28",
+        None,
+        kind="diary",
+        handover="Zrb release waiting on green CI.",
+        scope="zrb",
+    )
+    entry = store.load_diary("2026-12-28")
+    assert entry is not None
+    assert entry.handover_for_scope("bsim/umg/child") == (
+        "bsim/umg",
+        "UMG PR needs dual approval.",
+    )
+    assert entry.handover_for_scope("zrb") == (
+        "zrb",
+        "Zrb release waiting on green CI.",
+    )
+    monkeypatch.setattr(CFG, "LLM_MEMORY_SCOPE", "bsim/umg", raising=False)
+    with store.as_of("2026-12-28"):
+        block = render_memory_block() or ""
+    assert "UMG PR needs dual approval." in block
+    assert "Zrb release waiting" not in block
+
+
+def test_month_and_year_lazy_rollup_requests_and_rendering(v2_store):
+    assert previous_month("2026-01-05") == "2025-12"
+    store.save_week(
+        WeekNote(id="2025-W50", claim="Shipped v2 foundation.", updated="2025-12-15")
+    )
+    req = month_note_request("2026-01-05")
+    assert req is not None and req[0] == "2025-12"
+    assert "Shipped v2 foundation." in req[1]
+
+    store.save_month(
+        MonthNote(
+            id="2025-12", claim="Completed memory v2 cutover.", updated="2026-01-01"
+        )
+    )
+    assert month_note_request("2026-01-05") is None
+
+    year_req = year_note_request("2026-01-05")
+    assert year_req is not None and year_req[0] == "2025"
+    assert "Completed memory v2 cutover." in year_req[1]
+
+    store.save_year(YearNote(id="2025", claim="Built Zrb v4.", updated="2026-01-02"))
+    recent = render.render_recent(
+        None,
+        Diary(id="2026-01-05", claim="New year start.", updated="2026-01-05"),
+        [],
+        month_note=store.latest_month_note("2026-01-05"),
+        year_note=store.latest_year_note("2026-01-05"),
+    )
+    assert "[journal/months/2025-12.md]" in recent
+    assert "[journal/years/2025.md]" in recent
+    assert "[journal/days/2026-01-05.md]" in recent
+
+
+def test_lossless_v1_to_v2_migration_never_modifies_v1_or_unpins(tmp_path, monkeypatch):
+    notes = tmp_path / "notes"
+    v1 = notes / "memory-v1"
+    v2 = notes / "memory-v2"
+    (v1 / "facts").mkdir(parents=True)
+    (v1 / "diary").mkdir(parents=True)
+    (v1 / "week").mkdir(parents=True)
+    (v1 / "log").mkdir(parents=True)
+    (v1 / "facts" / "umg-rule.md").write_text(
+        "---\nid: umg-rule\nclaim: UMG needs checks.\nkind: fact\nstatus: active\n"
+        "pin: true\ntags: umg, deploy\ncues: ledger-core\nclosed_set: false\n"
+        "updated: 2026-12-20T10:00:00\n---\nEvidence body.\n",
+        encoding="utf-8",
+    )
+    (v1 / "diary" / "2026-12-20.md").write_text(
+        "---\nid: 2026-12-20\nkind: diary\nclaim: Good day.\nhandover: Check PR.\n"
+        "status: active\nupdated: 2026-12-20T18:00:00\n---\nBody.\n",
+        encoding="utf-8",
+    )
+    (v1 / "week" / "2026-W51.md").write_text(
+        "---\nid: 2026-W51\nkind: week\nclaim: Busy week.\nstatus: active\n"
+        "updated: 2026-12-21T09:00:00\n---\n",
+        encoding="utf-8",
+    )
+    (v1 / "log" / "2026-12-20.md").write_text(
+        "# 2026-12-20\n- 10:00 — Ran tests. (zrb)\n",
+        encoding="utf-8",
+    )
+    v1_before = (v1 / "facts" / "umg-rule.md").read_text(encoding="utf-8")
+
+    monkeypatch.setattr(CFG, "LLM_NOTES_DIR", str(notes), raising=False)
+    monkeypatch.setattr(CFG, "LLM_MEMORY_DIR", str(v2), raising=False)
+    monkeypatch.setattr(CFG, "LLM_MEMORY_GIT_ENABLED", False, raising=False)
+
+    dry = migrate_v2.migrate_v1_to_v2(
+        str(v1), dry_run=True, scope_map={"umg": "bsim/umg"}
+    )
+    assert dry.facts_migrated == 1
+    assert dry.days_migrated == 1
+    assert dry.weeks_migrated == 1
+    assert dry.logs_archived == 1
+    assert not (v2 / "facts" / "umg-rule.md").exists()
+
+    report = migrate_v2.migrate_v1_to_v2(
+        str(v1), dry_run=False, scope_map={"umg": "bsim/umg"}
+    )
+    assert report.scoped_entries == 1
+    migrated_fact = store.load_fact("umg-rule")
+    assert migrated_fact is not None
+    assert migrated_fact.pin is True
+    assert migrated_fact.scope == "bsim/umg"
+    assert migrated_fact.cues == ("ledger-core",)
+    assert store.load_diary("2026-12-20") is not None
+    assert store.load_week("2026-W51") is not None
+    assert os.path.isfile(paths.session_path("2026-12-20-v1-log"))
+    assert (v1 / "facts" / "umg-rule.md").read_text(encoding="utf-8") == v1_before
