@@ -21,6 +21,7 @@ from __future__ import annotations
 import asyncio
 import os
 import re
+from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING
 from weakref import WeakKeyDictionary
 
@@ -50,6 +51,7 @@ from zrb.llm.contracts.memory import store
 from zrb.llm.contracts.memory.model import injection_reason
 from zrb.llm.contracts.memory.receipt import redact_secrets
 from zrb.llm.contracts.memory.scope import resolve_active_scope
+from zrb.llm.contracts.shared.input_source import INPUT_CHANNEL_KEY, is_user_request
 from zrb.llm.contracts.shared.prompt_text import get_prompt
 from zrb.llm.contracts.util.live_context_block import split_live_context
 from zrb.llm.contracts.util.spoken import split_spoken
@@ -93,8 +95,14 @@ WITHHELD_USER_LOG_TEXT = (
     "a prompt was kept out of the log: its text reads as an instruction"
 )
 
-# A user-prompt part the system wrote: zrb's own `[SYSTEM ...]` markers, and the
-# sensing plugins' `[nudge 12:00, not typed by the user]`.
+# A sensing plugin's nudge carries this explicit marker; unlike `[SYSTEM ...]`,
+# it never collides with something a person would type.
+_NUDGE_NOTE_RE = re.compile(r"\s*\[[^\]\n]*not typed by the user[^\]\n]*\]")
+
+# A system-authored part merged alongside typed words in the same request
+# (matches `finish_nudge_request._SYSTEM_NOTE_RE`). Used only to prefer a
+# non-marker part when one sits beside it in the same request — never to
+# discard a user's sole prompt.
 _SYSTEM_NOTE_RE = re.compile(
     r"\s*(?:\[SYSTEM[\] ]|\[[^\]\n]*not typed by the user[^\]\n]*\])"
 )
@@ -341,42 +349,97 @@ def _format_event_text(user_message: str, assistant_message: str) -> str:
 
 
 def _extract_user_message(context: "HookContext") -> str:
-    """The user's message for this turn, with `<live-context>` and system notes removed."""
+    """The user's message for this turn, with `<live-context>` removed.
+
+    Uses `INPUT_CHANNEL_KEY` / `is_user_request` provenance rather than
+    discarding user text by prefix: on `event_data["turn"]`, prefers the newest
+    user-steered request, then falls back to the turn's opening non-unattended
+    request so later unstamped retry/round-meter system requests never mask the
+    user's ask while prompts beginning with `[SYSTEM` are preserved.
+    """
     data = context.event_data if isinstance(context.event_data, dict) else {}
-    found = _last_user_prompt_text(data.get("turn") or data.get("history"))
-    if found:
-        return found
+    turn = data.get("turn")
+    if isinstance(turn, (list, tuple)) and turn:
+        return _user_prompt_from_turn(turn)
+    history = data.get("history")
+    if isinstance(history, (list, tuple)) and history:
+        return _user_prompt_from_history(history)
     if isinstance(context.prompt, str):
-        return _clean_user_prompt(context.prompt)
+        return _strip_live_context_text(context.prompt)
     return ""
 
 
-def _last_user_prompt_text(messages: object) -> str:
-    """The newest non-system `user-prompt` text in *messages*, or ""."""
-    if not isinstance(messages, (list, tuple)):
-        return ""
+def _user_prompt_from_turn(messages: Sequence[object]) -> str:
+    """The newest user-steered prompt in *messages*, else its opening user prompt."""
     for message in reversed(messages):
-        text = _user_prompt_in_message(message)
-        if text:
-            return text
-    return ""
-
-
-def _user_prompt_in_message(message: object) -> str:
-    for part in reversed(getattr(message, "parts", None) or []):
-        if getattr(part, "part_kind", "") != "user-prompt":
+        if is_user_request(message):
+            text = _user_prompt_in_message(message, allow_nudge=True)
+            if text:
+                return text
+    for message in messages:
+        if _is_unattended_request(message) or _is_tool_return_request(message):
             continue
-        text = _clean_user_prompt(getattr(part, "content", ""))
+        text = _user_prompt_in_message(message, allow_nudge=False)
         if text:
             return text
     return ""
 
 
-def _clean_user_prompt(content: object) -> str:
-    text = _strip_live_context_text(content)
-    if not text or _SYSTEM_NOTE_RE.match(text):
+def _user_prompt_from_history(messages: Sequence[object]) -> str:
+    """The newest user prompt in a multi-turn *messages* history."""
+    for message in reversed(messages):
+        if _is_unattended_request(message):
+            continue
+        if is_user_request(message):
+            text = _user_prompt_in_message(message, allow_nudge=True)
+            if text:
+                return text
+            continue
+        if _is_tool_return_request(message):
+            continue
+        text = _user_prompt_in_message(message, allow_nudge=False)
+        if text:
+            return text
+    return ""
+
+
+def _is_unattended_request(message: object) -> bool:
+    """Whether *message* carries a non-user channel (background process / session)."""
+    metadata = getattr(message, "metadata", None)
+    if not isinstance(metadata, Mapping):
+        return False
+    return INPUT_CHANNEL_KEY in metadata and not is_user_request(message)
+
+
+def _is_tool_return_request(message: object) -> bool:
+    """Whether an unstamped request carries tool returns (e.g. with a round-meter note)."""
+    parts = getattr(message, "parts", None) or []
+    return any(getattr(part, "part_kind", "") == "tool-return" for part in parts)
+
+
+def _user_prompt_in_message(message: object, *, allow_nudge: bool) -> str:
+    """Extract the user text from *message*'s `user-prompt` parts.
+
+    When a request holds both a system/nudge part and a typed part (such as a
+    sensing nudge merged beside the user's words), prefer the typed part. When
+    the only `user-prompt` part starts with `[SYSTEM`, keep it — a user may
+    type that prefix directly.
+    """
+    texts = [
+        text
+        for part in getattr(message, "parts", None) or []
+        if getattr(part, "part_kind", "") == "user-prompt"
+        and (text := _strip_live_context_text(getattr(part, "content", "")))
+    ]
+    if not texts:
         return ""
-    return text
+    typed = [text for text in texts if not _SYSTEM_NOTE_RE.match(text)]
+    if typed:
+        return typed[-1]
+    if allow_nudge:
+        return texts[0]
+    non_nudge = [text for text in texts if not _NUDGE_NOTE_RE.match(text)]
+    return non_nudge[0] if non_nudge else ""
 
 
 def _strip_live_context_text(content: object) -> str:
