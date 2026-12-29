@@ -75,9 +75,9 @@ async def write_todos(
         list[dict[str, object]],
         Field(
             description=(
-                "{id: required, one stable name per task, kept when the task is "
-                'rewritten; content; status: "pending"(default)|"in_progress"|'
-                '"completed"|"cancelled"}'
+                '{content, status: "pending"(default)|"in_progress"|"completed"|'
+                '"cancelled", id: assigned when omitted and returned; send it '
+                "back with the same task when you rewrite the list}"
             )
         ),
     ],

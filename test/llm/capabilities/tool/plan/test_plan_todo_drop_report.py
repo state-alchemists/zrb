@@ -1,7 +1,7 @@
 """The drop report: a write that removes tasks names them, and a rewrite that is
 not a removal stays quiet."""
 
-from unittest.mock import patch
+from typing import get_type_hints
 
 import pytest
 
@@ -227,3 +227,16 @@ def test_a_legacy_entry_is_taken_as_written_not_as_numbered():
         result = await write_todos([{"id": "a", "content": "A"}], session="noassign")
 
         assert "Ids this write assigned" not in result
+
+
+def test_the_schema_tells_the_model_an_id_is_assigned_and_returned():
+    """The description is what the model reads; it must match what the write does.
+
+    This drifted once: the write assigned an id while the schema still said one
+    was required, and nothing failed, because no test read the description.
+    """
+    hints = get_type_hints(write_todos, include_extras=True)
+    description = hints["todos"].__metadata__[0].description
+
+    assert "assigned when omitted and returned" in description
+    assert "send it back with the same task" in description
