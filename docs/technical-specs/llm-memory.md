@@ -387,7 +387,7 @@ Rule: facts whose `updated` is later than the session's first turn, at most 3 li
 search(query, scope="facts", limit=10)
 ```
 
-Tokenisation: lowercase split on whitespace. Any-of matching. No regex, no stemming, no embeddings.
+Tokenisation splits on Unicode word boundaries and decomposes `camelCase`, `snake_case`, `kebab-case` and `/` path segments while keeping compound identifiers intact. There is no English-only stopword table and no stemmer: corpus BM25/IDF naturally downweights frequent words in any language, and guarded character 4-grams (tokens of at least five characters, plus CJK bigrams) catch inflections and morphology across languages without letting short words like `api`, `db` or `all` match inside `capital`, `redbrick` or `Alloy`. An in-memory inverted index (`search_index.py`) is cached by store version, and a disposable frontmatter cache (`.state/entries-meta.json`, gitignored) lets subject-only callers (`include_body=False`) answer without opening unchanged evidence bodies.
 
 | Scope | Searches |
 |---|---|
@@ -434,8 +434,8 @@ staging-ssh-port — Staging SSH is on port 2222.  [facts/staging-ssh-port.md] (
 | Scope | `facts` + open loops | the layers that can be stated in one line |
 | Hits | 3 | more turns the prompt into a search result nobody asked for |
 | Budget | 600 characters, whole lines only | a path cut in half cannot be opened |
-| Shortest cue | 2 significant terms | "continue" and "yes" name nothing |
-| Match | a term in `id`, `claim` or `tags` | a body-only match is a mention, not a subject |
+| Shortest cue | 2 tokens, or 1 token matching an exact `cue` or `id` | "continue" and "yes" name nothing, while a single exact cue like `"ledger-core?"` names a stored subject directly |
+| Match | a term in `id`, `claim`, `cues` or `tags` (`include_body=False`) | evidence bodies stay off the per-prompt recall path |
 | Skip | any id in the session's `shown` list | the block, the delta and an earlier recall write it |
 | Off | `LLM_MEMORY_ENABLED` | the same switch as every other memory layer |
 

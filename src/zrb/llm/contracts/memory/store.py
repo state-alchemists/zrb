@@ -14,6 +14,7 @@ document or the new one and never half of either.
 from __future__ import annotations
 
 import copy
+import json
 import os
 import threading
 from collections.abc import Iterator
@@ -184,24 +185,41 @@ def save_fact(fact: Fact) -> None:
     write_document(paths.fact_path(fact.id), fact.to_markdown())
 
 
-def load_facts(include_retired: bool = False) -> list[Fact]:
+def load_facts(
+    include_retired: bool = False, include_bodies: bool = True
+) -> list[Fact]:
     """Every fact, ordered by id, so a rendered core is the same bytes twice.
 
     Each is a copy of the parse `_FactCache` keeps, so a caller that edits one
-    edits its own.
+    edits its own. Callers that only read frontmatter (such as per-prompt recall)
+    pass ``include_bodies=False`` so cold reads can be served from the disposable
+    ``.state/entries-meta.json`` cache without opening every file's body.
     """
+    _directory, _version, facts = load_facts_snapshot(
+        include_retired=include_retired, include_bodies=include_bodies
+    )
+    return facts
+
+
+def load_facts_snapshot(
+    include_retired: bool = False, include_bodies: bool = True
+) -> tuple[str, int, list[Fact]]:
+    """``(facts_dir, version, facts)`` for callers that cache derived indexes."""
     directory = paths.facts_dir()
     try:
-        parsed = _fact_cache.read(directory)
+        version, parsed = _fact_cache.read(directory, include_bodies=include_bodies)
     except OSError:
-        return []
+        return directory, 0, []
     # Shallow is whole: every field is a string, a bool or a tuple.
-    return [copy.copy(fact) for fact in parsed if include_retired or fact.is_active]
+    filtered = [copy.copy(fact) for fact in parsed if include_retired or fact.is_active]
+    return directory, version, filtered
 
 
 # What identifies one version of a fact file: a replace gives it a new inode, an
 # edit in place a new modification time or size.
 _FileStamp = tuple[int, int, int]
+_META_CACHE_FILENAME = "entries-meta.json"
+_META_CACHE_SCHEMA = 1
 
 
 class _FactCache:
@@ -213,40 +231,223 @@ class _FactCache:
     note from an unchanged one, so a note written by another session, or edited
     by hand, is read again on the next call and an unchanged one never is.
 
+    Frontmatter metadata is also persisted to the disposable, gitignored
+    ``.state/entries-meta.json`` cache so a fresh process can answer subject-only
+    reads (`include_bodies=False`) without opening unchanged files.
+
     Only the last directory is kept: a process reads one store, and a test that
     points at another one replaces it rather than growing beside it.
     """
 
     def __init__(self) -> None:
         self._directory = ""
-        self._entries: dict[str, tuple[_FileStamp, Fact | None]] = {}
+        self._version = 0
+        # name -> (stamp, parsed Fact or None, has_body)
+        self._entries: dict[str, tuple[_FileStamp, Fact | None, bool]] = {}
         self._lock = threading.Lock()
 
-    def read(self, directory: str) -> list[Fact]:
-        """Every valid fact in *directory*, ordered by id, or `OSError`."""
-        with os.scandir(directory) as scan:
-            files = [
-                entry
-                for entry in scan
-                if entry.name.endswith(".md") and not entry.name.startswith(".")
-            ]
+    def read(
+        self, directory: str, *, include_bodies: bool = True
+    ) -> tuple[int, list[Fact]]:
+        """``(version, facts)`` in *directory*, ordered by id, or `OSError`."""
+        files = _scan_fact_files(directory)
         with self._lock:
-            known = self._entries if self._directory == directory else {}
-        entries: dict[str, tuple[_FileStamp, Fact | None]] = {}
-        for entry in files:
-            stamp = _stamp(entry)
-            if stamp is None:
-                continue
-            cached = known.get(entry.name)
-            if cached is not None and cached[0] == stamp:
-                entries[entry.name] = cached
-                continue
-            entries[entry.name] = (stamp, _parse_fact_file(entry.path, entry.name))
+            is_same_dir = self._directory == directory
+            known = self._entries if is_same_dir else {}
+        if not is_same_dir:
+            known = _read_meta_cache(directory)
+        entries, dirty = _refresh_entries(files, known, include_bodies=include_bodies)
+        changed = _is_cache_changed(is_same_dir, dirty, known, entries)
         with self._lock:
+            if changed:
+                self._version += 1
             self._directory, self._entries = directory, entries
-        facts = [fact for _, fact in entries.values() if fact is not None]
+            version = self._version
+        if dirty or (not is_same_dir and entries):
+            _write_meta_cache(directory, entries)
+        facts = [fact for _, fact, _ in entries.values() if fact is not None]
         facts.sort(key=lambda item: item.id)
-        return facts
+        return version, facts
+
+
+def _scan_fact_files(directory: str) -> list[os.DirEntry[str]]:
+    with os.scandir(directory) as scan:
+        return [
+            entry
+            for entry in scan
+            if entry.name.endswith(".md") and not entry.name.startswith(".")
+        ]
+
+
+def _is_cache_changed(
+    is_same_dir: bool,
+    dirty: bool,
+    known: dict[str, tuple[_FileStamp, Fact | None, bool]],
+    entries: dict[str, tuple[_FileStamp, Fact | None, bool]],
+) -> bool:
+    if not is_same_dir or dirty:
+        return True
+    return len(entries) != len(known) or set(entries) != set(known)
+
+
+def _refresh_entries(
+    files: list[os.DirEntry[str]],
+    known: dict[str, tuple[_FileStamp, Fact | None, bool]],
+    *,
+    include_bodies: bool,
+) -> tuple[dict[str, tuple[_FileStamp, Fact | None, bool]], bool]:
+    entries: dict[str, tuple[_FileStamp, Fact | None, bool]] = {}
+    dirty = False
+    for entry in files:
+        stamp = _stamp(entry)
+        if stamp is None:
+            continue
+        cached = known.get(entry.name)
+        if (
+            cached is not None
+            and cached[0] == stamp
+            and (not include_bodies or cached[2])
+        ):
+            entries[entry.name] = cached
+            continue
+        entries[entry.name] = (stamp, _parse_fact_file(entry.path, entry.name), True)
+        dirty = True
+    return entries, dirty
+
+
+def _meta_cache_path(facts_directory: str) -> str:
+    store_root = os.path.dirname(facts_directory)
+    return os.path.join(store_root, paths.STATE_DIR, _META_CACHE_FILENAME)
+
+
+def _read_meta_cache(
+    facts_directory: str,
+) -> dict[str, tuple[_FileStamp, Fact | None, bool]]:
+    """Read disposable frontmatter cache, returning empty dict on any error."""
+    path = _meta_cache_path(facts_directory)
+    try:
+        with open(path, encoding="utf-8") as f:
+            payload = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(payload, dict) or payload.get("schema") != _META_CACHE_SCHEMA:
+        return {}
+    raw_entries = payload.get("entries")
+    if not isinstance(raw_entries, dict):
+        return {}
+    loaded: dict[str, tuple[_FileStamp, Fact | None, bool]] = {}
+    for name, item in raw_entries.items():
+        parsed = _decode_meta_entry(item)
+        if parsed is not None:
+            loaded[str(name)] = parsed
+    return loaded
+
+
+def _decode_meta_entry(
+    item: object,
+) -> tuple[_FileStamp, Fact | None, bool] | None:
+    if not isinstance(item, dict):
+        return None
+    stamp = _decode_stamp(item.get("stamp"))
+    if stamp is None:
+        return None
+    fields = item.get("fact")
+    if fields is None:
+        return (stamp, None, False)
+    fact = _decode_fact_fields(fields)
+    return (stamp, fact, False) if fact is not None else None
+
+
+def _decode_stamp(raw: object) -> _FileStamp | None:
+    if not isinstance(raw, list) or len(raw) != 3:
+        return None
+    if not all(isinstance(v, int) and not isinstance(v, bool) for v in raw):
+        return None
+    return (raw[0], raw[1], raw[2])
+
+
+def _decode_fact_fields(fields: object) -> Fact | None:
+    if not isinstance(fields, dict):
+        return None
+    fact_id = fields.get("id")
+    claim = fields.get("claim")
+    if not isinstance(fact_id, str) or not isinstance(claim, str):
+        return None
+    fact_id, claim = fact_id.strip(), claim.strip()
+    if not fact_id or not claim or id_error(fact_id) is not None:
+        return None
+    tags = _decode_str_tuple(fields.get("tags", ()))
+    cues = _decode_str_tuple(fields.get("cues", ()))
+    if tags is None or cues is None:
+        return None
+    return Fact(
+        id=fact_id,
+        claim=claim,
+        kind=str(fields.get("kind", "fact")),
+        status=str(fields.get("status", "active")),
+        pin=bool(fields.get("pin", False)),
+        tags=tags,
+        cues=cues,
+        closed_set=bool(fields.get("closed_set", False)),
+        applies_when=str(fields.get("applies_when", "")),
+        source=str(fields.get("source", "")),
+        updated=str(fields.get("updated", "")),
+        reason=str(fields.get("reason", "")),
+        retired_on=str(fields.get("retired_on", "")),
+        retired_by=str(fields.get("retired_by", "")),
+        body="",
+    )
+
+
+def _decode_str_tuple(raw: object) -> tuple[str, ...] | None:
+    if not isinstance(raw, (list, tuple)):
+        return None
+    return tuple(str(item) for item in raw)
+
+
+def _write_meta_cache(
+    facts_directory: str,
+    entries: dict[str, tuple[_FileStamp, Fact | None, bool]],
+) -> None:
+    """Persist frontmatter metadata to `.state/entries-meta.json` (best-effort)."""
+    serialized: dict[str, object] = {}
+    for name, (stamp, fact, _has_body) in entries.items():
+        if fact is None:
+            serialized[name] = {"stamp": list(stamp), "fact": None}
+            continue
+        serialized[name] = {
+            "stamp": list(stamp),
+            "fact": {
+                "id": fact.id,
+                "claim": fact.claim,
+                "kind": fact.kind,
+                "status": fact.status,
+                "pin": fact.pin,
+                "tags": list(fact.tags),
+                "cues": list(fact.cues),
+                "closed_set": fact.closed_set,
+                "applies_when": fact.applies_when,
+                "source": fact.source,
+                "updated": fact.updated,
+                "reason": fact.reason,
+                "retired_on": fact.retired_on,
+                "retired_by": fact.retired_by,
+            },
+        }
+    path = _meta_cache_path(facts_directory)
+    try:
+        makedirs_owner_only(os.path.dirname(path))
+        temporary = os.path.join(
+            os.path.dirname(path), f".{_META_CACHE_FILENAME}.{os.getpid()}.tmp"
+        )
+        write_text_owner_only(
+            temporary,
+            json.dumps({"schema": _META_CACHE_SCHEMA, "entries": serialized}),
+        )
+        os.replace(temporary, path)
+    except OSError:
+        # Disposable cache: failing to persist never affects correctness.
+        pass
 
 
 def _stamp(entry: os.DirEntry[str]) -> _FileStamp | None:
