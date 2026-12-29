@@ -45,6 +45,7 @@ class LLMMemoryMixin:
         self.DEFAULT_LLM_MEMORY_LOG_RETENTION_DAYS: str = "0"
         self.DEFAULT_LLM_MEMORY_RECEIPT_RETENTION_DAYS: str = "3"
         self.DEFAULT_LLM_MEMORY_LOCK_TIMEOUT: str = "30"
+        self.DEFAULT_LLM_MEMORY_TOOL_GUARD_ENABLED: str = "on"
         super().__init__()
 
     LLM_MEMORY_ENABLED = EnvField(
@@ -220,5 +221,16 @@ class LLMMemoryMixin:
             "The lock is taken before the file is read, so two writers on one "
             "subject cannot each read the old claim and drop each other's "
             "revision."
+        ),
+    )
+
+    LLM_MEMORY_TOOL_GUARD_ENABLED = EnvField(
+        to_boolean,
+        serialize=on_off,
+        doc=(
+            "One-time PreToolUse soft-gate for mutating tools (`memory-cue-guard`). "
+            "When on, a mutating call touching an unshown `closed_set` cue pauses "
+            "once so the model sees the constraint before changing state, marks "
+            "the claim shown, and lets an immediate retry proceed."
         ),
     )
