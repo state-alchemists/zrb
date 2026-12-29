@@ -165,10 +165,10 @@ def search(
     return hits[:limit] if limit > 0 else []
 
 
-def format_hits(query: str, hits: list[Hit]) -> str:
+def format_hits(query: str, hits: list[Hit], *, active_scope: str | None = None) -> str:
     """The result as the model reads it: a summary, then one line per hit."""
     if not hits:
-        suggestions = suggest(query)
+        suggestions = suggest(query, active_scope=active_scope)
         head = (
             f"No claim matches {query!r}. This is not proof the subject was never "
             "known: try the words a claim about it would use."
@@ -239,7 +239,9 @@ def _is_excluded_fact(
     return today_date is not None and is_expired(fact.until, today_date)
 
 
-def suggest(query: str, limit: int = MAX_SUGGESTIONS) -> list[str]:
+def suggest(
+    query: str, limit: int = MAX_SUGGESTIONS, *, active_scope: str | None = None
+) -> list[str]:
     """Ids sharing a word with *query*, most shared first.
 
     Word overlap rather than whole-string similarity: a question is longer than
@@ -251,6 +253,10 @@ def suggest(query: str, limit: int = MAX_SUGGESTIONS) -> list[str]:
     patterns = {word: _word_pattern(word) for word in wanted}
     scored: list[tuple[int, str]] = []
     for fact in store.load_facts(include_retired=True):
+        if active_scope is not None and not is_scope_inherited(
+            fact.scope, active_scope
+        ):
+            continue
         haystack = (
             f"{fact.id} {fact.claim} {' '.join(fact.tags)} {' '.join(fact.cues)}"
         ).lower()

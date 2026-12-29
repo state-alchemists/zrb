@@ -32,6 +32,12 @@ from zrb.llm.contracts.memory.model import (
     until_error,
     when_error,
 )
+from zrb.llm.contracts.memory.schedule import is_expired, parse_iso_date
+from zrb.llm.contracts.memory.scope import (
+    GLOBAL_SCOPE,
+    is_scope_inherited,
+    resolve_active_scope,
+)
 
 
 def write_fact(
@@ -129,13 +135,14 @@ def _write_fact_locked(
     fact.updated = store.now()
     active = _collect_active_facts(fact)
     occupied = fact.pin or fact.kind == KIND_LOOP
-    # Capped on the widest render, not today's: a claim only grows a date marker
-    # with age, so room kept now is still there when it has one. `write_core`
-    # still writes the day-free copy: the file records the claim, the block
-    # reports its age.
-    core = render.render_widest_core(active)
+    # Measure capacity against the fact's own scope projection (global + inherited
+    # scopes, excluding unrelated projects and expired facts) so unrelated project
+    # pins cannot reject a write in the current scope.
+    target_scope = fact.scope if fact.scope != GLOBAL_SCOPE else resolve_active_scope()
+    scoped_active = _facts_in_scope(active, target_scope)
+    core = render.render_widest_core(scoped_active)
     if occupied and len(core) > CFG.LLM_MEMORY_CORE_MAX_CHARS:
-        return _core_overflow_refusal(fact, core)
+        return _core_overflow_refusal(fact, core, target_scope)
     path = paths.fact_path(fact.id)
     previous = store.read_document(path)
     store.save_fact(fact)
@@ -208,7 +215,19 @@ def _collect_active_facts(fact: Fact) -> list[Fact]:
     return [*others, fact] if fact.is_active else others
 
 
-def _core_overflow_refusal(fact: Fact, core: str) -> str:
+def _facts_in_scope(facts: list[Fact], target_scope: str) -> list[Fact]:
+    today_date = parse_iso_date(store.today())
+    return [
+        item
+        for item in facts
+        if is_scope_inherited(item.scope, target_scope)
+        and (today_date is None or not is_expired(item.until, today_date))
+    ]
+
+
+def _core_overflow_refusal(
+    fact: Fact, core: str, target_scope: str = GLOBAL_SCOPE
+) -> str:
     """The refusal: what did not fit, by how much, and what to do about it.
 
     The core shown is the one *before* this write. Showing the rejected render
@@ -222,7 +241,9 @@ def _core_overflow_refusal(fact: Fact, core: str) -> str:
     will distrust.
     """
     limit = CFG.LLM_MEMORY_CORE_MAX_CHARS
-    previous = render.render_core(store.load_facts(), store.today())
+    previous = render.render_core(
+        _facts_in_scope(store.load_facts(), target_scope), store.today()
+    )
     deficit = len(core) - limit
     return (
         f"[SYSTEM SUGGESTION]: adding `{fact.id}` brings the memory core to "

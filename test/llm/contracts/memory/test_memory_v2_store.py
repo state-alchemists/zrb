@@ -428,3 +428,71 @@ def test_auto_migration_leaves_v2_marker_unset_when_v1_files_are_skipped(
     paths.prepare()
     assert store.load_fact("broken") is not None
     assert paths.is_v2_converted()
+
+
+def test_search_memory_tool_filters_hits_and_suggestions_by_active_scope(
+    tmp_path, monkeypatch
+):
+    """`SearchMemory` excludes unrelated project scopes from hits and suggestions."""
+    from zrb.llm.capabilities.tool.memory import search_memory
+
+    monkeypatch.setattr(
+        CFG, "LLM_MEMORY_DIR", str(tmp_path / "memory-v2"), raising=False
+    )
+    monkeypatch.setattr(CFG, "LLM_MEMORY_GIT_ENABLED", False, raising=False)
+    monkeypatch.setattr(CFG, "LLM_MEMORY_SCOPE", "bsim/umg", raising=False)
+    paths.ensure_store()
+
+    store.save_fact(
+        Fact(
+            id="other-secret",
+            claim="Other project uses phoenix-db.",
+            scope="other/repo",
+        )
+    )
+    store.save_fact(
+        Fact(
+            id="umg-db",
+            claim="UMG uses postgres-core.",
+            scope="bsim/umg",
+        )
+    )
+
+    out = search_memory("phoenix-db", purpose="check db")
+    assert "other-secret" not in out
+    assert "No claim matches" in out
+
+    out_ok = search_memory("postgres-core", purpose="check db")
+    assert "umg-db" in out_ok
+
+
+def test_remember_core_cap_excludes_unrelated_scopes(tmp_path, monkeypatch):
+    """Pinned facts in unrelated scopes do not consume this project's core budget."""
+    from zrb.llm.capabilities.tool.memory import remember
+
+    monkeypatch.setattr(
+        CFG, "LLM_MEMORY_DIR", str(tmp_path / "memory-v2"), raising=False
+    )
+    monkeypatch.setattr(CFG, "LLM_MEMORY_GIT_ENABLED", False, raising=False)
+    monkeypatch.setattr(CFG, "LLM_MEMORY_CORE_MAX_CHARS", 260, raising=False)
+    monkeypatch.setattr(CFG, "LLM_MEMORY_SCOPE", "bsim/umg", raising=False)
+    paths.ensure_store()
+
+    for idx in range(5):
+        store.save_fact(
+            Fact(
+                id=f"other-pin-{idx}",
+                claim=f"Unrelated repository pinned invariant number {idx} for other/repo.",
+                scope="other/repo",
+                pin=True,
+            )
+        )
+
+    result = remember(
+        "umg-pin",
+        "UMG deploys on port 8080.",
+        pin=True,
+        scope="bsim/umg",
+    )
+    assert "Remembered umg-pin" in result
+    assert store.load_fact("umg-pin") is not None

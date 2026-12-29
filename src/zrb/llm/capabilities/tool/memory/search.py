@@ -8,6 +8,7 @@ from pydantic import Field
 
 from zrb.llm.capabilities.tool.purpose import Purpose, requires_purpose
 from zrb.llm.contracts.memory import search
+from zrb.llm.contracts.memory.scope import resolve_active_scope
 
 
 @requires_purpose
@@ -44,8 +45,9 @@ def search_memory(
     A zero-hit answer is not proof the subject was never known: try the words a
     claim about it would use, or `did_you_mean`.
     """
+    active_scope = resolve_active_scope()
     try:
-        hits = search.search(query, scope=scope, limit=limit)
+        hits = search.search(query, scope=scope, limit=limit, active_scope=active_scope)
     except ValueError as e:
         return f"{e} [SYSTEM SUGGESTION]: retry with one of the listed scopes."
-    return search.format_hits(query, hits)
+    return search.format_hits(query, hits, active_scope=active_scope)
