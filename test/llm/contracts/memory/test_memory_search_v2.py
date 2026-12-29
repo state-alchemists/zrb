@@ -207,3 +207,10 @@ def test_malformed_field_types_in_meta_cache_fall_back_to_disk(
     assert [h.id for h in hits] == ["alpha"]
     assert hits[0].tags == ("ops",)
     assert hits[0].cues == ("alpha-dir",)
+
+
+def test_single_character_claim_term_is_searchable(store_dir):
+    """A 1-character word in a claim is indexed and searchable even when id differs."""
+    _save(id="setting", claim="X is enabled.")
+    hits = search.search("x")
+    assert [hit.id for hit in hits] == ["setting"]

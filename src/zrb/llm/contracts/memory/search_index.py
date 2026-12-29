@@ -52,15 +52,17 @@ def tokenize(text: str) -> list[str]:
 
 
 def distinct_tokens(text: str) -> list[str]:
-    """Distinct tokens of *text* in order of first appearance.
+    """Distinct query tokens of *text* in order of first appearance.
 
-    Falls back to single-character word tokens when *text* has no token of
-    length >= 2 (e.g., searching for a 1-char subject id like ``x``).
+    Prefers tokens of length >= 2 (or CJK runs) so single-letter words do not
+    dilute multi-word queries, falling back to single-character tokens when
+    *text* contains no longer token (e.g., searching for ``x``).
     """
     tokens = tokenize(text)
-    if tokens:
-        return list(dict.fromkeys(tokens))
-    return list(dict.fromkeys(w.lower() for w in _COMPOUND_RE.findall(text) if w))
+    longer = [
+        tok for tok in tokens if len(tok) >= _MIN_TOKEN_CHARS or _CJK_RE.fullmatch(tok)
+    ]
+    return list(dict.fromkeys(longer or tokens))
 
 
 def extract_ngrams(tokens: Iterable[str]) -> set[str]:
@@ -304,14 +306,14 @@ class FactIndexCache:
 
 def _append_compound_tokens(raw: str, out: list[str]) -> None:
     lowered = raw.lower()
-    if len(lowered) >= _MIN_TOKEN_CHARS or _CJK_RE.fullmatch(lowered):
+    if lowered:
         out.append(lowered)
     if "-" in raw or "_" in raw or "/" in raw:
         for part in re.split(r"[-_/]+", raw):
             if not part:
                 continue
             part_low = part.lower()
-            if len(part_low) >= _MIN_TOKEN_CHARS and part_low != lowered:
+            if part_low and part_low != lowered:
                 out.append(part_low)
             _append_camel_parts(part, out)
     else:
