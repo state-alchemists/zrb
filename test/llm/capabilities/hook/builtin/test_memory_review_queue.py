@@ -249,19 +249,22 @@ def test_two_identical_turns_in_the_same_minute_stay_distinct():
 async def test_failed_first_batch_releases_trailing_batches_unpenalized(
     reviews, monkeypatch
 ):
-    """When batch 1 fails, trailing claimed batches are unclaimed with 0 attempts spent."""
-    monkeypatch.setattr(CFG, "LLM_MEMORY_REVIEWER_BATCH_TURNS", 1, raising=False)
-    for text in ("first", "second"):
+    """When batch 1 fails, all its turns keep their attempt; only later batches refund."""
+    monkeypatch.setattr(CFG, "LLM_MEMORY_REVIEWER_BATCH_TURNS", 2, raising=False)
+    for text in ("first", "second", "third"):
         _queue_turn(text)
 
-    failing = _scripted_manager(reviews, ["fail"], 1, monkeypatch)
+    failing = _scripted_manager(reviews, ["fail"], 2, monkeypatch)
     await _fire(failing, HookEvent.SESSION_END, {"reason": "exit"})
 
     with open_queue(_KEY) as queue:
         waiting = queue.list_waiting()
-        assert len(waiting) == 2
+        assert len(waiting) == 3
+        # Batch 1 ([first, second]) was passed to the reviewer and failed: both keep attempts=1.
         assert waiting[0].attempts == 1
-        assert waiting[1].attempts == 0
+        assert waiting[1].attempts == 1
+        # Batch 2 ([third]) was never started: claim cleared and attempt refunded.
+        assert waiting[2].attempts == 0
         assert all(turn.claim is None for turn in waiting)
 
 

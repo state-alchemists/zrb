@@ -253,34 +253,48 @@ class ReviewBatch:
         batch's day as today (`store.as_of`), so whatever it dates is dated by
         the turns, not by when the review ran.
         """
-        unreviewed = list(batches)
+        remaining_batches = list(batches)
         result = HookResult()
         try:
-            while unreviewed:
+            while remaining_batches:
+                current_batch = remaining_batches[0]
                 # One call may review two batches; the second must not read a
                 # budget the first has spent.
                 with (
-                    hook_deadline_share(len(unreviewed)),
-                    store.as_of(unreviewed[0][-1].day),
+                    hook_deadline_share(len(remaining_batches)),
+                    store.as_of(current_batch[-1].day),
                 ):
                     result = await self._review(
                         _create_batch_context(
-                            context, unreviewed[0], key, conversation_name
+                            context, current_batch, key, conversation_name
                         )
                     )
-                batch = unreviewed.pop(0)
+                remaining_batches.pop(0)
                 if not result.success:
-                    # Release the failed batch (keeping its attempt count) AND
-                    # unclaim every trailing batch that never ran (refunding its
-                    # pre-claimed attempt so it is neither stuck nor penalized).
-                    trailing = [turn for rest in unreviewed for turn in rest]
-                    await asyncio.to_thread(_settle, key, [], batch, trailing)
+                    # Release every turn in the failed batch (preserving its
+                    # attempt count) and unclaim only later batches that were
+                    # never passed to the reviewer (refunding their attempt).
+                    await asyncio.to_thread(
+                        _settle,
+                        key,
+                        reviewed=[],
+                        failed_turns=current_batch,
+                        unstarted_turns=_flatten_batches(remaining_batches),
+                    )
                     return result
-                await asyncio.to_thread(_settle, key, batch, [])
+                await asyncio.to_thread(
+                    _settle, key, reviewed=current_batch, failed_turns=[]
+                )
         except BaseException:
             # On the loop, not in a thread: a cancelled task gets no second await
             # it can count on, and the release is one small file.
-            _settle(key, [], [turn for batch in unreviewed for turn in batch])
+            in_flight = remaining_batches[0] if remaining_batches else []
+            _settle(
+                key,
+                reviewed=[],
+                failed_turns=in_flight,
+                unstarted_turns=_flatten_batches(remaining_batches[1:]),
+            )
             raise
         return result
 
@@ -372,31 +386,37 @@ def _release_claimed_batch(claimed: "_ClaimedBatch | None") -> None:
         _release_batches(claimed.key, [claimed.batch])
 
 
+def _flatten_batches(batches: list[list[PendingTurn]]) -> list[PendingTurn]:
+    return [turn for batch in batches for turn in batch]
+
+
 def _release_batches(key: str, batches: list[list[PendingTurn]]) -> None:
-    _settle(key, [], [turn for batch in batches for turn in batch])
+    _settle(key, reviewed=[], failed_turns=_flatten_batches(batches))
 
 
 def _settle(
     key: str,
     reviewed: list[PendingTurn],
-    unreviewed: list[PendingTurn],
-    unstarted: list[PendingTurn] | None = None,
+    failed_turns: list[PendingTurn],
+    unstarted_turns: list[PendingTurn] | None = None,
 ) -> None:
-    """Forget *reviewed*, hand *unreviewed* back, and unclaim *unstarted* batches.
+    """Forget *reviewed*, hand *failed_turns* back, and unclaim *unstarted_turns*.
 
-    *unstarted* turns were claimed together with an earlier batch that failed
-    before they ever ran, so releasing them clears their claim and refunds the
-    unspent attempt.
+    *failed_turns* belong to the batch that was passed to the reviewer and
+    failed or was cancelled, so they keep their attempt count.
+    *unstarted_turns* belong only to later batches that were claimed together
+    with an earlier batch and never passed to the reviewer at all, so releasing
+    them clears their claim and refunds the unspent attempt.
     """
-    trailing = unstarted or []
-    if not reviewed and not unreviewed and not trailing:
+    unstarted = unstarted_turns or []
+    if not reviewed and not failed_turns and not unstarted:
         return
     try:
         with open_receipt(key) as queue:
             queue.remove(reviewed)
-            retry = queue.release(unreviewed)
-            if trailing:
-                queue.release_unstarted(trailing)
+            retry = queue.release(failed_turns)
+            if unstarted:
+                queue.release_unstarted(unstarted)
     except OSError as error:
         logger.warning("Memory review queue unavailable (%s).", error)
         return
