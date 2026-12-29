@@ -213,7 +213,7 @@ def test_a_legacy_entry_is_taken_as_written_not_as_numbered():
         ]
     }
 
-    assert [todo["id"] for todo in _dropped_tasks(before, after)] == ["b"]
+    assert [todo["id"] for todo in _dropped_tasks(before, after, set())] == ["b"]
 
     @pytest.mark.asyncio
     async def test_a_task_sent_without_an_id_is_given_one_and_told(self):
@@ -227,6 +227,29 @@ def test_a_legacy_entry_is_taken_as_written_not_as_numbered():
         result = await write_todos([{"id": "a", "content": "A"}], session="noassign")
 
         assert "Ids this write assigned" not in result
+
+    @pytest.mark.asyncio
+    async def test_a_returned_id_keeps_a_task_through_a_reword(self):
+        """The write asks for its ids back; a returned id must then mean kept."""
+        await write_todos([{"content": "Draft API"}], session="reword")
+        result = await write_todos(
+            [{"id": "1", "content": "Implement API draft"}], session="reword"
+        )
+
+        assert "no longer holds them" not in result
+
+    @pytest.mark.asyncio
+    async def test_a_caller_id_that_vanished_is_reported_even_when_the_words_survive(
+        self,
+    ):
+        """Same words under a new id is still the removal of the old task."""
+        await write_todos([{"id": "old", "content": "Ship API"}], session="reid")
+        result = await write_todos(
+            [{"id": "new", "content": "Ship API"}], session="reid"
+        )
+
+        assert "no longer holds them" in result
+        assert "[old] Ship API" in result
 
 
 def test_the_schema_tells_the_model_an_id_is_assigned_and_returned():

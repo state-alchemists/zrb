@@ -136,7 +136,7 @@ async def write_todos(
     assigned = _assigned_ids_note(result)
     if assigned:
         report = "\n".join((report, assigned))
-    dropped = _dropped_tasks(before, result)
+    dropped = _dropped_tasks(before, result, _written_ids(todos))
     if not dropped:
         return report
     return "\n".join((report, _dropped_warning(dropped)))
@@ -305,29 +305,45 @@ def _snapshot_tasks(document: TodoDocument | None) -> list[TodoEntry]:
     return cast("list[TodoEntry]", [dict(todo) for todo in document.get("todos", [])])
 
 
-def _dropped_tasks(before: list[TodoEntry], after: TodoDocument) -> list[TodoEntry]:
+def _dropped_tasks(
+    before: list[TodoEntry], after: TodoDocument, written: set[str]
+) -> list[TodoEntry]:
     """The tasks *after* no longer holds.
 
-    An id the caller wrote is the task's identity: it survives a reword and a
-    renumber, so an entry carrying it is the same task with new words. A number
-    the store assigned is positional, and a `replace` recycles it, so it says
-    nothing about identity — an auto-numbered task is kept only when its words
-    are, and a rewritten plan reports the tasks whose words it dropped.
+    Three rules, in order:
+
+    1. A written id is identity. A caller-written id *after* still holds is the
+       same task, whatever its words became. A store number counts too, but only
+       when the caller sent it back on this write — which is exactly what the
+       reply asks for when it names the ids it assigned.
+    2. A store number on its own says nothing, because a `replace` recycles it.
+       An auto-numbered task is kept when its words survive.
+    3. A caller-written id that *after* no longer holds is a removal once this
+       write names anything at all: the caller has taken over naming, and a name
+       it dropped is a task it dropped. A write that names nothing is a rewrite
+       by position, so words decide there.
 
     Erring this way costs a note when a model rewrites its own plan. Erring the
     other way loses a task in silence, which is the failure this report exists
     for.
     """
     survivors = list(after.get("todos", []))
-    unmatched: list[TodoEntry] = []
+    dropped: list[TodoEntry] = []
     for todo in before:
-        if _is_auto_id(todo) or _take_matching(survivors, _carries_id(todo)) is None:
-            unmatched.append(todo)
-    return [
-        todo
-        for todo in unmatched
-        if _take_matching(survivors, _same_words(todo)) is None
-    ]
+        auto = _is_auto_id(todo)
+        if (not auto or todo["id"] in written) and _take_matching(
+            survivors, _carries_id(todo)
+        ):
+            continue
+        if (auto or not written) and _take_matching(survivors, _same_words(todo)):
+            continue
+        dropped.append(todo)
+    return dropped
+
+
+def _written_ids(todos: list[dict[str, object]]) -> set[str]:
+    """The ids the caller supplied on this write, as the store keys them."""
+    return {str(todo["id"]) for todo in todos if todo.get("id")}
 
 
 def _carries_id(todo: TodoEntry) -> Callable[[TodoEntry], bool]:
@@ -347,10 +363,10 @@ def _is_same_text(kept: TodoEntry, todo: TodoEntry) -> bool:
 def _is_auto_id(todo: TodoEntry) -> bool:
     """Whether the store numbered this task itself.
 
-    A written id is the caller's own, so it survives a write and settles a match
-    on its own; a store number is positional, and a renumber recycles it. The
-    entry records which it is from the write that made it. A file written before
-    that record existed falls back to the digits the store issues.
+    The entry records which it is from the write that made it. A file written
+    before that record existed has no flag, and is taken as caller-written: the
+    digits alone cannot tell a store number from a name someone chose, and
+    guessing from them named the wrong task twice.
     """
     return bool(todo.get("auto_id", False))
 
