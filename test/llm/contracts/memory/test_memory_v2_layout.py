@@ -201,3 +201,31 @@ def test_prepare_auto_migrates_under_single_lock_and_retries_skipped_files(
     ).stdout
     assert "facts/good.md" in tracked
     assert "journal/sessions/" not in tracked
+
+
+def test_explicit_v1_memory_dir_preserves_v1_layout(tmp_path, monkeypatch):
+    notes = tmp_path / "llm-notes"
+    v1 = notes / "memory-v1"
+    for sub in ("facts", "diary", "week"):
+        (v1 / sub).mkdir(parents=True)
+    (v1 / "diary" / "2026-12-20.md").write_text(
+        "---\nid: 2026-12-20\nkind: diary\nclaim: Old v1 day.\n"
+        "status: active\nupdated: 2026-12-20T18:00:00\n---\n",
+        encoding="utf-8",
+    )
+    (v1 / "week" / "2026-W51.md").write_text(
+        "---\nid: 2026-W51\nkind: week\nclaim: Old v1 week.\n"
+        "status: active\nupdated: 2026-12-21T09:00:00\n---\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(CFG, "LLM_NOTES_DIR", str(notes), raising=False)
+    monkeypatch.setattr(CFG, "LLM_MEMORY_DIR", str(v1), raising=False)
+    monkeypatch.setattr(CFG, "LLM_MEMORY_GIT_ENABLED", False, raising=False)
+
+    paths.prepare()
+    assert paths.is_v1_layout() is True
+    assert paths.diary_dir() == os.path.join(str(v1), "diary")
+    assert paths.week_dir() == os.path.join(str(v1), "week")
+    assert not os.path.exists(os.path.join(str(v1), "journal", "days"))
+    assert store.load_diary("2026-12-20") is not None
+    assert store.load_week("2026-W51") is not None

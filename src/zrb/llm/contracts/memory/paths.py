@@ -173,13 +173,35 @@ def facts_dir() -> str:
     return os.path.join(memory_dir(), FACTS_DIR)
 
 
+def is_v1_layout() -> bool:
+    """Whether the active store uses the v1 ``diary/`` + ``week/`` layout.
+
+    Users who explicitly point ``LLM_MEMORY_DIR`` at ``memory-v1`` (or an
+    existing v1 store containing ``diary/`` or ``week/`` without
+    ``journal/days/``) keep reading and writing the v1 layout instead of seeing
+    an empty ``journal/days/`` view or mixing v2 folders into ``memory-v1``.
+    """
+    root = memory_dir()
+    if os.path.basename(root) == "memory-v1":
+        return True
+    has_v1_dirs = os.path.isdir(os.path.join(root, DIARY_DIR)) or os.path.isdir(
+        os.path.join(root, WEEK_DIR)
+    )
+    has_v2_days = os.path.isdir(os.path.join(root, JOURNAL_DIR, DAYS_DIR))
+    return has_v1_dirs and not has_v2_days
+
+
 def diary_dir() -> str:
-    """Permanent daily journal directory: ``journal/days/``."""
+    """Permanent daily journal directory: ``journal/days/`` (or ``diary/`` on v1)."""
+    if is_v1_layout():
+        return os.path.join(memory_dir(), DIARY_DIR)
     return os.path.join(journal_dir(), DAYS_DIR)
 
 
 def week_dir() -> str:
-    """Weekly rollup directory: ``journal/weeks/``."""
+    """Weekly rollup directory: ``journal/weeks/`` (or ``week/`` on v1)."""
+    if is_v1_layout():
+        return os.path.join(memory_dir(), WEEK_DIR)
     return os.path.join(journal_dir(), WEEKS_DIR)
 
 
@@ -301,16 +323,11 @@ def ensure_store() -> str:
     empty, not broken.
     """
     root = memory_dir()
-    for path in (
-        root,
-        facts_dir(),
-        diary_dir(),
-        week_dir(),
-        month_dir(),
-        year_dir(),
-        log_dir(),
-        sessions_dir(),
-    ):
+    v1_mode = is_v1_layout()
+    dirs = [root, facts_dir(), diary_dir(), week_dir(), log_dir(), sessions_dir()]
+    if not v1_mode:
+        dirs.extend((month_dir(), year_dir()))
+    for path in dirs:
         makedirs_owner_only(path)
     _write_gitignore(root)
     tighten_once(root)
