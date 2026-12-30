@@ -230,7 +230,12 @@ def test_memory_context_uses_meta_cache_without_rewriting_on_clean_cold_hit(
     store_dir, tmp_path, monkeypatch
 ):
     """Block, delta and core checks read frontmatter only and skip clean rewrites."""
-    _save(id="pin-one", claim="Pinned claim one.", pin=True, body="long evidence body")
+    _save(
+        id="pin-one",
+        claim="Pinned claim one.",
+        pin=True,
+        body="vault-secret-xyz evidence body",
+    )
     _save(
         id="loop-one",
         claim="Open loop one.",
@@ -270,6 +275,11 @@ def test_memory_context_uses_meta_cache_without_rewriting_on_clean_cold_hit(
         before_stat.st_ino,
         before_stat.st_mtime_ns,
     )
+
+    # A subsequent body search in the same process still loads bodies from disk.
+    body_hits = search.search("vault-secret-xyz", include_body=True)
+    assert [hit.id for hit in body_hits] == ["pin-one"]
+    assert len(fact_reads) == 3
 
     # Deleting a fact file still prunes the metadata cache on the next cold read.
     os.remove(store_dir / "facts" / "plain-one.md")

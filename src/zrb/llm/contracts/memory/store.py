@@ -345,6 +345,7 @@ def _refresh_entries(
         ):
             entries[entry.name] = cached
             continue
+        # `_parse_fact_file` always parses the full document including `body`.
         entries[entry.name] = (stamp, _parse_fact_file(entry.path, entry.name), True)
         dirty = True
     return entries, dirty
