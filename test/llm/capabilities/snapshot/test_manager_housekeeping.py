@@ -4,6 +4,7 @@ import os
 import subprocess
 import tempfile
 import time
+from types import SimpleNamespace
 
 import pytest
 
@@ -69,7 +70,11 @@ async def test_a_history_past_its_retention_is_dropped_at_the_next_session(
     old = SnapshotManager(snapshot_dir, "old", workdir, retention_seconds=1)
     await old.take_init_snapshot()
     future = time.time() + 10
-    monkeypatch.setattr(snapshot_manager.time, "time", lambda: future)
+    monkeypatch.setattr(
+        snapshot_manager,
+        "time",
+        SimpleNamespace(monotonic=time.monotonic, time=lambda: future),
+    )
 
     new = SnapshotManager(snapshot_dir, "new", workdir, retention_seconds=1)
     await new.take_init_snapshot()
@@ -87,7 +92,11 @@ async def test_a_resumed_conversation_keeps_its_own_history_however_old(
     first = SnapshotManager(snapshot_dir, "s", workdir, retention_seconds=1)
     await first.take_init_snapshot()
     future = time.time() + 10
-    monkeypatch.setattr(snapshot_manager.time, "time", lambda: future)
+    monkeypatch.setattr(
+        snapshot_manager,
+        "time",
+        SimpleNamespace(monotonic=time.monotonic, time=lambda: future),
+    )
 
     resumed = SnapshotManager(snapshot_dir, "s", workdir, retention_seconds=1)
     await resumed.take_init_snapshot()

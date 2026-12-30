@@ -135,6 +135,7 @@ Tests are part of the change, not a follow-up. They drive the public API, they s
 - **Type checking.** The `strict` list in `pyrightconfig.json` only grows. Fix the root of an inference failure rather than annotating every site that inherits it.
 - **Coverage is a floor, not a target.** `.coveragerc` excludes `zrb_init.py`, `__main__.py`, `any_*.py`, every `__init__.py` and the skills' `tools/*.py` scripts; write the test for the branch the change introduced instead of one that exists to raise a percentage.
 - **Process-wide state leaks across xdist workers.** Read [Maintainer Guide → Process-wide state](maintainer-guide.md#process-wide-state-and-pytest-xdist) before mutating anything global, `ContextVar`s included.
+- **Keep tests fast and non-flaky.** Never wait on a fixed `sleep()` for an event or subprocess, override long production wait defaults (`wait=0`, short injected shutdown timeouts), keep tight timeouts scoped to timeout tests only, pin `TERM`/`NO_COLOR` when asserting ANSI styles, and cache repo-wide AST scans in architecture tests ([Maintainer Guide → Fast and non-flaky tests](maintainer-guide.md#fast-and-non-flaky-tests)).
 
 ## Documentation does not lag
 

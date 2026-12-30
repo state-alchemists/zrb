@@ -161,7 +161,7 @@ def _function_closes(function: ast.AST, token: str) -> bool:
 @functools.lru_cache(maxsize=1)
 def _unscoped_sites() -> dict[tuple[str, str], tuple[int, ...]]:
     var_names = {name for _, name in definitions()}
-    found: dict[tuple[str, str], list[int]] = {}
+    found: dict[tuple[str, str], tuple[int, ...]] = {}
     for path in sorted(SRC.rglob("*.py")):
         tree = parse(path)
         for node, parent, function, owner in _walk_with_context(tree):
@@ -182,8 +182,9 @@ def _unscoped_sites() -> dict[tuple[str, str], tuple[int, ...]]:
                 if not leaks:
                     leaks = not _function_closes(function, token)  # type: ignore[arg-type]
             if leaks:
-                found.setdefault((relative(path), owner), []).append(node.lineno)
-    return {key: tuple(lines) for key, lines in found.items()}
+                key = (relative(path), owner)
+                found[key] = (*found.get(key, ()), node.lineno)
+    return found
 
 
 def test_every_context_var_write_is_scoped_or_named():

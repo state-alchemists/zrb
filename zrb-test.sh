@@ -1,3 +1,4 @@
+#!/usr/bin/env bash
 set -e
 
 # Every process the suite spawns must import this checkout, and only this one.
@@ -65,9 +66,10 @@ elif [ "$1" = "ratchet" ]; then
     shift
     set -- test/architecture "$@"
     RUN_LINT=1
-elif [ "$#" -eq 1 ] && [ "$1" = "test" ]; then
-    # Windows and macOS CI pass `test`: keep whole-tree lint checks, skip
-    # pyright and coverage (which only Ubuntu enforces).
+elif [ "$1" = "test" ]; then
+    # Windows and macOS CI pass `test` (and local callers may add flags like
+    # `-k`): keep whole-tree lint checks, skip pyright and coverage (which only
+    # Ubuntu enforces).
     RUN_LINT=1
 fi
 
@@ -139,6 +141,13 @@ fi
 # out of memory, and the OOM killer took the zrb chat beside it. A bare
 # `pytest -n auto` is not capped: export the variable for that.
 export PYTEST_XDIST_AUTO_NUM_WORKERS="${PYTEST_XDIST_AUTO_NUM_WORKERS:-4}"
+pytest_args=(
+    -n "${XDIST_WORKERS}"
+    --ignore-glob="**/template/**"
+    --ignore-glob="**/fastapp_template/**"
+    --ignore="playground"
+    --ignore="llm-challenges"
+)
 if [ "$RUN_COV" -eq 1 ]; then
     # Per-run coverage fragments: pytest-cov combines every `.coverage.*` it finds,
     # so a shared directory lets an interrupted or concurrent run break this one
@@ -147,25 +156,14 @@ if [ "$RUN_COV" -eq 1 ]; then
     COVERAGE_DIR="$(mktemp -d)"
     trap 'rm -rf "${COVERAGE_DIR}"' EXIT
     export COVERAGE_FILE="${COVERAGE_DIR}/.coverage"
-    pytest \
-        -n "${XDIST_WORKERS}" \
-        --ignore-glob="**/template/**" \
-        --ignore-glob="**/fastapp_template/**" \
-        --ignore="playground" \
-        --ignore="llm-challenges" \
-        --cov=zrb \
-        --cov-config=".coveragerc" \
-        --cov-report="html" \
-        --cov-report="term-missing:skip-covered" \
-        --cov-fail-under=95 \
-        "$@"
+    pytest_args+=(
+        --cov=zrb
+        --cov-config=".coveragerc"
+        --cov-report="html"
+        --cov-report="term-missing:skip-covered"
+        --cov-fail-under=95
+    )
 else
-    pytest \
-        -n "${XDIST_WORKERS}" \
-        --ignore-glob="**/template/**" \
-        --ignore-glob="**/fastapp_template/**" \
-        --ignore="playground" \
-        --ignore="llm-challenges" \
-        --no-cov \
-        "$@"
+    pytest_args+=(--no-cov)
 fi
+pytest "${pytest_args[@]}" "$@"

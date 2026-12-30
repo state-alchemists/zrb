@@ -15,6 +15,7 @@ For developers who contribute to or maintain Zrb itself: environment, tests, doc
 - [Writing Docs](#writing-docs)
 - [Testing Strategies](#testing-strategies)
   - [Process-wide state and pytest-xdist](#process-wide-state-and-pytest-xdist)
+  - [Fast and non-flaky tests](#fast-and-non-flaky-tests)
 - [Architecture & Philosophy](#architecture--philosophy)
 - [Context Propagation Internals](#context-propagation-internals)
 - [LLM History Sanitization Layer](#llm-history-sanitization-layer)
@@ -122,6 +123,18 @@ Tests use `pytest` fixtures and `unittest.mock.patch` (decorator or context mana
 - **`patch.dict("sys.modules", ...)` deletes real imports.** See the `test_sys_modules_patch_allowlist.py` row in the [gate table](#running-tests).
 
 To reproduce a suspected order dependence, run the two tests together in one process (`pytest a::test_x b::test_y`) rather than through a full parallel run.
+
+### Fast and non-flaky tests
+
+Tests run across four xdist workers locally and on busy shared CI runners (Ubuntu, macOS, Windows), where subprocess launches, file locks and `asyncio.to_thread` calls regularly pause for hundreds of milliseconds. Write every new test so it finishes quickly when healthy and stays deterministic under load:
+
+- **Synchronize on events or bounded polling, never fixed sleeps.** Use `asyncio.Event` / `threading.Event`, an existing blocking primitive (`registry.collect(handle, wait=10)`), or a short-interval polling loop with a generous deadline instead of `time.sleep(2)` / `asyncio.sleep(2)`. Fixed sleeps both waste wall-clock time on fast machines and flake on slow runners when work finishes just after the sleep.
+- **Override long production wait defaults.** Tools and lifecycle helpers carry production defaults measured in seconds or minutes (e.g. `MonitorProcess(..., wait=0)`, `BACKEND_RELEASE_WAIT_SECONDS`, `drain_timeout`). Unless the test is specifically exercising that default, pass `wait=0` or patch the timeout constant to a small value so the test does not sit idle for 5–120 seconds.
+- **Keep short timeouts scoped to timeout tests.** Never install a `0.1s`–`0.2s` timeout in a shared fixture or helper used by non-timeout tests; keep a generous timeout (e.g. `5s`) by default and pass the short timeout only in the test that expects a timeout.
+- **Separate fast paths from regressions with generous CI headroom.** When asserting an upper bound on elapsed time, give the slow/regression path a multi-second duration and assert well above normal scheduling jitter (e.g. a 3 s background sleep with `elapsed < 2.0`, rather than a 1 s sleep with `elapsed < 0.8`).
+- **Stub clocks locally rather than sleeping or mutating stdlib `time`.** When testing retention or expiry windows, replace the target module's `time` attribute with a local `SimpleNamespace(monotonic=time.monotonic, time=lambda: future)` instead of calling `time.sleep(...)` or patching `time.time` process-wide (which would shift the clock for unrelated background threads in the same worker).
+- **Pin terminal environment when asserting styling.** Any test asserting ANSI escape codes or Rich theme differences must set `TERM=xterm-256color` and clear `NO_COLOR` via `monkeypatch`, so it passes under headless or `TERM=dumb` shells.
+- **Cache repo-wide scans in architecture tests.** When multiple tests or patterns walk `src/zrb` with `ast.parse`, memoize parsed results keyed by root path (so `tmp_path` overrides in unit tests never hit the real-tree cache) and compute parent/enclosing-function context in a single linear traversal.
 
 ---
 
