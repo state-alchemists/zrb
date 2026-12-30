@@ -114,7 +114,7 @@ async def test_a_read_with_nothing_new_says_so(tmp_path):
     monitor = create_monitor_process_tool()
     try:
         first = await _poll_until(registry, handle, "hello")
-        second = await monitor(handle)
+        second = await monitor(handle, wait=0)
     finally:
         await monitor(handle, kill=True)
 
@@ -346,7 +346,7 @@ async def test_the_tool_exposes_the_full_read():
         monitor = create_monitor_process_tool()
         await _poll_until(get_shell_background_registry(), handle, "gamma")
 
-        read = await monitor(handle, full=True)
+        read = await monitor(handle, wait=0, full=True)
 
     assert "[whole retained output:" in read
     assert "gamma" in read

@@ -4,11 +4,13 @@ import os
 import subprocess
 import tempfile
 import time
+from types import SimpleNamespace
 
 import pytest
 
 from zrb.config.config import CFG
 from zrb.llm.capabilities.snapshot import SnapshotManager
+from zrb.llm.capabilities.snapshot import manager as snapshot_manager
 from zrb.llm.capabilities.snapshot.manager import get_rewind_retention
 from zrb.llm.capabilities.snapshot.store import SnapshotStore
 
@@ -63,11 +65,16 @@ async def test_init_snapshot_commits_before_housekeeping(
 
 @pytest.mark.asyncio
 async def test_a_history_past_its_retention_is_dropped_at_the_next_session(
-    snapshot_dir, workdir
+    snapshot_dir, workdir, monkeypatch
 ):
     old = SnapshotManager(snapshot_dir, "old", workdir, retention_seconds=1)
     await old.take_init_snapshot()
-    time.sleep(2.1)
+    future = time.time() + 10
+    monkeypatch.setattr(
+        snapshot_manager,
+        "time",
+        SimpleNamespace(monotonic=time.monotonic, time=lambda: future),
+    )
 
     new = SnapshotManager(snapshot_dir, "new", workdir, retention_seconds=1)
     await new.take_init_snapshot()
@@ -80,11 +87,16 @@ async def test_a_history_past_its_retention_is_dropped_at_the_next_session(
 
 @pytest.mark.asyncio
 async def test_a_resumed_conversation_keeps_its_own_history_however_old(
-    snapshot_dir, workdir
+    snapshot_dir, workdir, monkeypatch
 ):
     first = SnapshotManager(snapshot_dir, "s", workdir, retention_seconds=1)
     await first.take_init_snapshot()
-    time.sleep(2.1)
+    future = time.time() + 10
+    monkeypatch.setattr(
+        snapshot_manager,
+        "time",
+        SimpleNamespace(monotonic=time.monotonic, time=lambda: future),
+    )
 
     resumed = SnapshotManager(snapshot_dir, "s", workdir, retention_seconds=1)
     await resumed.take_init_snapshot()

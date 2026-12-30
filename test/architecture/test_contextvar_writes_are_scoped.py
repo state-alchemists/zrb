@@ -25,6 +25,7 @@ so a register like this does not stop being read.
 """
 
 import ast
+import functools
 
 from contextvar_scan import SRC, definitions, parse, relative
 
@@ -98,17 +99,23 @@ UNSCOPED = {
 }
 
 
-def _enclosing_functions(tree: ast.Module):
-    """Yield `(node, enclosing function name or "<module>")` for every node."""
+def _walk_with_context(tree: ast.Module):
+    """Yield `(node, parent, enclosing_func_node, owner_name)` in a single pass."""
 
-    def walk(node: ast.AST, owner: str):
-        yield node, owner
+    def walk(
+        node: ast.AST,
+        parent: ast.AST | None,
+        func: ast.AST | None,
+        owner: str,
+    ):
+        yield node, parent, func, owner
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            func = node
             owner = node.name
         for child in ast.iter_child_nodes(node):
-            yield from walk(child, owner)
+            yield from walk(child, node, func, owner)
 
-    yield from walk(tree, "<module>")
+    yield from walk(tree, None, None, "<module>")
 
 
 def _called_name(call: ast.Call) -> str | None:
@@ -151,28 +158,19 @@ def _function_closes(function: ast.AST, token: str) -> bool:
     return False
 
 
-def _unscoped_sites() -> dict[tuple[str, str], list[int]]:
+@functools.lru_cache(maxsize=1)
+def _unscoped_sites() -> dict[tuple[str, str], tuple[int, ...]]:
     var_names = {name for _, name in definitions()}
-    found: dict[tuple[str, str], list[int]] = {}
+    found: dict[tuple[str, str], tuple[int, ...]] = {}
     for path in sorted(SRC.rglob("*.py")):
         tree = parse(path)
-        parents: dict[ast.AST, ast.AST] = {}
-        functions: dict[ast.AST, ast.AST] = {}
-        for node in ast.walk(tree):
-            for child in ast.iter_child_nodes(node):
-                parents[child] = node
-        for node in ast.walk(tree):
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                for child in ast.walk(node):
-                    functions[child] = node
-        for node, owner in _enclosing_functions(tree):
+        for node, parent, function, owner in _walk_with_context(tree):
             if not isinstance(node, ast.Call):
                 continue
             leaks = False
             if _called_name(node) in WRAPPERS and _set_target(node) is None:
                 leaks = True
             elif _set_target(node) in var_names:
-                parent = parents.get(node)
                 token = (
                     parent.targets[0].id
                     if isinstance(parent, ast.Assign)
@@ -180,12 +178,12 @@ def _unscoped_sites() -> dict[tuple[str, str], list[int]]:
                     and isinstance(parent.targets[0], ast.Name)
                     else None
                 )
-                function = functions.get(node)
                 leaks = token is None or function is None
                 if not leaks:
                     leaks = not _function_closes(function, token)  # type: ignore[arg-type]
             if leaks:
-                found.setdefault((relative(path), owner), []).append(node.lineno)
+                key = (relative(path), owner)
+                found[key] = (*found.get(key, ()), node.lineno)
     return found
 
 

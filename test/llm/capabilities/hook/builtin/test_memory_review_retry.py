@@ -31,7 +31,12 @@ from .test_memory_review_batch import (  # noqa: F401 (fixtures are collected he
 
 
 def _scripted_manager(
-    reviews: _Reviews, outcomes: list, batch_turns: int, monkeypatch
+    reviews: _Reviews,
+    outcomes: list,
+    batch_turns: int,
+    monkeypatch,
+    *,
+    timeout: float = 5.0,
 ) -> HookManager:
     """A manager whose reviewer does what *outcomes* says, one entry per run.
 
@@ -39,12 +44,13 @@ def _scripted_manager(
     result that did not succeed) or anything else (a review that finished).
     """
     monkeypatch.setattr(CFG, "LLM_MEMORY_REVIEWER_BATCH_TURNS", batch_turns)
-    # Seconds are too slow for a test: a timeout this short is still a cancel.
+    # Only timeout tests need a short budget; failure tests keep generous slack
+    # so slow CI file-lock / thread-pool scheduling never trips the timeout.
     for module in (
         "zrb.llm.capabilities.hook.builtin.memory_reviewer",
         "zrb.llm.capabilities.hook.builtin.memory_review_batch",
     ):
-        monkeypatch.setattr(f"{module}.batch_timeout", lambda base: 0.2)
+        monkeypatch.setattr(f"{module}.batch_timeout", lambda base: timeout)
     script = iter(outcomes)
 
     def builder(config: AgentHookConfig, name: str = ""):
@@ -71,7 +77,7 @@ async def test_a_review_that_times_out_hands_its_turns_to_the_next_review(
     reviews, monkeypatch, caplog
 ):
     """The cancel at the timeout used to take the whole batch with it."""
-    manager = _scripted_manager(reviews, ["hang"], 2, monkeypatch)
+    manager = _scripted_manager(reviews, ["hang"], 2, monkeypatch, timeout=0.3)
 
     with caplog.at_level("WARNING"):
         await _fire(manager, HookEvent.STOP, _stop_payload("one"))

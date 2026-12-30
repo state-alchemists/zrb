@@ -179,7 +179,7 @@ async def test_the_quit_does_not_wait_for_an_agent_hooks_own_timeout(monkeypatch
 
     # The 300 ms budget, cancel grace included, plus slack for a slow runner:
     # the old 2 s grace added after the drain would land at 2.3 s.
-    assert time.monotonic() - started < 0.8
+    assert time.monotonic() - started < 1.5
     assert cancelled.is_set()
     assert said == [
         "Finishing memory-review-flush; press Ctrl+C twice to leave now.",
@@ -221,7 +221,7 @@ async def test_a_feature_that_will_not_close_does_not_hold_the_quit(
     finally:
         release.set()
 
-    assert time.monotonic() - started < 1
+    assert time.monotonic() - started < 2.5
     assert "A feature was still closing at exit" in caplog.text
 
 

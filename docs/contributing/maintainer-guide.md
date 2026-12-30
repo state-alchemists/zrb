@@ -15,6 +15,7 @@ For developers who contribute to or maintain Zrb itself: environment, tests, doc
 - [Writing Docs](#writing-docs)
 - [Testing Strategies](#testing-strategies)
   - [Process-wide state and pytest-xdist](#process-wide-state-and-pytest-xdist)
+  - [Fast and non-flaky tests](#fast-and-non-flaky-tests)
 - [Architecture & Philosophy](#architecture--philosophy)
 - [Context Propagation Internals](#context-propagation-internals)
 - [LLM History Sanitization Layer](#llm-history-sanitization-layer)
@@ -49,9 +50,9 @@ Activate the virtual environment first (`source .venv/bin/activate`); every comm
 ./zrb-test.sh [path]
 ```
 
-Pass nothing for the full suite, or a file / directory / `file::test_function` path to scope a run. CI runs the same script (`poetry run bash zrb-test.sh`), but more widely than one local run: Ubuntu on Python 3.11, 3.12, 3.13 and 3.14, plus Windows and macOS on 3.13 (`.github/workflows/test.yml`). The Windows and macOS jobs pass `test` as the path, so they skip pyright and the coverage gate. A green local run on one Python version does not guarantee a green CI run; version- and OS-specific failures only show up there.
+Pass nothing for the full suite, or a file / directory / `file::test_function` path to scope a run. Scoped file or directory runs skip whole-repo lint, pyright and coverage tracing (and run single files or `file::test` nodeids in-process with `-n 0` instead of spawning four xdist workers) so iterating on one test stays fast. CI runs the same script (`poetry run bash zrb-test.sh`), but more widely than one local run: Ubuntu on Python 3.11, 3.12, 3.13 and 3.14, plus Windows and macOS on 3.13 (`.github/workflows/test.yml`). The Windows and macOS jobs pass `test` as the path, so they keep the whole-tree lint checks while skipping pyright and coverage. A green local run on one Python version does not guarantee a green CI run; version- and OS-specific failures only show up there.
 
-The loop to use while changing code is `./zrb-test.sh ratchet`: a name for `test/architecture`, about ninety seconds, running every fitness test without pyright or the coverage floor. A convention you are about to break is reported there long before the full suite finishes.
+The loop to use while changing code is `./zrb-test.sh ratchet`: a name for `test/architecture`, running `flake8`, the format check and every fitness test without pyright or coverage. A convention you are about to break is reported there long before the full suite finishes.
 
 `./zrb-test.sh eval` is the other side of that coin: 16 fixture repositories, each one a real `zrb llm chat` turn judged by behavior — does the module import, does the suite pass, did an out-of-scope file change. It is opt-in (it spends money and minutes) and it is the only suite here that measures the agent's *results* rather than its components. Use it before and after a prompt, tool, or loop change; `LLM_EVAL_MODEL=deepseek:deepseek-chat` picks the model it runs. Details: [`test/eval/README.md`](../../test/eval/README.md) and [Evaluating the Agent](evaluating-the-agent.md).
 
@@ -59,10 +60,10 @@ The loop to use while changing code is `./zrb-test.sh ratchet`: a name for `test
 
 | Step | What it checks | If it fails |
 |------|-----------------|-------------|
-| `flake8 src/zrb --select=F` | Unused imports/vars, redefinitions (`src/` only) | Remove the dead import/var, or add the required `# lazy: <reason>` comment (see [Coding Conventions → Imports and lazy loading](coding-conventions.md#imports-and-lazy-loading)) |
-| `isort . --check-only` and `black --check .` | The house format, the same flags `zrb code format` runs | Run `zrb code format` |
+| `flake8 src/zrb --select=F` (full, `test`, and `ratchet` runs) | Unused imports/vars, redefinitions (`src/` only) | Remove the dead import/var, or add the required `# lazy: <reason>` comment (see [Coding Conventions → Imports and lazy loading](coding-conventions.md#imports-and-lazy-loading)) |
+| `isort . --check-only` and `black --check .` (full, `test`, and `ratchet` runs) | The house format, the same flags `zrb code format` runs | Run `zrb code format` |
 | `pyright src/zrb` (full run only) | Static types: `standard` for the tree, `strict` for the packages listed in `pyrightconfig.json` | Fix the reported type error |
-| `pytest -n auto ...` (`--cov-fail-under=95` on a full run only) | The suite, including every architecture fitness test under `test/architecture/`, and ≥95% coverage | Fix the test, or add a test for the uncovered branch |
+| `pytest ...` (`--cov=zrb --cov-fail-under=95` on a full run only; `-n 0` for single-file/nodeid runs) | The suite, including every architecture fitness test under `test/architecture/`, and ≥95% coverage | Fix the test, or add a test for the uncovered branch |
 
 The architecture tests are ordinary pytest files; each one's docstring states the rule, the current numbers and the fix. The ones that fail most often on new code:
 
@@ -122,6 +123,18 @@ Tests use `pytest` fixtures and `unittest.mock.patch` (decorator or context mana
 - **`patch.dict("sys.modules", ...)` deletes real imports.** See the `test_sys_modules_patch_allowlist.py` row in the [gate table](#running-tests).
 
 To reproduce a suspected order dependence, run the two tests together in one process (`pytest a::test_x b::test_y`) rather than through a full parallel run.
+
+### Fast and non-flaky tests
+
+Tests run across four xdist workers locally and on busy shared CI runners (Ubuntu, macOS, Windows), where subprocess launches, file locks and `asyncio.to_thread` calls regularly pause for hundreds of milliseconds. Write every new test so it finishes quickly when healthy and stays deterministic under load:
+
+- **Synchronize on events or bounded polling, never fixed sleeps.** Use `asyncio.Event` / `threading.Event`, an existing blocking primitive (`registry.collect(handle, wait=10)`), or a short-interval polling loop with a generous deadline instead of `time.sleep(2)` / `asyncio.sleep(2)`. Fixed sleeps both waste wall-clock time on fast machines and flake on slow runners when work finishes just after the sleep.
+- **Override long production wait defaults.** Tools and lifecycle helpers carry production defaults measured in seconds or minutes (e.g. `MonitorProcess(..., wait=0)`, `BACKEND_RELEASE_WAIT_SECONDS`, `drain_timeout`). Unless the test is specifically exercising that default, pass `wait=0` or patch the timeout constant to a small value so the test does not sit idle for 5–120 seconds.
+- **Keep short timeouts scoped to timeout tests.** Never install a `0.1s`–`0.2s` timeout in a shared fixture or helper used by non-timeout tests; keep a generous timeout (e.g. `5s`) by default and pass the short timeout only in the test that expects a timeout.
+- **Separate fast paths from regressions with generous CI headroom.** When asserting an upper bound on elapsed time, give the slow/regression path a multi-second duration and assert well above normal scheduling jitter (e.g. a 3 s background sleep with `elapsed < 2.0`, rather than a 1 s sleep with `elapsed < 0.8`).
+- **Stub clocks locally rather than sleeping or mutating stdlib `time`.** When testing retention or expiry windows, replace the target module's `time` attribute with a local `SimpleNamespace(monotonic=time.monotonic, time=lambda: future)` instead of calling `time.sleep(...)` or patching `time.time` process-wide (which would shift the clock for unrelated background threads in the same worker).
+- **Pin terminal environment when asserting styling.** Any test asserting ANSI escape codes or Rich theme differences must set `TERM=xterm-256color` and clear `NO_COLOR` via `monkeypatch`, so it passes under headless or `TERM=dumb` shells.
+- **Cache repo-wide scans in architecture tests.** When multiple tests or patterns walk `src/zrb` with `ast.parse`, memoize parsed results keyed by root path (so `tmp_path` overrides in unit tests never hit the real-tree cache) and compute parent/enclosing-function context in a single linear traversal.
 
 ---
 
