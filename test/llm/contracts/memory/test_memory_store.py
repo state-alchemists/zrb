@@ -175,14 +175,14 @@ def test_a_write_holds_the_lock_across_its_render(store_dir, monkeypatch):
     """
     started = threading.Event()
     release = threading.Event()
-    original = render.render_core
+    original = render.render_widest_core
 
-    def slow_render(facts, today=""):
+    def slow_render(facts, as_of_day="", **options):
         started.set()
         release.wait(5)
-        return original(facts, today)
+        return original(facts, as_of_day=as_of_day, **options)
 
-    monkeypatch.setattr(render, "render_core", slow_render)
+    monkeypatch.setattr(render, "render_widest_core", slow_render)
     worker = threading.Thread(target=lambda: remember("x", "X is true."), daemon=True)
     worker.start()
     try:
@@ -200,17 +200,17 @@ def test_two_writers_on_one_id_keep_both_their_fields(store_dir, monkeypatch):
     """A merge written by a second writer starts from the first one's file."""
     started = threading.Event()
     release = threading.Event()
-    original = render.render_core
+    original = render.render_widest_core
     calls = {"count": 0}
 
-    def slow_first_render(facts, today=""):
+    def slow_first_render(facts, as_of_day="", **options):
         calls["count"] += 1
         if calls["count"] == 1:
             started.set()
             release.wait(5)
-        return original(facts, today)
+        return original(facts, as_of_day=as_of_day, **options)
 
-    monkeypatch.setattr(render, "render_core", slow_first_render)
+    monkeypatch.setattr(render, "render_widest_core", slow_first_render)
     first = threading.Thread(
         target=lambda: remember("x", "X is true.", body="Evidence from the first."),
         daemon=True,
