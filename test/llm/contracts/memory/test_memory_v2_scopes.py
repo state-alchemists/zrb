@@ -423,17 +423,29 @@ def test_measure_scoped_tier_budget_matches_two_tier_split():
 
     # Single populated tier gets the full cap.
     g_len, g_limit = render.measure_scoped_tier_budget(
-        g_fact, [g_fact], cap, active_scope="org/app"
+        g_fact,
+        [g_fact],
+        cap,
+        active_scope="org/app",
+        measure_core=render.render_widest_core,
     )
     assert g_limit == cap
     assert g_len == len(render.render_widest_core([g_fact]))
 
     # Both tiers populated splits (cap - 2) across global and project tiers.
     _, g_half = render.measure_scoped_tier_budget(
-        g_fact, [g_fact, p_fact], cap, active_scope="org/app"
+        g_fact,
+        [g_fact, p_fact],
+        cap,
+        active_scope="org/app",
+        measure_core=render.render_widest_core,
     )
     _, p_half = render.measure_scoped_tier_budget(
-        p_fact, [g_fact, p_fact], cap, active_scope="org/app"
+        p_fact,
+        [g_fact, p_fact],
+        cap,
+        active_scope="org/app",
+        measure_core=render.render_widest_core,
     )
     assert g_half == (cap - 2) // 2
     assert p_half == (cap - 2) - g_half

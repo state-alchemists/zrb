@@ -15,7 +15,6 @@ from zrb.llm.contracts.memory.model import (
     normalize_scope,
     scope_ancestors,
 )
-from zrb.llm.contracts.memory.render.core import render_widest_core
 from zrb.llm.contracts.memory.render.fact import is_open_loop, is_pinned_fact
 from zrb.llm.contracts.memory.render.layout import ALWAYS_HEADING, LOOPS_HEADING
 from zrb.llm.contracts.memory.render.window import (
@@ -55,7 +54,7 @@ def measure_scoped_tier_budget(
     active_scope: str = GLOBAL_SCOPE,
     as_of_day: str = "",
     *,
-    measure_core: Callable[..., str] = render_widest_core,
+    measure_core: Callable[..., str],
 ) -> tuple[int, int]:
     """Return ``(measured_chars, tier_limit)`` for *fact*'s tier under *active_scope*.
 

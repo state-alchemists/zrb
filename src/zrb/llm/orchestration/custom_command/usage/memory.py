@@ -14,6 +14,7 @@ the runner, not from a hook), so there is no `judge` line to draw.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from zrb.config.config import CFG
 from zrb.llm.contracts.memory import render, store
@@ -21,6 +22,11 @@ from zrb.llm.contracts.memory.model import KIND_FACT, KIND_LOOP
 from zrb.llm.contracts.memory.schedule import is_expired, parse_iso_date
 from zrb.llm.contracts.memory.scope import is_scope_inherited, resolve_active_scope
 from zrb.llm.contracts.shared.usage_log import UsageRecord
+
+if TYPE_CHECKING:
+    from datetime import date
+
+    from zrb.llm.contracts.memory.model import Fact
 
 # The store's three tools. Nothing else writes it, so these calls are the whole
 # of a window's trace of it.
@@ -82,7 +88,11 @@ def read_snapshot() -> MemorySnapshot:
     )
 
 
-def _partition_snapshot_facts(all_facts, active_scope: str, today_date):
+def _partition_snapshot_facts(
+    all_facts: list[Fact],
+    active_scope: str,
+    today_date: date | None,
+) -> tuple[list[Fact], list[Fact], list[Fact]]:
     active = [fact for fact in all_facts if fact.is_active]
     visible = [
         fact
