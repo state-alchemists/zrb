@@ -663,6 +663,8 @@ On `UserPromptSubmit` the turn ends before the model runs; on `Stop` it ends the
 
 A hook that changes one argument and keeps the rest returns the whole input with that one changed; the payload it receives already carries it as `tool_input`. An explicit `null` is a value the tool receives, because some tools take one — dropping a key means leaving it out, never setting it to `null`. This is Claude's contract, where `updatedInput` replaces the whole input too.
 
+The rewrite lands before the approval cascade runs, so the judge, the rules, the `Command:` line and the sandbox all see the new input. For a working example of exactly that, see [Rewrite Shell Commands with rtk](#example-rewrite-shell-commands-with-rtk).
+
 ### Permission / Approval Hook Example
 
 ```json
@@ -928,6 +930,48 @@ More JSON hooks are in `examples/llm-hooks/.zrb/hooks.json`. For a simple loggin
 ```
 
 Commands run under `/bin/sh`, which is often not bash, so stick to POSIX syntax (`case`, `[ ]`) rather than `[[ ]]`.
+
+### Example: Rewrite Shell Commands with rtk
+
+`rtk` is a third-party CLI proxy that compacts command output before an agent reads it. It ships a `PreToolUse` hook that speaks the same JSON contract zrb speaks, so the rewrite costs no zrb code and no Python:
+
+```json
+[
+  {
+    "name": "rtk-rewrite",
+    "description": "Rewrite a Shell command to its rtk form before zrb judges it.",
+    "events": ["PreToolUse"],
+    "type": "command",
+    "matchers": [
+      { "field": "tool_name", "operator": "equals", "value": "Shell" }
+    ],
+    "config": { "command": "rtk hook claude" }
+  }
+]
+```
+
+The host argument names the CLI whose contract to follow; `claude` is the right one here, because zrb models its hook payloads on Claude Code. The command reads the payload on stdin and prints the rewrite as `updatedInput`:
+
+```json
+{"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecisionReason": "RTK auto-rewrite", "updatedInput": {"command": "rtk git status"}}}
+```
+
+zrb applies `updatedInput` before the approval cascade runs, so the judge, the permission rules, the `Command:` line and the sandbox all see `rtk git status`. You approve the command that runs. rtk sends no `permissionDecision`, so it never approves a call on its own and your rules still decide.
+
+Check it on one command before registering the hook:
+
+```bash
+printf '{"tool_name":"Shell","tool_input":{"command":"git status"}}' | rtk hook claude
+```
+
+What it costs:
+
+- **About 0.1 s per `Shell` call**, measured on macOS, paid even when the command comes back unchanged.
+- **Compacted output loses detail.** `gh pr checks` collapses to a pass/fail count, without leg names, timings or job URLs. Use `rtk proxy <cmd>` when you need the raw text.
+- **rtk records its own history outside the workspace** (`~/Library/Application Support/rtk/` on macOS). zrb's sandbox makes the workspace and temp writable only, so a sandboxed run is an untested combination.
+- **A missing rtk changes nothing.** The hook fails, zrb records the failure and the command runs unchanged, and exit statuses survive the rewrite.
+
+rtk is not part of zrb and is not installed in its CI, so this is user configuration: `~/.zrb/hooks.json` for every project, or `./.zrb/hooks.json` for one.
 
 ---
 
