@@ -8,7 +8,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from zrb.config.config import CFG
-from zrb.context.any_context import AnyContext
+from zrb.context.any_context import AnyContext, zrb_print
 from zrb.context.context import Context
 from zrb.context.shared_context import SharedContext
 from zrb.llm.capabilities.tool_call.batch_nudge import create_batch_nudge_processor
@@ -121,9 +121,7 @@ class SubAgentBuilding:
         )
         toolsets = self.get_all_toolsets(ctx)
         model = resolve_configured_model(definition.model)
-        inherited_prompt = self._create_inherited_prompt(
-            ctx, definition.inherit_sections, model
-        )
+        inherited_prompt = self._create_inherited_prompt(ctx, definition, model)
         return SubAgentBuild(
             model=model,
             system_prompt=_join_prompts(inherited_prompt, definition.system_prompt),
@@ -162,40 +160,64 @@ class SubAgentBuilding:
     def _create_inherited_prompt(
         self,
         ctx: AnyContext,
-        inherit_sections: "list[str] | None",
+        definition: SubAgentDefinition,
         model: Any,
     ) -> str:
         """Compose the named PromptManager sections for sub-agent inheritance.
 
-        ``None`` → return ``""`` (no-inheritance sub-agent). ``[]`` → return
-        ``""`` (explicit opt-out). A non-empty list builds a temporary
-        PromptManager scoped to those sections.
+        ``inherit_sections=None`` and ``[]`` both return ``""``: the first means
+        no inheritance, the second an explicit opt-out. A non-empty list builds a
+        temporary PromptManager scoped to those sections.
         """
-        if not inherit_sections:
+        if not definition.inherit_sections:
             return ""
         # lazy: zrb internal (heavy via transitive) — PromptManager pulls in
         # skill_manager which pulls in hook_manager.
         from zrb.llm.capabilities.prompt.manager import PromptManager
 
-        sections = list(inherit_sections)
+        sections = list(definition.inherit_sections)
         pm = PromptManager(include_sections=sections)
         pm.model = model
-        try:
-            composed = pm.compose_prompt()(ctx).strip()
-            # Sub-agents are single-turn, so volatile state costs no prompt-cache
-            # hit: <live-context> goes in the system prompt (the main chat puts it
-            # in the user turn). The memory block never does. A sub-agent is a
-            # fresh reader whose delegate may run another model entirely, so the
-            # store — every pinned claim and open loop — stays with the agent that
-            # owns it; `SearchMemory` is the door a definition opts into.
-            if "system_context" in sections:
-                live = pm.create_live_context_without_memory(ctx)
-                if live:
-                    composed = f"{composed}\n\n{live}".strip()
-            return composed
-        except Exception:
-            # An inheritance failure means no inheritance, not no sub-agent.
+        composed = _compose_or_report(
+            lambda: pm.compose_prompt()(ctx).strip(), definition.name, sections
+        )
+        if composed is None:
             return ""
+        if "system_context" not in sections:
+            return composed
+        # A single-turn agent, so live state costs no prompt-cache hit. The memory
+        # block never travels: the store stays with the agent that owns it, and
+        # `SearchMemory` is the door a definition opts into.
+        live = _compose_or_report(
+            lambda: pm.create_live_context_without_memory(ctx),
+            definition.name,
+            ["system_context"],
+        )
+        return f"{composed}\n\n{live}".strip() if live else composed
+
+
+def _compose_or_report(
+    compose: "Callable[[], str]", name: str, sections: list[str]
+) -> "str | None":
+    """The composed prompt piece, or None when composing raised.
+
+    A failing renderer — a user prompt, a middleware — costs the piece it stood
+    for, never the run. Both channels say so: the log keeps the record, and the
+    console line (`zrb_print`, as the LSP start notice uses) is the one a person
+    notices. Silence would not: a delegate that lost a section reads exactly like
+    one that kept it.
+    """
+    try:
+        return compose()
+    except Exception as error:
+        message = (
+            f"Sub-agent '{name}' could not inherit {', '.join(sections)}: "
+            f"{type(error).__name__}: {error}. It runs without that part of "
+            "its prompt."
+        )
+        CFG.LOGGER.warning(message)
+        zrb_print(f"  ✗ {message}", plain=True)
+        return None
 
 
 def _create_agent_from_build(name: str, resolved: SubAgentBuild) -> "Agent[None, Any]":

@@ -1,3 +1,4 @@
+import logging
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -155,6 +156,87 @@ def test_a_sub_agent_with_system_context_gets_state_but_no_memory(store_dir):
     assert "<live-context>state</live-context>" in prompt
     assert "Staging SSH is port 2222." not in prompt
     assert "<memory>" not in prompt
+
+
+def test_a_failed_prompt_composition_is_reported_and_the_body_survives(caplog):
+    """An inheritance failure costs the inherited sections, not the run.
+
+    It must also be *visible*: the warning goes to the log through the root
+    logger, and the same line goes to the chat window through `zrb_print`, as
+    the LSP start notice does. A delegate that lost its parent's principle reads
+    exactly like one that kept it, so silence is the one outcome nobody notices.
+    """
+    manager = SubAgentManager()
+    manager.add_agent(
+        SubAgentDefinition(
+            name="reviewer",
+            path=".",
+            description="d",
+            system_prompt="Body.",
+            inherit_sections=["principle"],
+        )
+    )
+
+    with (
+        patch("zrb.llm.orchestration.subagent.building.create_agent") as mock_create,
+        patch("zrb.llm.orchestration.subagent.building.zrb_print") as mock_print,
+        patch(
+            "zrb.llm.capabilities.prompt.manager.PromptManager.compose_prompt",
+            side_effect=RuntimeError("prompt exploded"),
+        ),
+        caplog.at_level("WARNING"),
+    ):
+        manager.create_agent("reviewer")
+
+    assert mock_create.call_args.kwargs["system_prompt"] == "Body."
+    console_line = mock_print.call_args.args[0]
+    assert "reviewer" in console_line
+    assert "could not inherit principle" in console_line
+    assert mock_print.call_args.kwargs["plain"] is True
+    assert "could not inherit principle" in caplog.text
+    assert logging.WARNING in {record.levelno for record in caplog.records}
+
+
+def test_a_failed_live_context_is_reported_and_the_inherited_prompt_survives(
+    caplog,
+):
+    """A live-context failure costs the state block only.
+
+    The two steps are separate on purpose: a `system_context` render that raises
+    leaves the sections already composed in place, and says so on both channels.
+    """
+    manager = SubAgentManager()
+    manager.add_agent(
+        SubAgentDefinition(
+            name="stateful",
+            path=".",
+            description="d",
+            system_prompt="Body.",
+            inherit_sections=["principle", "system_context"],
+        )
+    )
+
+    with (
+        patch("zrb.llm.orchestration.subagent.building.create_agent") as mock_create,
+        patch("zrb.llm.orchestration.subagent.building.zrb_print") as mock_print,
+        patch(
+            "zrb.llm.capabilities.prompt.manager.PromptManager.compose_prompt",
+            return_value=lambda ctx: "INHERITED PRINCIPLE",
+        ),
+        patch(
+            "zrb.llm.capabilities.prompt.manager.render_live_context_without_memory",
+            side_effect=RuntimeError("no ambient state"),
+        ),
+        caplog.at_level("WARNING"),
+    ):
+        manager.create_agent("stateful")
+
+    prompt = mock_create.call_args.kwargs["system_prompt"]
+    assert "INHERITED PRINCIPLE" in prompt
+    assert "Body." in prompt
+    assert "<live-context>" not in prompt
+    assert "could not inherit system_context" in mock_print.call_args.args[0]
+    assert "could not inherit system_context" in caplog.text
 
 
 def test_sub_agent_manager_inherit_sections_empty_list_means_opt_out():
