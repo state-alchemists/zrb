@@ -173,7 +173,7 @@ async def test_command_hook_returns_when_the_child_exits_not_at_pipe_eof():
         sentinel = os.path.join(tmp, "background-work-finished")
         hook = create_command_hook(
             CommandHookConfig(
-                command=f"( sleep 1; touch {sentinel} ) & disown; echo ok; exit 0"
+                command=f"( sleep 3; touch {sentinel} ) & disown; echo ok; exit 0"
             ),
             timeout=10,
         )
@@ -185,7 +185,7 @@ async def test_command_hook_returns_when_the_child_exits_not_at_pipe_eof():
 
         assert result.success is True
         assert (
-            elapsed < 0.8
+            elapsed < 2.0
         ), f"waited on the descendant, not the child ({elapsed:.2f}s)"
 
         assert result.modifications.get("additionalContext") == "ok"

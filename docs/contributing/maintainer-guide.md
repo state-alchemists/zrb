@@ -49,9 +49,9 @@ Activate the virtual environment first (`source .venv/bin/activate`); every comm
 ./zrb-test.sh [path]
 ```
 
-Pass nothing for the full suite, or a file / directory / `file::test_function` path to scope a run. CI runs the same script (`poetry run bash zrb-test.sh`), but more widely than one local run: Ubuntu on Python 3.11, 3.12, 3.13 and 3.14, plus Windows and macOS on 3.13 (`.github/workflows/test.yml`). The Windows and macOS jobs pass `test` as the path, so they skip pyright and the coverage gate. A green local run on one Python version does not guarantee a green CI run; version- and OS-specific failures only show up there.
+Pass nothing for the full suite, or a file / directory / `file::test_function` path to scope a run. Scoped file or directory runs skip whole-repo lint, pyright and coverage tracing (and run single files or `file::test` nodeids in-process with `-n 0` instead of spawning four xdist workers) so iterating on one test stays fast. CI runs the same script (`poetry run bash zrb-test.sh`), but more widely than one local run: Ubuntu on Python 3.11, 3.12, 3.13 and 3.14, plus Windows and macOS on 3.13 (`.github/workflows/test.yml`). The Windows and macOS jobs pass `test` as the path, so they keep the whole-tree lint checks while skipping pyright and coverage. A green local run on one Python version does not guarantee a green CI run; version- and OS-specific failures only show up there.
 
-The loop to use while changing code is `./zrb-test.sh ratchet`: a name for `test/architecture`, about ninety seconds, running every fitness test without pyright or the coverage floor. A convention you are about to break is reported there long before the full suite finishes.
+The loop to use while changing code is `./zrb-test.sh ratchet`: a name for `test/architecture`, running `flake8`, the format check and every fitness test without pyright or coverage. A convention you are about to break is reported there long before the full suite finishes.
 
 `./zrb-test.sh eval` is the other side of that coin: 16 fixture repositories, each one a real `zrb llm chat` turn judged by behavior — does the module import, does the suite pass, did an out-of-scope file change. It is opt-in (it spends money and minutes) and it is the only suite here that measures the agent's *results* rather than its components. Use it before and after a prompt, tool, or loop change; `LLM_EVAL_MODEL=deepseek:deepseek-chat` picks the model it runs. Details: [`test/eval/README.md`](../../test/eval/README.md) and [Evaluating the Agent](evaluating-the-agent.md).
 
@@ -59,10 +59,10 @@ The loop to use while changing code is `./zrb-test.sh ratchet`: a name for `test
 
 | Step | What it checks | If it fails |
 |------|-----------------|-------------|
-| `flake8 src/zrb --select=F` | Unused imports/vars, redefinitions (`src/` only) | Remove the dead import/var, or add the required `# lazy: <reason>` comment (see [Coding Conventions → Imports and lazy loading](coding-conventions.md#imports-and-lazy-loading)) |
-| `isort . --check-only` and `black --check .` | The house format, the same flags `zrb code format` runs | Run `zrb code format` |
+| `flake8 src/zrb --select=F` (full, `test`, and `ratchet` runs) | Unused imports/vars, redefinitions (`src/` only) | Remove the dead import/var, or add the required `# lazy: <reason>` comment (see [Coding Conventions → Imports and lazy loading](coding-conventions.md#imports-and-lazy-loading)) |
+| `isort . --check-only` and `black --check .` (full, `test`, and `ratchet` runs) | The house format, the same flags `zrb code format` runs | Run `zrb code format` |
 | `pyright src/zrb` (full run only) | Static types: `standard` for the tree, `strict` for the packages listed in `pyrightconfig.json` | Fix the reported type error |
-| `pytest -n auto ...` (`--cov-fail-under=95` on a full run only) | The suite, including every architecture fitness test under `test/architecture/`, and ≥95% coverage | Fix the test, or add a test for the uncovered branch |
+| `pytest ...` (`--cov=zrb --cov-fail-under=95` on a full run only; `-n 0` for single-file/nodeid runs) | The suite, including every architecture fitness test under `test/architecture/`, and ≥95% coverage | Fix the test, or add a test for the uncovered branch |
 
 The architecture tests are ordinary pytest files; each one's docstring states the rule, the current numbers and the fix. The ones that fail most often on new code:
 

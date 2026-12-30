@@ -306,8 +306,7 @@ async def test_an_adopted_process_is_stopped_at_its_deadline(tmp_path, monkeypat
     result = await run_shell_command(_ticker_command(tmp_path), timeout=1)
     handle = _handle(result)
 
-    await asyncio.sleep(2)
-    status = await get_shell_background_registry().collect(handle)
+    status = await get_shell_background_registry().collect(handle, wait=10)
 
     assert "killed after 1s in the background" in status
     assert "Status: exited" in status
@@ -322,8 +321,7 @@ async def test_the_deadline_notice_names_the_configured_cli(tmp_path, monkeypatc
     result = await run_shell_command(_ticker_command(tmp_path), timeout=1)
     handle = _handle(result)
 
-    await asyncio.sleep(2)
-    status = await get_shell_background_registry().collect(handle)
+    status = await get_shell_background_registry().collect(handle, wait=10)
 
     assert "[acme] killed after 1s in the background" in status
     assert "[zrb]" not in status

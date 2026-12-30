@@ -296,7 +296,7 @@ def test_a_timeout_kills_the_agent_and_its_grandchildren(tmp_path, monkeypatch):
     late_write = (
         "import subprocess, sys, time\n"
         "subprocess.Popen([sys.executable, '-c', "
-        "\"import time; time.sleep(3); open('late.txt','w').write('x')\"])\n"
+        "\"import time; time.sleep(1.5); open('late.txt','w').write('x')\"])\n"
         "time.sleep(60)\n"
     )
     monkeypatch.setattr(
@@ -308,6 +308,6 @@ def test_a_timeout_kills_the_agent_and_its_grandchildren(tmp_path, monkeypatch):
     run = harness.run_cli(_task(), tmp_path, timeout=1)
 
     assert run.timed_out
-    # The grandchild sleeps 3s; if it survived the group kill it writes here.
-    time.sleep(4)
+    # The grandchild sleeps 1.5s; if it survived the 1s group kill it writes here.
+    time.sleep(1.0)
     assert not (tmp_path / "late.txt").exists()

@@ -25,6 +25,7 @@ count, and neither does a definition.
 from __future__ import annotations
 
 import ast
+import functools
 import os
 import re
 from dataclasses import dataclass
@@ -308,15 +309,22 @@ def wiring_of(feature: Feature, files: list[str], implementing: list[str]) -> li
         return []
     compiled = [re.compile(pattern) for pattern in feature.wired_by]
     own = set(implementing)
+    root = SRC
     return [
         path
         for path in files
         if path.endswith(".py")
         and path not in own
         and any(
-            rx.search(name) for name in wired_names(_source(path)) for rx in compiled
+            rx.search(name) for name in _wired_names_for(root, path) for rx in compiled
         )
     ]
+
+
+@functools.lru_cache(maxsize=None)
+def _wired_names_for(root: Path, path: str) -> frozenset[str]:
+    """Cached `wired_names` per `(root, path)` so repeated feature scans parse once."""
+    return frozenset(wired_names((root / path).read_text(encoding="utf-8")))
 
 
 def wired_names(source: str) -> set[str]:
@@ -331,10 +339,6 @@ def wired_names(source: str) -> set[str]:
             elif isinstance(node.func, ast.Attribute):
                 names.add(node.func.attr)
     return names
-
-
-def _source(path: str) -> str:
-    return (SRC / path).read_text(encoding="utf-8")
 
 
 def group_of(path: str) -> str:

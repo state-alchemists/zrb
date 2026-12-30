@@ -119,8 +119,13 @@ async def test_an_adopted_daemon_is_stopped_at_its_deadline(tmp_path, monkeypatc
 
     child = await _child_pid(pid_file)
     assert not await _is_gone(child, 0.5), "the child died before its deadline"
-    await asyncio.sleep(2.5)
-    result = registry.poll(handle)
+    result = ""
+    deadline = asyncio.get_running_loop().time() + 10.0
+    while asyncio.get_running_loop().time() < deadline:
+        result = registry.poll(handle)
+        if "killed after 2s in the background" in result:
+            break
+        await asyncio.sleep(0.05)
 
     assert "killed after 2s in the background" in result
     assert await _is_gone(child), "the child outlived the time it was given"

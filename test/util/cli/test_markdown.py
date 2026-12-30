@@ -1,6 +1,15 @@
 """Tests for render_markdown's CFG-driven theme."""
 
+import pytest
+
 from zrb.util.cli.markdown import render_markdown
+
+
+@pytest.fixture(autouse=True)
+def _color_terminal(monkeypatch):
+    """Ensure Rich emits ANSI styles even when tests run under TERM=dumb or NO_COLOR."""
+    monkeypatch.setenv("TERM", "xterm-256color")
+    monkeypatch.delenv("NO_COLOR", raising=False)
 
 
 class TestRenderMarkdown:

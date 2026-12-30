@@ -95,8 +95,11 @@ def test_a_closed_speaker_says_nothing(lock_file):
     assert backend.played == []
 
 
-def test_speech_created_after_close_is_never_played(lock_file):
+def test_speech_created_after_close_is_never_played(lock_file, monkeypatch):
     """Speech created after close is cleaned up without playback."""
+    monkeypatch.setattr(
+        "zrb.llm.presentation.speech.player.BACKEND_RELEASE_WAIT_SECONDS", 0.05
+    )
     created = threading.Event()
     release = threading.Event()
 
@@ -119,7 +122,10 @@ def test_speech_created_after_close_is_never_played(lock_file):
     assert backend.utterances[0].cleaned
 
 
-def test_text_said_later_is_dropped_when_the_speaker_closes(lock_file):
+def test_text_said_later_is_dropped_when_the_speaker_closes(lock_file, monkeypatch):
+    monkeypatch.setattr(
+        "zrb.llm.presentation.speech.player.BACKEND_RELEASE_WAIT_SECONDS", 0.05
+    )
     backend = FakeBackend()
     speaker = Speaker(_config(backend, lock_file))
     producing = threading.Event()
