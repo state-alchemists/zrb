@@ -297,7 +297,8 @@ class _FactCache:
                 self._version += 1
             self._directory, self._entries = directory, entries
             version = self._version
-        if dirty or (not is_same_dir and entries):
+        meta_changed = dirty or len(entries) != len(known) or set(entries) != set(known)
+        if meta_changed:
             _write_meta_cache(directory, entries)
         facts = [fact for _, fact, _ in entries.values() if fact is not None]
         facts.sort(key=lambda item: item.id)

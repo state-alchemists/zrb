@@ -8,6 +8,7 @@ be cut from the block and reported as shown.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import date
 
 from zrb.llm.contracts.memory.model import (
@@ -16,10 +17,7 @@ from zrb.llm.contracts.memory.model import (
     KIND_LOOP,
     Fact,
 )
-from zrb.llm.contracts.memory.render.layout import (
-    LOOP_AGE_MARKER_DAYS,
-    WIDEST_AGE_DAY,
-)
+from zrb.llm.contracts.memory.render.layout import LOOP_AGE_MARKER_DAYS
 from zrb.llm.contracts.memory.render.text import (
     is_injectable_memory_text,
     normalize_one_line,
@@ -31,19 +29,38 @@ from zrb.llm.contracts.memory.schedule import (
 )
 
 
-def core_line(fact: Fact, today: str = "") -> str | None:
-    """The line *fact* contributes to the core, or ``None`` when it contributes none.
-
-    The caller uses this to tell "shown" from "rendered but cut": a pinned fact
-    the cap dropped has not reached the model, so it must not be recorded as
-    seen. *today* must be the day the block was rendered with, or a loop's dated
-    line no longer matches the block's and every loop reads as unseen.
-    """
-    if (
+def is_core_fact(fact: Fact, today: str = "") -> bool:
+    """Whether *fact* contributes a line to the core or `## Active Today`."""
+    return (
         is_pinned_fact(fact, today)
         or is_open_loop(fact, today)
         or is_scheduled_for_day(fact, today)
-    ):
+    )
+
+
+def select_core_facts(
+    facts: Sequence[Fact], today: str = ""
+) -> tuple[list[Fact], list[Fact]]:
+    """Active pinned facts (by id) and open loops (newest first) for *today*."""
+    pinned = sorted(
+        (fact for fact in facts if is_pinned_fact(fact, today)),
+        key=lambda fact: fact.id,
+    )
+    loops = sorted(
+        (fact for fact in facts if is_open_loop(fact, today)),
+        key=lambda fact: (fact.updated, fact.id),
+        reverse=True,
+    )
+    return pinned, loops
+
+
+def core_line(fact: Fact, today: str = "") -> str | None:
+    """The line *fact* contributes to the core, or ``None`` when it contributes none.
+
+    *today* must be the day the block is rendered with so a loop's age marker
+    matches the rendered view.
+    """
+    if is_core_fact(fact, today):
         return render_fact_line(fact, today)
     return None
 
@@ -73,7 +90,6 @@ def is_scheduled_for_day(fact: Fact, today: str) -> bool:
     """Whether an unpinned fact/learning with ``when`` matches *today*."""
     if (
         not today
-        or today == WIDEST_AGE_DAY
         or not fact.is_active
         or fact.pin
         or fact.kind not in (KIND_FACT, KIND_LEARNING)
@@ -87,27 +103,25 @@ def is_scheduled_for_day(fact: Fact, today: str) -> bool:
 
 
 def is_fact_expired(fact: Fact, today: str) -> bool:
-    """Whether *fact* has an ``until`` date strictly before *today*.
-
-    ``WIDEST_AGE_DAY`` is a synthetic future date used only to measure maximum
-    open-loop age markers and never triggers ``until`` expiry.
-    """
-    if not today or today == WIDEST_AGE_DAY or not fact.until:
+    """Whether *fact* has an ``until`` date strictly before *today*."""
+    if not today or not fact.until:
         return False
     today_date = parse_iso_date(today)
     return today_date is not None and is_expired(fact.until, today_date)
 
 
-def render_fact_line(fact: Fact, today: str = "") -> str:
+def render_fact_line(fact: Fact, today: str = "", *, widest_age: bool = False) -> str:
     """One rendered claim: the sentence, then the id that names its file.
 
     An open loop untouched past the threshold also says how long, which is the
     one thing its line cannot show on its own. It is a nudge and not a deadline:
     nothing closes at the count, and the reader decides whether a thread that
-    stopped moving is finished or merely asleep.
+    stopped moving is finished or merely asleep. When *widest_age* is true, open
+    loops with a readable date draw their upper-bound marker width (`date.max`)
+    while *today* stays the real date used for expiry.
     """
     line = f"- {normalize_one_line(fact.claim)}{_closed_set_suffix(fact)} [{fact.id}]"
-    days = _untouched_days(fact, today)
+    days = _untouched_days(fact, today, widest_age=widest_age)
     if days is None:
         return line
     return f"{line} · {days}d"
@@ -142,20 +156,20 @@ def _closed_set_suffix(fact: Fact) -> str:
     )
 
 
-def _untouched_days(fact: Fact, today: str) -> int | None:
+def _untouched_days(fact: Fact, today: str, *, widest_age: bool = False) -> int | None:
     """Whole days since *fact*'s claim was last written, or ``None`` to draw none.
 
     No count for a pinned fact — a belief is not a thread to chase — and none
-    without a day to measure against. A `updated` that is empty, unreadable or
-    later than *today* also draws nothing: the frontmatter is a text file people
-    edit, and a wrong age in the block is worse than no age, which is what the
-    file itself already says.
+    without a day to measure against unless *widest_age* is set. A `updated`
+    that is empty, unreadable or later than the reference day also draws
+    nothing: the frontmatter is a text file people edit, and a wrong age in the
+    block is worse than no age, which is what the file itself already says.
     """
-    if not is_open_loop(fact) or not today:
+    if not is_open_loop(fact) or (not today and not widest_age):
         return None
     try:
         written = date.fromisoformat(fact.updated.strip()[:10])
-        now = date.fromisoformat(today.strip()[:10])
+        now = date.max if widest_age else date.fromisoformat(today.strip()[:10])
     except ValueError:
         return None
     days = (now - written).days

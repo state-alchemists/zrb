@@ -29,7 +29,7 @@ from zrb.llm.contracts.memory.render.core import (
     render_core,
     render_widest_core,
 )
-from zrb.llm.contracts.memory.render.fact import core_line
+from zrb.llm.contracts.memory.render.fact import core_line, is_core_fact
 from zrb.llm.contracts.memory.render.keys import claim_key, diary_key, id_of
 from zrb.llm.contracts.memory.render.layout import (
     ACTIVE_TODAY_HEADING,
@@ -49,7 +49,10 @@ from zrb.llm.contracts.memory.render.recent import (
     week_note_line,
     year_note_line,
 )
-from zrb.llm.contracts.memory.render.scoped import render_scoped_core_view
+from zrb.llm.contracts.memory.render.scoped import (
+    measure_scoped_tier_budget,
+    render_scoped_core_view,
+)
 from zrb.llm.contracts.memory.render.text import (
     cut_lines,
     is_injectable_memory_text,
@@ -84,7 +87,9 @@ __all__ = [
     "cut_lines",
     "diary_key",
     "id_of",
+    "is_core_fact",
     "is_injectable_memory_text",
+    "measure_scoped_tier_budget",
     "normalize_one_line",
     "render_core",
     "render_core_note",

@@ -154,19 +154,21 @@ def _write_fact_locked(
     target_scope = (
         active_scope if is_scope_inherited(fact.scope, active_scope) else fact.scope
     )
-    scoped_active = _facts_in_scope(active, target_scope)
     # Measured against the widest loop age, never against rotating CoreView.hidden.
     # Core memory is projected at runtime rather than persisted, so concurrent
     # sessions never overwrite each other.
-    measured, tier_limit = _measure_tier_budget(
-        fact, scoped_active, target_scope, limit, today_day
+    measured, tier_limit = render.measure_scoped_tier_budget(
+        fact,
+        active,
+        limit,
+        target_scope,
+        as_of_day=today_day,
+        measure_core=render.render_widest_core,
     )
     if occupied and measured > tier_limit:
         return _core_overflow_refusal(fact, measured, tier_limit, target_scope)
     projected_len = len(
-        render.render_scoped_core_view(
-            scoped_active, limit, today_day, target_scope
-        ).text
+        render.render_scoped_core_view(active, limit, today_day, target_scope).text
     )
     store.save_fact(fact)
     store.git_commit(f"remember: {fact.id}")
@@ -275,47 +277,10 @@ def _pick_mapped(default: _T, value: _U | None, transform: Callable[[_U], _T]) -
 
 
 def _collect_active_facts(fact: Fact) -> list[Fact]:
-    others = [item for item in store.load_facts() if item.id != fact.id]
+    others = [
+        item for item in store.load_facts(include_bodies=False) if item.id != fact.id
+    ]
     return [*others, fact] if fact.is_active else others
-
-
-def _facts_in_scope(facts: list[Fact], target_scope: str) -> list[Fact]:
-    return [item for item in facts if is_scope_inherited(item.scope, target_scope)]
-
-
-def _measure_tier_budget(
-    fact: Fact,
-    scoped_active: list[Fact],
-    target_scope: str,
-    limit: int,
-    as_of_day: str = "",
-) -> tuple[int, int]:
-    """Return ``(measured_chars, tier_limit)`` for *fact*'s own core tier."""
-    if target_scope == GLOBAL_SCOPE:
-        return len(render.render_widest_core(scoped_active, as_of_day=as_of_day)), limit
-    global_facts = [
-        f for f in scoped_active if normalize_scope(f.scope) == GLOBAL_SCOPE
-    ]
-    project_facts = [
-        f for f in scoped_active if normalize_scope(f.scope) != GLOBAL_SCOPE
-    ]
-    always_h = f"{render.ALWAYS_HEADING} — {target_scope}"
-    loops_h = f"{render.LOOPS_HEADING} — {target_scope}"
-    global_text = render.render_widest_core(global_facts, as_of_day=as_of_day)
-    project_text = render.render_widest_core(
-        project_facts,
-        as_of_day=as_of_day,
-        always_heading=always_h,
-        loops_heading=loops_h,
-    )
-    is_global = normalize_scope(fact.scope) == GLOBAL_SCOPE
-    if global_text and project_text:
-        usable = max(0, limit - 2)
-        half = usable // 2
-        if is_global:
-            return len(global_text), half
-        return len(project_text), usable - half
-    return (len(global_text) if is_global else len(project_text)), limit
 
 
 def _core_overflow_refusal(
@@ -327,7 +292,7 @@ def _core_overflow_refusal(
     """The refusal: what did not fit, by how much, and what to do about it."""
     limit = CFG.LLM_MEMORY_CORE_MAX_CHARS
     previous = render.render_scoped_core_view(
-        store.load_facts(), limit, store.today(), target_scope
+        store.load_facts(include_bodies=False), limit, store.today(), target_scope
     ).text
     deficit = measured - tier_limit
     return (

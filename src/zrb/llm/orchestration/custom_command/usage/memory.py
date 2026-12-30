@@ -57,24 +57,16 @@ def read_snapshot() -> MemorySnapshot:
     active_scope = resolve_active_scope()
     today_day = store.today()
     today_date = parse_iso_date(today_day)
-    facts = store.load_facts()
-    visible = [
-        fact
-        for fact in facts
-        if is_scope_inherited(fact.scope, active_scope)
-        and not (today_date is not None and is_expired(fact.until, today_date))
-    ]
+    all_facts = store.load_facts(include_retired=True, include_bodies=False)
+    facts, visible, retired = _partition_snapshot_facts(
+        all_facts, active_scope, today_date
+    )
     view = render.render_scoped_core_view(
         facts,
         CFG.LLM_MEMORY_CORE_MAX_CHARS,
         today_day,
         active_scope=active_scope,
     )
-    retired = [
-        fact
-        for fact in store.load_facts(include_retired=True)
-        if not fact.is_active and is_scope_inherited(fact.scope, active_scope)
-    ]
     return MemorySnapshot(
         # The block's size, ages and all, scoped to the active project so `/usage`
         # matches what `render_memory_block` can inject into this session.
@@ -88,6 +80,22 @@ def read_snapshot() -> MemorySnapshot:
         retired=len(retired),
         diary_days=len(store.load_diaries()),
     )
+
+
+def _partition_snapshot_facts(all_facts, active_scope: str, today_date):
+    active = [fact for fact in all_facts if fact.is_active]
+    visible = [
+        fact
+        for fact in active
+        if is_scope_inherited(fact.scope, active_scope)
+        and not (today_date is not None and is_expired(fact.until, today_date))
+    ]
+    retired = [
+        fact
+        for fact in all_facts
+        if not fact.is_active and is_scope_inherited(fact.scope, active_scope)
+    ]
+    return active, visible, retired
 
 
 def render_memory_section(

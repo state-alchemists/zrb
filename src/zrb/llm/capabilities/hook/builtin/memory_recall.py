@@ -129,7 +129,7 @@ def recall_text(prompt: str, *, cwd: str | None = None) -> str:
         return ""
     short_prompt = len(prompt_terms) < _MIN_TERMS
     active_scope = resolve_active_scope(cwd)
-    shown = shown_claim_ids() | get_core_claims()
+    shown = shown_claim_ids() | get_core_claims(cwd=cwd)
     hits = [
         hit
         for hit in search.search(

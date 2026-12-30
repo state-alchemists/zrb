@@ -136,7 +136,11 @@ def _open_loops_note() -> str:
     that rule a decision.
     """
     loops = sorted(
-        (fact for fact in store.load_facts() if fact.kind == KIND_LOOP),
+        (
+            fact
+            for fact in store.load_facts(include_bodies=False)
+            if fact.kind == KIND_LOOP
+        ),
         key=lambda fact: (fact.updated, fact.id),
         reverse=True,
     )

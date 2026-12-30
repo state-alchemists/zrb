@@ -12,10 +12,9 @@ from dataclasses import dataclass
 from zrb.llm.contracts.memory.model import Fact
 from zrb.llm.contracts.memory.render.core import CoreBudget
 from zrb.llm.contracts.memory.render.fact import (
-    is_open_loop,
-    is_pinned_fact,
     is_scheduled_for_day,
     render_fact_line,
+    select_core_facts,
 )
 from zrb.llm.contracts.memory.render.layout import (
     ACTIVE_TODAY_HEADING,
@@ -45,6 +44,13 @@ class CoreView:
     cap: int
     scheduled_shown: tuple[Fact, ...] = ()
     scheduled_hidden: tuple[Fact, ...] = ()
+
+    @property
+    def shown_ids(self) -> tuple[str, ...]:
+        """Claim ids delivered by this view across pins, loops and Active Today."""
+        return tuple(
+            fact.id for fact in (*self.pins, *self.shown, *self.scheduled_shown)
+        )
 
 
 def render_core_view(
@@ -76,15 +82,7 @@ def render_core_view(
     renders, which is what makes the windows cover every loop over a session or
     two.
     """
-    pinned = sorted(
-        (fact for fact in facts if is_pinned_fact(fact, today)),
-        key=lambda fact: fact.id,
-    )
-    loops = sorted(
-        (fact for fact in facts if is_open_loop(fact, today)),
-        key=lambda fact: (fact.updated, fact.id),
-        reverse=True,
-    )
+    pinned, loops = select_core_facts(facts, today)
     pin_text = (
         render_section(always_heading, [render_fact_line(fact) for fact in pinned])
         if pinned

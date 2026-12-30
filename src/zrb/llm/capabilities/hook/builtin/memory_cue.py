@@ -311,7 +311,7 @@ def _collect_cue_block(
             # The core is already in front of the reader, and reading it costs a
             # store load and a render: the usual call, which touches no stored name,
             # does not pay for it.
-            core = get_core_claims()
+            core = get_core_claims(cwd=cwd)
             hits = [hit for hit in hits if hit.id not in core][:CUE_LIMIT]
         lines = _lines_within_budget(hits)
         if not lines:

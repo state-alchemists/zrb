@@ -7,8 +7,6 @@ reader the block is data.
 
 from __future__ import annotations
 
-from datetime import date
-
 ALWAYS_HEADING = "## Always"
 LOOPS_HEADING = "## Open loops"
 ACTIVE_TODAY_HEADING = "## Active Today"
@@ -40,11 +38,6 @@ MEMORY_CONTRACT_V1 = MEMORY_CONTRACT.replace(
 # expires at it: the count is there so a reader can tell a thread nobody has
 # moved from one written this morning, which is otherwise the same one line.
 LOOP_AGE_MARKER_DAYS = 7
-
-# The last day a block can be drawn on, and so the widest a marker can ever get:
-# a count is the difference between two days the calendar can name, and nothing
-# reads past `date.max`. See `render_widest_core`.
-WIDEST_AGE_DAY = date.max.isoformat()
 
 
 # Said instead of the path when the configured root carries an instruction
