@@ -10,10 +10,10 @@ from zrb.llm.contracts.memory.render import (
     DELTA_CLOSE,
     DELTA_OPEN,
     claim_key,
-    core_line,
     cut_lines,
     diary_key,
     id_of,
+    is_core_fact,
     is_injectable_memory_text,
     normalize_one_line,
 )
@@ -140,7 +140,7 @@ def _get_delta_entries(
             claim_key(fact) not in known_versions
             or (
                 delivered_ids is not None
-                and core_line(fact, today) is not None
+                and is_core_fact(fact, today)
                 and fact.id not in delivered_ids
             )
         )

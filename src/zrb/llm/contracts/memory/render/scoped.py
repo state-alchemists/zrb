@@ -7,7 +7,7 @@ reader knows which scope a line came from.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
 from zrb.llm.contracts.memory.model import (
     GLOBAL_SCOPE,
@@ -33,14 +33,9 @@ def render_scoped_core_view(
     project_offset: int = 0,
 ) -> CoreView:
     """Two-tier dynamic projection for ``(*, active_scope)``."""
-    scope = normalize_scope(active_scope)
-    global_facts = [
-        fact for fact in facts if normalize_scope(fact.scope) == GLOBAL_SCOPE
-    ]
+    scope, global_facts, project_facts = _partition_scoped_facts(facts, active_scope)
     if scope == GLOBAL_SCOPE:
         return render_core_view(global_facts, cap, today, global_offset)
-    ancestors = set(scope_ancestors(scope)) - {GLOBAL_SCOPE}
-    project_facts = [fact for fact in facts if normalize_scope(fact.scope) in ancestors]
     return _project_two_tiers(
         global_facts,
         project_facts,
@@ -50,6 +45,66 @@ def render_scoped_core_view(
         global_offset,
         project_offset,
     )
+
+
+def measure_scoped_tier_budget(
+    fact: Fact,
+    facts: Sequence[Fact],
+    cap: int,
+    active_scope: str = GLOBAL_SCOPE,
+    as_of_day: str = "",
+    *,
+    measure_core: Callable[..., str],
+) -> tuple[int, int]:
+    """Return ``(measured_chars, tier_limit)`` for *fact*'s tier under *active_scope*.
+
+    Uses the same scope partition, scoped headings and two-tier cap split as
+    `render_scoped_core_view`, measured at widest open-loop age so write-time
+    refusal and runtime projection cannot drift apart.
+    """
+    scope, global_facts, project_facts = _partition_scoped_facts(facts, active_scope)
+    if scope == GLOBAL_SCOPE:
+        return len(measure_core(global_facts, as_of_day=as_of_day)), cap
+    always_h, loops_h = _scoped_headings(scope)
+    global_text = measure_core(global_facts, as_of_day=as_of_day)
+    project_text = measure_core(
+        project_facts,
+        as_of_day=as_of_day,
+        always_heading=always_h,
+        loops_heading=loops_h,
+    )
+    is_global = normalize_scope(fact.scope) == GLOBAL_SCOPE
+    if global_text and project_text:
+        global_cap, project_cap = _split_two_tier_cap(cap)
+        if is_global:
+            return len(global_text), global_cap
+        return len(project_text), project_cap
+    return (len(global_text) if is_global else len(project_text)), cap
+
+
+def _partition_scoped_facts(
+    facts: Sequence[Fact], active_scope: str
+) -> tuple[str, list[Fact], list[Fact]]:
+    scope = normalize_scope(active_scope)
+    global_facts = [
+        fact for fact in facts if normalize_scope(fact.scope) == GLOBAL_SCOPE
+    ]
+    if scope == GLOBAL_SCOPE:
+        return scope, global_facts, []
+    ancestors = set(scope_ancestors(scope)) - {GLOBAL_SCOPE}
+    project_facts = [fact for fact in facts if normalize_scope(fact.scope) in ancestors]
+    return scope, global_facts, project_facts
+
+
+def _scoped_headings(scope: str) -> tuple[str, str]:
+    return f"{ALWAYS_HEADING} — {scope}", f"{LOOPS_HEADING} — {scope}"
+
+
+def _split_two_tier_cap(cap: int) -> tuple[int, int]:
+    """Split *cap* across global and project tiers, reserving the ``\\n\\n`` separator."""
+    usable = max(0, cap - 2)
+    half = usable // 2
+    return half, usable - half
 
 
 def _has_core_entries(facts: Sequence[Fact], today: str = "") -> bool:
@@ -70,8 +125,7 @@ def _project_two_tiers(
     all_inherited = [*global_facts, *project_facts]
     has_global = _has_core_entries(global_facts, today)
     has_project = _has_core_entries(project_facts, today)
-    always_h = f"{ALWAYS_HEADING} — {scope}"
-    loops_h = f"{LOOPS_HEADING} — {scope}"
+    always_h, loops_h = _scoped_headings(scope)
     if not has_project:
         base = render_core_view(
             global_facts, cap, today, global_offset, include_scheduled=False
@@ -91,14 +145,13 @@ def _project_two_tiers(
     # Reserve 2 characters for the `\n\n` separator between the two tiers and
     # pass the actual scoped headings into `render_core_view` so the combined
     # projection can never exceed `cap`.
-    usable = max(0, cap - 2)
-    half = usable // 2
+    global_cap, project_cap = _split_two_tier_cap(cap)
     g_view = render_core_view(
-        global_facts, half, today, global_offset, include_scheduled=False
+        global_facts, global_cap, today, global_offset, include_scheduled=False
     )
     p_view = render_core_view(
         project_facts,
-        usable - half,
+        project_cap,
         today,
         project_offset,
         always_heading=always_h,

@@ -4,7 +4,9 @@ from zrb.llm.contracts.memory.model import KIND_LOOP, Fact
 from zrb.llm.contracts.memory.render import (
     block_budget,
     core_line,
+    is_core_fact,
     render_core_view,
+    render_widest_core,
     render_window_note,
 )
 
@@ -124,3 +126,64 @@ def test_the_loop_heading_is_charged_to_the_cap():
     roomy = render_core_view([loop], cap=cap + len("## Open loops") + 1, today=TODAY)
     assert [fact.id for fact in roomy.shown] == ["only-loop"]
     assert roomy.text == f"## Open loops\n{line}"
+
+
+def test_core_view_shown_ids_matches_delivered_pins_loops_and_scheduled():
+    """`shown_ids` names every claim the capped view kept and nothing it hid."""
+    facts = [
+        _pin("pin-a"),
+        _loop("loop-a"),
+        _loop("loop-b"),
+        Fact(
+            id="tue-sched",
+            claim="Tuesday check.",
+            when=("tue",),
+            updated=NOW,
+        ),
+        Fact(
+            id="wed-sched",
+            claim="Wednesday check.",
+            when=("wed",),
+            updated=NOW,
+        ),
+    ]
+    # 2026-12-29 is Tuesday: pin-a, loop-a, loop-b and tue-sched fit a roomy cap.
+    full = render_core_view(facts, cap=1000, today=TODAY)
+    assert full.shown_ids == ("pin-a", "loop-b", "loop-a", "tue-sched")
+    assert "wed-sched" not in full.shown_ids
+
+    # Tight cap keeps pin-a and drops loops/scheduled from shown_ids.
+    tight = render_core_view(facts, cap=40, today=TODAY)
+    assert tight.shown_ids == tuple(
+        f.id for f in (*tight.pins, *tight.shown, *tight.scheduled_shown)
+    )
+    assert "pin-a" in tight.shown_ids
+    assert "tue-sched" not in tight.shown_ids
+
+
+def test_widest_core_filters_real_expiry_while_reserving_live_loop_age():
+    """`render_widest_core` respects `until` on `as_of_day` without a sentinel date."""
+    expired_loop = Fact(
+        id="expired-loop",
+        claim="Old thread.",
+        kind=KIND_LOOP,
+        until="2026-12-20",
+        updated=NOW,
+    )
+    live_loop = Fact(
+        id="live-loop",
+        claim="Active thread.",
+        kind=KIND_LOOP,
+        until="2027-06-01",
+        updated=NOW,
+    )
+    plain = Fact(id="plain", claim="Unpinned.", updated=NOW)
+
+    widest = render_widest_core([expired_loop, live_loop, plain], as_of_day=TODAY)
+
+    assert "expired-loop" not in widest
+    assert "live-loop" in widest
+    assert " · " in widest
+    assert not is_core_fact(expired_loop, TODAY)
+    assert is_core_fact(live_loop, TODAY)
+    assert not is_core_fact(plain, TODAY)

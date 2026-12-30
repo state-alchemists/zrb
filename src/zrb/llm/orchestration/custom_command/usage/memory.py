@@ -14,6 +14,7 @@ the runner, not from a hook), so there is no `judge` line to draw.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from zrb.config.config import CFG
 from zrb.llm.contracts.memory import render, store
@@ -21,6 +22,11 @@ from zrb.llm.contracts.memory.model import KIND_FACT, KIND_LOOP
 from zrb.llm.contracts.memory.schedule import is_expired, parse_iso_date
 from zrb.llm.contracts.memory.scope import is_scope_inherited, resolve_active_scope
 from zrb.llm.contracts.shared.usage_log import UsageRecord
+
+if TYPE_CHECKING:
+    from datetime import date
+
+    from zrb.llm.contracts.memory.model import Fact
 
 # The store's three tools. Nothing else writes it, so these calls are the whole
 # of a window's trace of it.
@@ -57,24 +63,16 @@ def read_snapshot() -> MemorySnapshot:
     active_scope = resolve_active_scope()
     today_day = store.today()
     today_date = parse_iso_date(today_day)
-    facts = store.load_facts()
-    visible = [
-        fact
-        for fact in facts
-        if is_scope_inherited(fact.scope, active_scope)
-        and not (today_date is not None and is_expired(fact.until, today_date))
-    ]
+    all_facts = store.load_facts(include_retired=True, include_bodies=False)
+    facts, visible, retired = _partition_snapshot_facts(
+        all_facts, active_scope, today_date
+    )
     view = render.render_scoped_core_view(
         facts,
         CFG.LLM_MEMORY_CORE_MAX_CHARS,
         today_day,
         active_scope=active_scope,
     )
-    retired = [
-        fact
-        for fact in store.load_facts(include_retired=True)
-        if not fact.is_active and is_scope_inherited(fact.scope, active_scope)
-    ]
     return MemorySnapshot(
         # The block's size, ages and all, scoped to the active project so `/usage`
         # matches what `render_memory_block` can inject into this session.
@@ -88,6 +86,26 @@ def read_snapshot() -> MemorySnapshot:
         retired=len(retired),
         diary_days=len(store.load_diaries()),
     )
+
+
+def _partition_snapshot_facts(
+    all_facts: list[Fact],
+    active_scope: str,
+    today_date: date | None,
+) -> tuple[list[Fact], list[Fact], list[Fact]]:
+    active = [fact for fact in all_facts if fact.is_active]
+    visible = [
+        fact
+        for fact in active
+        if is_scope_inherited(fact.scope, active_scope)
+        and not (today_date is not None and is_expired(fact.until, today_date))
+    ]
+    retired = [
+        fact
+        for fact in all_facts
+        if not fact.is_active and is_scope_inherited(fact.scope, active_scope)
+    ]
+    return active, visible, retired
 
 
 def render_memory_section(

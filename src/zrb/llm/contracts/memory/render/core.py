@@ -12,16 +12,12 @@ from dataclasses import dataclass
 
 from zrb.llm.contracts.memory.model import Fact
 from zrb.llm.contracts.memory.render.fact import (
-    is_fact_expired,
     is_open_loop,
     is_pinned_fact,
     render_fact_line,
+    select_core_facts,
 )
-from zrb.llm.contracts.memory.render.layout import (
-    ALWAYS_HEADING,
-    LOOPS_HEADING,
-    WIDEST_AGE_DAY,
-)
+from zrb.llm.contracts.memory.render.layout import ALWAYS_HEADING, LOOPS_HEADING
 from zrb.llm.contracts.memory.render.text import cut_lines, render_section
 
 
@@ -107,11 +103,8 @@ def render_widest_core(
     caller injects stays `render_core` / `render_scoped_core_view` with the real
     day.
     """
-    live = [fact for fact in facts if not is_fact_expired(fact, as_of_day)]
-    if always_heading == ALWAYS_HEADING and loops_heading == LOOPS_HEADING:
-        return render_core(live, WIDEST_AGE_DAY)
     return _render_core_with_headings(
-        live, WIDEST_AGE_DAY, always_heading, loops_heading
+        facts, as_of_day, always_heading, loops_heading, widest_age=True
     )
 
 
@@ -120,16 +113,10 @@ def _render_core_with_headings(
     today: str,
     always_heading: str,
     loops_heading: str,
+    *,
+    widest_age: bool = False,
 ) -> str:
-    pinned = sorted(
-        (fact for fact in facts if is_pinned_fact(fact, today)),
-        key=lambda fact: fact.id,
-    )
-    loops = sorted(
-        (fact for fact in facts if is_open_loop(fact, today)),
-        key=lambda fact: (fact.updated, fact.id),
-        reverse=True,
-    )
+    pinned, loops = select_core_facts(facts, today)
     blocks: list[str] = []
     if pinned:
         blocks.append(
@@ -138,7 +125,11 @@ def _render_core_with_headings(
     if loops:
         blocks.append(
             render_section(
-                loops_heading, [render_fact_line(fact, today) for fact in loops]
+                loops_heading,
+                [
+                    render_fact_line(fact, today, widest_age=widest_age)
+                    for fact in loops
+                ],
             )
         )
     return "\n\n".join(blocks)

@@ -7,7 +7,10 @@ import pytest
 from zrb.config.config import CFG
 from zrb.llm.capabilities.hook.builtin.memory_cue import cue_text
 from zrb.llm.capabilities.hook.builtin.memory_recall import recall_text
-from zrb.llm.capabilities.prompt.memory_context import render_memory_block
+from zrb.llm.capabilities.prompt.memory_context import (
+    get_core_claims,
+    render_memory_block,
+)
 from zrb.llm.capabilities.tool.memory import forget, remember, search_memory
 from zrb.llm.contracts.memory import delta, paths, render, store
 from zrb.llm.contracts.memory.model import Diary, Fact
@@ -386,3 +389,63 @@ def test_other_tier_hidden_loop_does_not_block_project_tier_write(
     )
     assert "Nothing was written" in ancestor_overflow
     assert store.load_fact("anc-pin") is None
+
+
+def test_recall_and_cue_pass_cwd_when_checking_core_claims(
+    scope_store, tmp_path, monkeypatch
+):
+    """Scoped pins already in `cwd`'s core must not be re-offered by recall or cue."""
+    ws = tmp_path / "workspace"
+    proj_a = ws / "org" / "proj-a"
+    proj_a.mkdir(parents=True)
+    monkeypatch.setattr(CFG, "LLM_MEMORY_WORKSPACE_ROOTS", str(ws), raising=False)
+    monkeypatch.setattr(CFG, "LLM_MEMORY_SCOPE", "", raising=False)
+    store.save_fact(
+        Fact(
+            id="alpha-svc-rule",
+            claim="The alpha-svc service uses port 8443.",
+            pin=True,
+            scope="org/proj-a",
+            cues=("alpha-svc",),
+            updated="2026-12-28T10:00:00",
+        )
+    )
+
+    assert "alpha-svc-rule" in get_core_claims(cwd=str(proj_a))
+    assert recall_text("check alpha-svc port", cwd=str(proj_a)) == ""
+    assert cue_text({"path": "/work/alpha-svc/app.py"}, cwd=str(proj_a)) == ""
+
+
+def test_measure_scoped_tier_budget_matches_two_tier_split():
+    g_fact = Fact(id="g-pin", claim="Global rule.", pin=True, scope="*")
+    p_fact = Fact(id="p-pin", claim="Project rule.", pin=True, scope="org/app")
+    cap = 260
+
+    # Single populated tier gets the full cap.
+    g_len, g_limit = render.measure_scoped_tier_budget(
+        g_fact,
+        [g_fact],
+        cap,
+        active_scope="org/app",
+        measure_core=render.render_widest_core,
+    )
+    assert g_limit == cap
+    assert g_len == len(render.render_widest_core([g_fact]))
+
+    # Both tiers populated splits (cap - 2) across global and project tiers.
+    _, g_half = render.measure_scoped_tier_budget(
+        g_fact,
+        [g_fact, p_fact],
+        cap,
+        active_scope="org/app",
+        measure_core=render.render_widest_core,
+    )
+    _, p_half = render.measure_scoped_tier_budget(
+        p_fact,
+        [g_fact, p_fact],
+        cap,
+        active_scope="org/app",
+        measure_core=render.render_widest_core,
+    )
+    assert g_half == (cap - 2) // 2
+    assert p_half == (cap - 2) - g_half

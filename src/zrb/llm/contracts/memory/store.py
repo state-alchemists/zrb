@@ -297,7 +297,7 @@ class _FactCache:
                 self._version += 1
             self._directory, self._entries = directory, entries
             version = self._version
-        if dirty or (not is_same_dir and entries):
+        if dirty or _has_entry_set_changed(known, entries):
             _write_meta_cache(directory, entries)
         facts = [fact for _, fact, _ in entries.values() if fact is not None]
         facts.sort(key=lambda item: item.id)
@@ -313,6 +313,13 @@ def _scan_fact_files(directory: str) -> list[os.DirEntry[str]]:
         ]
 
 
+def _has_entry_set_changed(
+    known: dict[str, tuple[_FileStamp, Fact | None, bool]],
+    entries: dict[str, tuple[_FileStamp, Fact | None, bool]],
+) -> bool:
+    return len(entries) != len(known) or set(entries) != set(known)
+
+
 def _is_cache_changed(
     is_same_dir: bool,
     dirty: bool,
@@ -321,7 +328,7 @@ def _is_cache_changed(
 ) -> bool:
     if not is_same_dir or dirty:
         return True
-    return len(entries) != len(known) or set(entries) != set(known)
+    return _has_entry_set_changed(known, entries)
 
 
 def _refresh_entries(
@@ -344,6 +351,7 @@ def _refresh_entries(
         ):
             entries[entry.name] = cached
             continue
+        # `_parse_fact_file` always parses the full document including `body`.
         entries[entry.name] = (stamp, _parse_fact_file(entry.path, entry.name), True)
         dirty = True
     return entries, dirty

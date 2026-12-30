@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import json
 import os
+from collections.abc import Sequence
 from datetime import datetime
 
 from zrb.config.config import CFG
@@ -58,7 +59,7 @@ def render_memory_block(record: bool = True, *, cwd: str | None = None) -> str |
         return None
     try:
         store_root = paths.prepare()
-        facts = store.load_facts()
+        facts = store.load_facts(include_bodies=False)
     except OSError:
         # An unwritable store is reported by the tools that write to it; a first
         # turn must not fail because a directory could not be created.
@@ -78,7 +79,7 @@ def render_memory_block(record: bool = True, *, cwd: str | None = None) -> str |
     v1_layout = paths.is_v1_layout()
     recent = _render_recent(today_day, today_entry, active_scope, v1_layout=v1_layout)
     if record:
-        _record_block_baseline(facts, core, today_day, today_entry)
+        _record_block_baseline(facts, view.shown_ids, today_entry)
         # Advance only on a block this conversation keeps. A copy rendered for a
         # sub-agent or a compaction is not another session's turn, and moving the
         # cursor on it would skip a window nobody read.
@@ -112,7 +113,7 @@ def render_memory_delta(*, cwd: str | None = None) -> str | None:
     today_day = store.today()
     today_entry = store.load_diary(today_day, include_retired=True)
     try:
-        facts = store.load_facts(include_retired=True)
+        facts = store.load_facts(include_retired=True, include_bodies=False)
     except OSError:
         return None
     plan = delta.plan_delta(
@@ -157,22 +158,24 @@ def reset_shown_after_compaction(
     if not is_memory_on():
         return
     try:
-        facts = store.load_facts()
+        facts = store.load_facts(include_bodies=False)
     except OSError:
         return
     today_day = store.today()
     active_scope = resolve_active_scope(cwd)
     today_entry = store.load_diary(today_day, include_retired=False)
-    core = render.render_scoped_core_view(
-        facts,
-        CFG.LLM_MEMORY_CORE_MAX_CHARS,
-        today_day,
-        active_scope=active_scope,
-        global_offset=_rotation_offset(),
-    ).text
-    _record_block_baseline(
-        facts, core if block_carried else "", today_day, today_entry, keep_shown=False
+    core_ids = (
+        render.render_scoped_core_view(
+            facts,
+            CFG.LLM_MEMORY_CORE_MAX_CHARS,
+            today_day,
+            active_scope=active_scope,
+            global_offset=_rotation_offset(),
+        ).shown_ids
+        if block_carried
+        else ()
     )
+    _record_block_baseline(facts, core_ids, today_entry, keep_shown=False)
 
 
 def get_core_claims(*, cwd: str | None = None) -> frozenset[str]:
@@ -184,19 +187,19 @@ def get_core_claims(*, cwd: str | None = None) -> frozenset[str]:
     Reading the store directly closes that window without depending on order.
     """
     try:
-        facts = store.load_facts()
+        facts = store.load_facts(include_bodies=False)
     except OSError:
         return frozenset()
     core_cap = CFG.LLM_MEMORY_CORE_MAX_CHARS
     today = store.today()
-    core = render.render_scoped_core_view(
+    view = render.render_scoped_core_view(
         facts,
         core_cap,
         today,
         active_scope=resolve_active_scope(cwd),
         global_offset=_rotation_offset(),
-    ).text
-    return frozenset(_get_core_claim_ids(facts, set(core.splitlines()), today))
+    )
+    return frozenset(view.shown_ids)
 
 
 def shown_claim_ids() -> frozenset[str]:
@@ -253,9 +256,8 @@ def _render_recent(
 
 
 def _record_block_baseline(
-    facts: "list[Fact]",
-    core: str,
-    today_day: str,
+    facts: Sequence[Fact],
+    core_ids: Sequence[str],
     today_entry,
     keep_shown: bool = True,
 ) -> None:
@@ -277,25 +279,13 @@ def _record_block_baseline(
     about; recording a retired one here would announce a forget of a line the
     block had just printed, which contradicts the block beside it.
     """
-    rendered = set(core.splitlines())
-    core_ids = _get_core_claim_ids(facts, rendered, today_day)
-    shown = _merge_shown_claim_ids(core_ids) if keep_shown else core_ids
+    delivered = list(core_ids)
+    shown = _merge_shown_claim_ids(delivered) if keep_shown else delivered
     _write_state(
         [render.claim_key(fact) for fact in facts],
         shown,
         render.diary_key(today_entry),
     )
-
-
-def _get_core_claim_ids(
-    facts: "list[Fact]", rendered: "set[str]", today: str
-) -> list[str]:
-    """The ids whose core line survived the cap."""
-    return [
-        fact.id
-        for fact in facts
-        if (line := render.core_line(fact, today)) is not None and line in rendered
-    ]
 
 
 def _merge_shown_claim_ids(core_ids: list[str]) -> list[str]:
