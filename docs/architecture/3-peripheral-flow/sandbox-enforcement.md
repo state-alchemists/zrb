@@ -41,7 +41,7 @@ The sandbox limits which files a tool call can touch, even after the call was ap
 
 | Must stay true | If it breaks | Pinned by |
 | --- | --- | --- |
-| The file tools are contained unless the deployment turns the sandbox off, and spawned commands stay unwrapped by default | An upgrade silently stops containing every user's file tools, or takes background shells away from them | `test/llm/capabilities/sandbox/test_policy.py::test_default_policy_contains_files_and_leaves_shells_alone` |
+| The file tools and spawned commands are contained unless the deployment turns the one switch off | An upgrade silently stops containing every user's tool calls | `test/llm/capabilities/sandbox/test_policy.py::test_default_policy_is_one_switch_over_both_layers` |
 | An untagged tool's path arguments are write-checked | An MCP tool writes outside the writable roots | `test/llm/capabilities/sandbox/test_gate.py::test_gate_write_checks_untagged_tools` |
 | A write is judged by its real path, compared as a path rather than a string prefix | `/project-other` passes as `/project`, or a symlink walks out of the root | `test/llm/capabilities/sandbox/test_fs_policy.py::test_is_write_within_rejects_sibling_prefix`, `test/llm/capabilities/sandbox/test_fs_policy.py::test_symlink_escape_is_blocked` |
 | Casing cannot defeat the deny-read comparison | On a case-insensitive volume `~/.SSH/KNOWN_HOSTS` reads the same file as `~/.ssh/known_hosts` and must be refused | `test/llm/capabilities/sandbox/test_fs_policy.py::test_a_case_variant_of_a_deny_root_is_refused`, `test/llm/capabilities/sandbox/test_fs_policy.py::test_a_case_variant_of_a_deny_root_is_not_writable` |
