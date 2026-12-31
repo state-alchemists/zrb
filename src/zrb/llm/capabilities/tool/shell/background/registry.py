@@ -118,6 +118,17 @@ class _ShellBackgroundRegistry:
         )
         return self._register(bp)
 
+    def get_sandbox_note(self, handle: str) -> str:
+        """The note the sandbox made when *handle* started, or an empty string.
+
+        The start message says it, so a handle nobody polls still reports that
+        the command ran without OS-level isolation. It stays out of
+        `stderr_cap`: the command did not write it, so it must not count as
+        output nor as part of a delta a later read reports.
+        """
+        bp = self._procs.get(handle)
+        return "" if bp is None else bp.sandbox_note
+
     async def adopt(
         self,
         process: asyncio.subprocess.Process,
@@ -213,12 +224,6 @@ class _ShellBackgroundRegistry:
         if bp.returncode is not None:
             bp.ending_seen = True
         lines = [f"Process: {bp.description}", f"Status: {format_status_line(bp)}"]
-        # A note about the launch, said once and outside the captured streams:
-        # the command did not write it, so it is not part of its output nor of
-        # the delta a later read reports.
-        if bp.sandbox_note:
-            lines.append(bp.sandbox_note)
-            bp.sandbox_note = ""
         lines.extend(format_output_lines(bp, full))
         truncation_note = format_truncation_note(bp.stdout_cap, bp.stderr_cap)
         if truncation_note:

@@ -189,6 +189,9 @@ async def test_run_shell_command_background_returns_handle(monkeypatch):
         async def start(self, *args, **kwargs):
             return "abc123"
 
+        def get_sandbox_note(self, handle):
+            return ""
+
     monkeypatch.setattr(
         "zrb.llm.capabilities.tool.shell.background.get_shell_background_registry",
         lambda: _OkRegistry(),
@@ -317,6 +320,9 @@ async def test_the_purpose_survives_the_background_path(monkeypatch):
         async def start(self, *args, **kwargs):
             started.append((args, kwargs))
             return "abc123"
+
+        def get_sandbox_note(self, handle):
+            return ""
 
     monkeypatch.setattr(
         "zrb.llm.capabilities.tool.shell.background.get_shell_background_registry",

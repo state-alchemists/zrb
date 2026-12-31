@@ -112,6 +112,9 @@ async def test_background_shell_starts_in_a_private_pid_namespace(monkeypatch):
             started.append((args, kwargs))
             return "a-handle"
 
+        def get_sandbox_note(self, handle):
+            return ""
+
     monkeypatch.setattr(
         "zrb.llm.capabilities.tool.shell.background.get_shell_background_registry",
         lambda: _Registry(),
