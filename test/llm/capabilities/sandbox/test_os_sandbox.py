@@ -231,6 +231,21 @@ def test_the_fallback_warning_repeats_for_a_new_session(monkeypatch, tmp_path):
         ambient_state.current_chat_session_id.reset(token)
 
 
+def test_only_the_current_session_remembers_its_warning(monkeypatch, tmp_path):
+    """A long-running server holds the active session, not every id it served."""
+    _patch_platform(monkeypatch, "Windows")
+    policy = SandboxPolicy(
+        enabled=True, writable_paths=(str(tmp_path),), fallback="warn"
+    )
+
+    for session in ("first", "second", "first"):
+        token = ambient_state.current_chat_session_id.set(session)
+        try:
+            assert _call(policy)[1] is not None
+        finally:
+            ambient_state.current_chat_session_id.reset(token)
+
+
 def test_bwrap_that_cannot_start_a_sandbox_is_not_available(monkeypatch, tmp_path):
     """Installed is not usable: a container with namespaces off has the binary.
 

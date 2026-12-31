@@ -162,6 +162,26 @@ def test_auto_writable_roots_hold_no_path_directory_and_no_app_state():
         assert os.path.expanduser(excluded) not in names
 
 
+def test_a_cache_that_resolves_to_the_root_is_not_a_writable_root(
+    monkeypatch, tmp_path
+):
+    """`~/.cache -> /` must not hand over the filesystem after bwrap binds it.
+
+    `realpath` follows the link, so the automatic set would otherwise gain `/`.
+    """
+    home = tmp_path / "home"
+    home.mkdir()
+    (home / ".cache").symlink_to("/")
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setattr(
+        "zrb.llm.capabilities.sandbox.policy.DEFAULT_CACHE_ROOTS",
+        (str(home / ".cache"),),
+    )
+
+    roots = resolved_writable_roots(SandboxPolicy(enabled=True))
+    assert os.path.realpath("/") not in roots
+
+
 def test_an_explicit_writable_list_gets_no_cache_roots(monkeypatch, tmp_path):
     """An explicit list is the user's boundary, so the caches stay out of it."""
     cache = tmp_path / ".npm"

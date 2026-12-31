@@ -25,7 +25,11 @@ ESCAPE_NOTE = "[NOTE] executed outside the sandbox (dangerously_skip_sandbox=tru
 # so once per session instead of prefixing every command's output with the same
 # line; the system prompt states the same fact on every turn, for the model, and
 # a new session hears it again.
-_WARNED_FALLBACKS: set[tuple[str, str]] = set()
+# Which reasons this session has already been warned about. Deliberately bounded:
+# a different session replaces both, so a long-running server remembers the
+# current conversation rather than every session id it has ever served.
+_WARNED_SESSION: str | None = None
+_WARNED_REASONS: set[str] = set()
 
 # Whether each bwrap path could start a sandbox here. Keyed by path, filled once
 # per process: the answer depends on the kernel and the container, not on the
@@ -40,7 +44,8 @@ def forget_fallback_warnings() -> None:
     "once per session" would otherwise hide the note from every case after the
     first.
     """
-    _WARNED_FALLBACKS.clear()
+    global _WARNED_SESSION, _WARNED_REASONS
+    _WARNED_SESSION, _WARNED_REASONS = None, set()
 
 
 def forget_bwrap_capability() -> None:
@@ -232,10 +237,13 @@ def _fallback(
     record_policy_decision(
         layer="sandbox", decision="fallback", reason=reason, fallback="warn"
     )
-    key = (reason, get_current_chat_session_id() or "")
-    if key in _WARNED_FALLBACKS:
+    global _WARNED_SESSION, _WARNED_REASONS
+    session = get_current_chat_session_id() or ""
+    if session != _WARNED_SESSION:
+        _WARNED_SESSION, _WARNED_REASONS = session, set()
+    if reason in _WARNED_REASONS:
         return plain, None
-    _WARNED_FALLBACKS.add(key)
+    _WARNED_REASONS.add(reason)
     return plain, (
         f"[WARNING] sandbox unavailable ({reason}); "
         "the command ran WITHOUT OS-level isolation "

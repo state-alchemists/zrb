@@ -101,6 +101,32 @@ def resolve_real(path: str) -> str:
     return os.path.realpath(os.path.abspath(os.path.expanduser(path)))
 
 
+def _is_inside(root: str, parent: str) -> bool:
+    """Whether *root* is strictly under *parent*, both already realpath'd."""
+    if root == parent:
+        return False
+    try:
+        return os.path.commonpath((root, parent)) == parent
+    except ValueError:  # different drives on Windows, no common prefix
+        return False
+
+
+def _is_trusted_cache_root(root: str) -> bool:
+    """Whether an automatic cache root is narrow enough to grant unasked.
+
+    ``realpath`` follows symlinks, so ``~/.cache -> /`` would otherwise make the
+    whole filesystem writable once bwrap has bound it. An automatic root stays
+    strictly inside the home directory or the temp dir and never sits at a mount
+    root: a cache that resolves anywhere else is one the user names in
+    ``ZRB_LLM_SANDBOX_WRITABLE_PATHS``.
+    """
+    if os.path.dirname(root) == root:
+        return False
+    return _is_inside(root, resolve_real("~")) or _is_inside(
+        root, resolve_real(tempfile.gettempdir())
+    )
+
+
 def resolved_writable_roots(policy: SandboxPolicy) -> tuple[str, ...]:
     """Realpath'd roots a tool call may write under.
 
@@ -121,7 +147,9 @@ def resolved_writable_roots(policy: SandboxPolicy) -> tuple[str, ...]:
     failure, and the sandbox is meant to bound reach, not to break the
     toolchain. Only caches: a directory the shell can write is a directory it
     can plant a file in, so nothing on ``PATH`` and no application state is
-    automatic. A root this machine does not have is skipped.
+    automatic. A root this machine does not have is skipped, and so is one that
+    resolves outside home and temp — ``~/.cache -> /`` must not hand the
+    filesystem over.
     """
     if policy.writable_paths:
         roots = [resolve_real(p) for p in policy.writable_paths]
@@ -132,7 +160,7 @@ def resolved_writable_roots(policy: SandboxPolicy) -> tuple[str, ...]:
             *(
                 root
                 for root in (resolve_real(p) for p in DEFAULT_CACHE_ROOTS)
-                if os.path.isdir(root)
+                if os.path.isdir(root) and _is_trusted_cache_root(root)
             ),
         ]
     roots.append(resolve_real(tempfile.gettempdir()))
