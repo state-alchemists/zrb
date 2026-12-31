@@ -145,7 +145,7 @@ async def run_shell_command(
         sandbox_note=launch.sandbox_note,
         max_chars=CFG.LLM_MAX_OUTPUT_CHARS if max_chars < 0 else max_chars,
         timeout=timeout,
-        allow_adopt=not launch.private_pid_namespace,
+        allow_adopt=True,
         temp_pid_file=launch.temp_pid_file,
     )
 
@@ -154,7 +154,6 @@ class _ForegroundLaunch(NamedTuple):
     argv: list[str]
     sandbox_note: str | None
     temp_pid_file: str | None
-    private_pid_namespace: bool
 
 
 class _ProcessRun(NamedTuple):
@@ -201,7 +200,7 @@ def _create_foreground_launch(
     except SandboxUnavailableError:
         cleanup_temp_file(temp_pid_file)
         raise
-    return _ForegroundLaunch(argv, sandbox_note, temp_pid_file, private_pid_namespace)
+    return _ForegroundLaunch(argv, sandbox_note, temp_pid_file)
 
 
 async def _run_foreground_command(

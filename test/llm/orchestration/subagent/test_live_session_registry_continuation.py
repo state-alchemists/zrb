@@ -163,7 +163,8 @@ async def test_continue_live_session_uses_captured_authority_not_ambient(
     assert captured_kwargs["permission_policy"] is narrow_policy
     assert captured_kwargs["yolo"] is False
     assert captured_kwargs["sandbox_policy"] is not None
-    assert captured_kwargs["sandbox_policy"].enabled is False
+    # The delegation inherits the default policy, which contains file tools.
+    assert captured_kwargs["sandbox_policy"].enabled is True
 
 
 @pytest.mark.asyncio

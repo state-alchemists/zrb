@@ -83,6 +83,29 @@ def has_private_pid_namespace(policy: SandboxPolicy, skip: bool = False) -> bool
     return shutil.which("bwrap") is not None
 
 
+def is_shell_sandbox_available(policy: SandboxPolicy) -> bool:
+    """Whether a spawned command would be wrapped right now.
+
+    Asks :func:`_wrap_for_platform`'s question before anything is spawned: the
+    sandbox is on, shell wrapping was not turned off, and the platform's own
+    mechanism (``sandbox-exec`` on Darwin, ``bwrap`` on Linux) is on PATH. False
+    on every other platform, where there is no mechanism to find.
+    """
+    if not policy.enabled or policy.os_shell == "off":
+        return False
+    system = platform.system()
+    if system == "Darwin":
+        return shutil.which("sandbox-exec") is not None
+    if system == "Linux":
+        return shutil.which("bwrap") is not None
+    return False
+
+
+# The prompt-side spelling of the question above (ADR-0034 names `-> bool`
+# functions as questions; this alias keeps the shorter name for callers).
+shell_sandbox_available = is_shell_sandbox_available
+
+
 def _wrap_for_platform(
     plain: list[str], policy: SandboxPolicy
 ) -> tuple[list[str], str | None]:

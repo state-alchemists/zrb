@@ -1,4 +1,4 @@
-"""Sandbox: opt-in filesystem containment for LLM-initiated tool calls.
+"""Sandbox: filesystem containment for LLM-initiated tool calls.
 
 ``fs_policy`` checks paths for in-process file tools; ``os_sandbox`` wraps
 shell subprocesses (Seatbelt on macOS, bubblewrap on Linux). Leaf package:
@@ -18,6 +18,8 @@ from zrb.llm.capabilities.sandbox.os_sandbox import (
     SandboxUnavailableError,
     create_sandboxed_argv,
     has_private_pid_namespace,
+    is_shell_sandbox_available,
+    shell_sandbox_available,
 )
 from zrb.llm.capabilities.sandbox.policy import (
     DEFAULT_DENY_READ_PATHS,
@@ -54,6 +56,8 @@ __all__ = [
     "SandboxUnavailableError",
     "create_sandboxed_argv",
     "has_private_pid_namespace",
+    "is_shell_sandbox_available",
+    "shell_sandbox_available",
     "current_sandbox_policy",
     "get_current_sandbox_policy",
     "sandbox_policy",

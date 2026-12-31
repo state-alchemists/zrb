@@ -96,6 +96,9 @@ class _ShellBackgroundRegistry:
                 shell_flag,
                 with_shell_prelude(resolved_shell, wrapped),
                 dangerously_skip_sandbox,
+                # A handle outlives the shell that started it, and a private
+                # PID namespace would take the command down with that shell.
+                hold=True,
             )
             proc = await start_process(argv, cwd or os.getcwd())
         except BaseException:

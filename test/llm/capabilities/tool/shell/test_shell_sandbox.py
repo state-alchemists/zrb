@@ -5,14 +5,12 @@ import shutil
 
 import pytest
 
-from zrb.config.config import CFG
 from zrb.llm.capabilities.sandbox import SandboxPolicy
 from zrb.llm.capabilities.sandbox.os_sandbox import (
     SandboxUnavailableError,
     format_sandbox_denied_message,
 )
 from zrb.llm.capabilities.tool.shell import run_shell_command
-from zrb.llm.capabilities.tool.shell.command import output as output_mod
 from zrb.llm.capabilities.tool.shell.command import process as process_mod
 from zrb.llm.capabilities.tool.shell.command import run as run_mod
 
@@ -100,9 +98,9 @@ async def test_run_shell_command_cwd_does_not_widen_the_sandbox(monkeypatch, tmp
 
 
 @pytest.mark.asyncio
-async def test_background_shell_is_refused_in_a_private_pid_namespace(monkeypatch):
-    """The sandbox's processes die with it and its PIDs are not host PIDs, so a
-    background handle could neither track nor kill one."""
+async def test_background_shell_starts_in_a_private_pid_namespace(monkeypatch):
+    """A handle outlives its shell, so the registry is reached and the sandbox
+    is asked to hold the namespace open for as long as the command runs."""
     started = []
 
     class _Registry:
@@ -120,11 +118,8 @@ async def test_background_shell_is_refused_in_a_private_pid_namespace(monkeypatc
 
     result = await run_shell_command("sleep 1", background=True)
 
-    assert "PID namespace" in result
-    assert "foreground" in result
-    assert f"{CFG.ENV_PREFIX}_LLM_SANDBOX_OS_SHELL=off" in result
-    assert "Handle:" not in result
-    assert started == []
+    assert "Handle: a-handle" in result
+    assert len(started) == 1
 
 
 @pytest.mark.skipif(os.name != "posix", reason="POSIX shell syntax")

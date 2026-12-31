@@ -12,6 +12,9 @@ from zrb.llm.capabilities.sandbox import (
     has_private_pid_namespace,
 )
 from zrb.llm.capabilities.sandbox import os_sandbox as os_sandbox_module
+from zrb.llm.capabilities.sandbox import (
+    shell_sandbox_available,
+)
 
 PLAIN = ["bash", "-c", "echo hi"]
 
@@ -177,3 +180,30 @@ def test_private_pid_namespace_is_off_off_linux_or_when_shell_wrapping_is_off(
         has_private_pid_namespace(SandboxPolicy(enabled=True, os_shell="off")) is False
     )
     assert has_private_pid_namespace(SandboxPolicy(enabled=True), skip=True) is False
+
+
+def test_shell_sandbox_available_follows_the_wrapping_question(monkeypatch):
+    """The prompt asks before anything is spawned; the answer matches `_wrap_for_platform`."""
+    _patch_platform(monkeypatch, "Linux")
+    monkeypatch.setattr(
+        os_sandbox_module.shutil, "which", lambda name: "/usr/bin/bwrap"
+    )
+
+    assert shell_sandbox_available(SandboxPolicy(enabled=True)) is True
+    assert shell_sandbox_available(SandboxPolicy(enabled=True, os_shell="off")) is False
+    assert shell_sandbox_available(SandboxPolicy(enabled=False)) is False
+
+    monkeypatch.setattr(os_sandbox_module.shutil, "which", lambda name: None)
+    assert shell_sandbox_available(SandboxPolicy(enabled=True)) is False
+
+
+def test_shell_sandbox_available_is_false_where_no_mechanism_exists(monkeypatch):
+    """Darwin answers for `sandbox-exec`, and a platform with neither answers False."""
+    monkeypatch.setattr(
+        os_sandbox_module.shutil, "which", lambda name: "/usr/bin/sandbox-exec"
+    )
+    _patch_platform(monkeypatch, "Darwin")
+    assert shell_sandbox_available(SandboxPolicy(enabled=True)) is True
+
+    _patch_platform(monkeypatch, "Windows")
+    assert shell_sandbox_available(SandboxPolicy(enabled=True)) is False

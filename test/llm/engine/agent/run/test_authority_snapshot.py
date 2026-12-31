@@ -28,7 +28,8 @@ def test_capture_defaults_when_nothing_bound():
     assert snapshot.permission_policy is None
     assert snapshot.yolo is False
     assert snapshot.sandbox_policy is not None
-    assert snapshot.sandbox_policy.enabled is False
+    # The file-tool gate ships on since 2026-12-31; shell wrapping stays opt-in.
+    assert snapshot.sandbox_policy.enabled is True
 
 
 def test_capture_reads_bound_ambient_state():

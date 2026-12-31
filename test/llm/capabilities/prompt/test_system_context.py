@@ -46,7 +46,7 @@ class TestSystemContext:
         assert "CWD:" in enriched
 
     def test_system_context_states_that_tool_calls_reach_the_real_machine(self):
-        "The unsandboxed default is stated explicitly."
+        "With the sandbox off, the prompt says nothing is contained."
         ctx = MagicMock(spec=AnyContext)
         received = []
 
@@ -55,15 +55,38 @@ class TestSystemContext:
 
         assert "Sandbox: none" in received[0]
 
-    def test_system_context_claims_no_containment_when_sandboxed(self):
-        "Sandboxed sessions omit containment claims."
+    def test_system_context_is_silent_when_spawned_commands_are_wrapped_too(self):
+        "Full containment says nothing: announcing it invites skipped confirmations."
         ctx = MagicMock(spec=AnyContext)
         received = []
 
-        with sandbox_policy(SandboxPolicy(enabled=True)):
-            system_context(ctx, "test", lambda c, p: received.append(p) or "ok")
+        with patch(
+            "zrb.llm.capabilities.prompt.system_context.shell_sandbox_available",
+            return_value=True,
+        ):
+            with sandbox_policy(SandboxPolicy(enabled=True)):
+                system_context(ctx, "test", lambda c, p: received.append(p) or "ok")
 
         assert "Sandbox" not in received[0]
+
+    def test_system_context_says_files_are_contained_and_shell_commands_are_not(self):
+        "The default shape: the file tools are held, `Shell` is not, and it says so."
+        ctx = MagicMock(spec=AnyContext)
+        received = []
+
+        with patch(
+            "zrb.llm.capabilities.prompt.system_context.shell_sandbox_available",
+            return_value=False,
+        ):
+            with sandbox_policy(SandboxPolicy(enabled=True, os_shell="off")):
+                system_context(ctx, "test", lambda c, p: received.append(p) or "ok")
+
+        line = received[0]
+        assert "files contained, shell commands not" in line
+        for tool_name in ("Write", "Edit", "RM", "MV"):
+            assert tool_name in line
+        assert "Shell runs commands directly" in line
+        assert os.path.realpath(os.getcwd()) in line
 
     def test_system_context_excludes_volatile_state(self):
         "Volatile per-turn state is excluded from the system prompt."
@@ -138,7 +161,7 @@ class TestSystemContext:
         assert "Model:" not in received[0]
 
     def test_system_context_shows_plain_model_line_for_unknown_caps_model(self):
-        """When the registry has no parallel-tool-call knowledge, only the identifier shows — no guidance."""
+        """No parallel-tool-call knowledge means the identifier shows, no guidance."""
         ctx = MagicMock(spec=AnyContext)
         received = []
         system_context(
@@ -154,7 +177,7 @@ class TestSystemContext:
         assert "supports parallel tool calls" not in rendered.lower()
 
     def test_system_context_only_shows_model_line_no_capability_warning(self):
-        """Capability-driven guidance moved to Tool Usage Guide — system context is identity-only."""
+        """Capability guidance lives in the Tool Usage Guide; this line is identity only."""
         ctx = MagicMock(spec=AnyContext)
         received = []
         system_context(

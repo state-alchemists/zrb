@@ -14,6 +14,8 @@ from typing import Any
 
 from zrb.context.any_context import AnyContext
 from zrb.llm.capabilities.prompt.live_context.context import LIVE_CONTEXT_ANCHOR
+from zrb.llm.capabilities.sandbox.os_sandbox import shell_sandbox_available
+from zrb.llm.capabilities.sandbox.policy import resolved_writable_roots
 from zrb.llm.capabilities.sandbox.state import get_effective_sandbox_policy
 
 _DEFAULT_TOOLS: list[tuple[str, str]] = [
@@ -88,7 +90,10 @@ def system_context(
     next_handler: Callable[[AnyContext, str], str],
     model: "Any" = None,
 ) -> str:
-    """Render the session-invariant facts (OS, CWD, Python, tools, project, model) into the system prompt."""
+    """Render the session-invariant facts (OS, CWD, Python, tools, project, model).
+
+    Everything here is kept byte-stable so the cacheable prompt prefix survives.
+    """
     context_block = "# System Context\n" + "\n".join(_render_context_lines(model))
     context_block += "\n\n" + LIVE_CONTEXT_ANCHOR
     return next_handler(ctx, f"{current_prompt}\n\n{context_block}")
@@ -260,16 +265,26 @@ def _read_venv_version(config_path: str) -> str | None:
 
 
 def _format_sandbox_line() -> str | None:
-    """State that tool calls reach the real machine, when they do.
+    """State what is contained, and what is not, whenever something is not.
 
-    Only the unsandboxed state is announced: a "you are sandboxed" line would
-    invite the model to relax its confirm-before-destructive rule.
+    Silence is kept for one state only — the fully contained one. A "you are
+    sandboxed" line would invite the model to relax its confirm-before-destructive
+    rule, so the partially contained state says which tools are held and which
+    still reach the machine directly, and the off state says nothing is held.
     """
-    if get_effective_sandbox_policy().enabled:
+    policy = get_effective_sandbox_policy()
+    if not policy.enabled:
+        return (
+            "- Sandbox: none — file writes and shell commands take effect on this "
+            "machine directly and are not contained."
+        )
+    if shell_sandbox_available(policy):
         return None
+    roots = ", ".join(resolved_writable_roots(policy))
     return (
-        "- Sandbox: none — file writes and shell commands take effect on this "
-        "machine directly and are not contained."
+        "- Sandbox: files contained, shell commands not — Write, Edit, RM and MV "
+        f"may only touch {roots}. Shell runs commands directly on this machine, "
+        "outside that boundary."
     )
 
 
