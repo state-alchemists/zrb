@@ -293,6 +293,9 @@ async def test_a_private_pid_namespace_still_adopts_a_timeout(tmp_path, monkeypa
     assert "moved to background" in result
     assert "Handle:" in result
     assert "background shells are unavailable" not in result
+    # The registry outlives this test's event loop, so a handle left running
+    # here would be closed by a later test's teardown on a dead loop.
+    await get_shell_background_registry().kill(_handle(result))
 
 
 @pytest.mark.asyncio
