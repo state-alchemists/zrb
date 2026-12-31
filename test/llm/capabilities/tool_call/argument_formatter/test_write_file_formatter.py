@@ -199,7 +199,7 @@ class TestWriteFileFormatter:
 class TestFormatSingleWrite:
     """Test format_single_write helper function."""
 
-    def test_new_file_format(self):
+    def test_new_file_format(self, tmp_path):
         """Test formatting for new file."""
         from zrb.llm.capabilities.tool_call.argument_formatter.write_file_formatter import (
             format_single_write,
@@ -218,7 +218,7 @@ class TestFormatSingleWrite:
                 mock_render.return_value = "rendered"
 
                 result = format_single_write(
-                    "/nonexistent/path/file.txt", "content", "w", ui
+                    str(tmp_path / "file.txt"), "content", "w", ui
                 )
                 assert result is not None
                 assert "New File" in result or "new" in result.lower()
