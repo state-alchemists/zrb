@@ -60,11 +60,17 @@ def create_monitor_process_tool():
         so you can wait again or pass `kill=True`. No `wait` blocks up to two
         minutes; `wait=0` returns at once.
 
+        A call with a `wait` holds the turn: nothing you say reaches the user
+        while it blocks, so answer whatever you owe them first — the reply they
+        asked for, or one line naming what you are waiting for — and wait after
+        that. `wait=0` asks for the status without blocking, for a turn that
+        still has talking to do.
+
         Each call returns only the output printed since the last read, so polls
         do not repeat the log. Pass `full=True` to read everything still kept.
-        If the user sends a message, the wait stops and their message comes
-        with the result. Answer it before you wait again. A wait you report as
-        still going needs a process still running under its handle: once it is
+        A message the user sends during the wait stops it and arrives with the
+        result; answer that before you wait again. A wait you report as still
+        going needs a process still running under its handle: once it is
         killed, nothing tells you the thing it watched has ended.
         """
         registry = get_shell_background_registry()
