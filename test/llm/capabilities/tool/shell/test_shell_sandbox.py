@@ -7,7 +7,9 @@ import pytest
 
 from zrb.llm.capabilities.sandbox import SandboxPolicy
 from zrb.llm.capabilities.sandbox.os_sandbox import (
-    SandboxUnavailableError, format_sandbox_denied_message)
+    SandboxUnavailableError,
+    format_sandbox_denied_message,
+)
 from zrb.llm.capabilities.tool.shell import run_shell_command
 from zrb.llm.capabilities.tool.shell.command import process as process_mod
 from zrb.llm.capabilities.tool.shell.command import run as run_mod
@@ -81,8 +83,8 @@ async def test_run_shell_command_cwd_does_not_widen_the_sandbox(monkeypatch, tmp
         lambda name, *a, **k: "/usr/bin/bwrap" if name == "bwrap" else real_which(name),
     )
     monkeypatch.setattr(
-        "zrb.llm.capabilities.sandbox.os_sandbox._bwrap_can_start",
-        lambda bwrap: True,
+        "zrb.llm.capabilities.sandbox.os_sandbox.is_bwrap_usable",
+        lambda bwrap=None: True,
     )
     spawned: list[list[str]] = []
 

@@ -109,7 +109,7 @@ def has_private_pid_namespace(policy: SandboxPolicy, skip: bool = False) -> bool
         return False
     if platform.system() != "Linux":
         return False
-    return bwrap_is_usable()
+    return is_bwrap_usable()
 
 
 def is_shell_sandbox_available(policy: SandboxPolicy) -> bool:
@@ -128,7 +128,7 @@ def is_shell_sandbox_available(policy: SandboxPolicy) -> bool:
     if system == "Darwin":
         return shutil.which("sandbox-exec") is not None
     if system == "Linux":
-        return bwrap_is_usable()
+        return is_bwrap_usable()
     return False
 
 
@@ -137,7 +137,7 @@ def is_shell_sandbox_available(policy: SandboxPolicy) -> bool:
 shell_sandbox_available = is_shell_sandbox_available
 
 
-def _bwrap_can_start(bwrap: str) -> bool:
+def _can_bwrap_start(bwrap: str) -> bool:
     """Whether *bwrap* can start a sandbox here, probed once per path.
 
     Installed is not usable: a container, or a distribution with unprivileged
@@ -173,10 +173,14 @@ def _bwrap_can_start(bwrap: str) -> bool:
     return usable
 
 
-def bwrap_is_usable() -> bool:
-    """Whether this machine's bwrap can actually start a sandbox."""
-    bwrap = shutil.which("bwrap")
-    return bwrap is not None and _bwrap_can_start(bwrap)
+def is_bwrap_usable(bwrap: str | None = None) -> bool:
+    """Whether this machine's bwrap — or *bwrap*, if given — can start a sandbox.
+
+    *bwrap* lets a caller that already resolved the path ask about that path
+    rather than resolving it again.
+    """
+    path = bwrap if bwrap is not None else shutil.which("bwrap")
+    return path is not None and _can_bwrap_start(path)
 
 
 def _wrap_for_platform(
@@ -209,7 +213,7 @@ def _wrap_with_bwrap(
     bwrap = shutil.which("bwrap")
     if not bwrap:
         return _fallback(plain, policy, "bwrap (bubblewrap) is not installed")
-    if not _bwrap_can_start(bwrap):
+    if not is_bwrap_usable(bwrap):
         return _fallback(
             plain, policy, "bwrap cannot create the namespaces it needs here"
         )

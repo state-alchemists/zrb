@@ -12,10 +12,12 @@ import shutil
 
 import pytest
 
-from zrb.llm.capabilities.sandbox import (SandboxPolicy,
-                                          current_sandbox_policy,
-                                          has_private_pid_namespace)
-from zrb.llm.capabilities.sandbox.os_sandbox import bwrap_is_usable
+from zrb.llm.capabilities.sandbox import (
+    SandboxPolicy,
+    current_sandbox_policy,
+    has_private_pid_namespace,
+)
+from zrb.llm.capabilities.sandbox.os_sandbox import is_bwrap_usable
 from zrb.llm.capabilities.tool.shell import run_shell_command
 
 needs_seatbelt = pytest.mark.skipif(
@@ -23,13 +25,13 @@ needs_seatbelt = pytest.mark.skipif(
     reason="requires macOS with sandbox-exec",
 )
 needs_bwrap = pytest.mark.skipif(
-    platform.system() != "Linux" or not bwrap_is_usable(),
+    platform.system() != "Linux" or not is_bwrap_usable(),
     reason="requires Linux with bwrap",
 )
 needs_any_sandbox = pytest.mark.skipif(
     not (
         (platform.system() == "Darwin" and shutil.which("sandbox-exec"))
-        or (platform.system() == "Linux" and bwrap_is_usable())
+        or (platform.system() == "Linux" and is_bwrap_usable())
     ),
     reason="requires an OS sandbox mechanism (sandbox-exec or bwrap)",
 )

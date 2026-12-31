@@ -16,8 +16,7 @@ from zrb.llm.capabilities.sandbox import SandboxPolicy
 from zrb.llm.capabilities.sandbox.state import sandbox_policy
 from zrb.llm.capabilities.tool.shell import capture as capture_mod
 from zrb.llm.capabilities.tool.shell import run_shell_command
-from zrb.llm.capabilities.tool.shell.background import \
-    get_shell_background_registry
+from zrb.llm.capabilities.tool.shell.background import get_shell_background_registry
 from zrb.llm.capabilities.tool.shell.command import output as output_mod
 from zrb.llm.capabilities.tool.shell.command import process as process_mod
 from zrb.llm.capabilities.tool.shell.command import run as run_mod

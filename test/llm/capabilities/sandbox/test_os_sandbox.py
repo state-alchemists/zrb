@@ -4,12 +4,17 @@ from __future__ import annotations
 
 import pytest
 
-from zrb.llm.capabilities.sandbox import (ESCAPE_NOTE, SandboxPolicy,
-                                          SandboxUnavailableError,
-                                          create_sandboxed_argv,
-                                          has_private_pid_namespace)
+from zrb.llm.capabilities.sandbox import (
+    ESCAPE_NOTE,
+    SandboxPolicy,
+    SandboxUnavailableError,
+    create_sandboxed_argv,
+    has_private_pid_namespace,
+)
 from zrb.llm.capabilities.sandbox import os_sandbox as os_sandbox_module
-from zrb.llm.capabilities.sandbox import shell_sandbox_available
+from zrb.llm.capabilities.sandbox import (
+    shell_sandbox_available,
+)
 from zrb.llm.contracts.shared import ambient_state
 
 PLAIN = ["bash", "-c", "echo hi"]
@@ -77,7 +82,7 @@ def test_linux_wraps_with_bwrap(monkeypatch, tmp_path):
     monkeypatch.setattr(
         os_sandbox_module.shutil, "which", lambda name: "/usr/bin/bwrap"
     )
-    monkeypatch.setattr(os_sandbox_module, "_bwrap_can_start", lambda bwrap: True)
+    monkeypatch.setattr(os_sandbox_module, "is_bwrap_usable", lambda bwrap=None: True)
     policy = SandboxPolicy(enabled=True, writable_paths=(str(tmp_path),))
     argv, note = _call(policy)
     assert argv[0] == "/usr/bin/bwrap"
@@ -163,7 +168,7 @@ def test_private_pid_namespace_needs_linux_bwrap_and_an_enabled_policy(monkeypat
     monkeypatch.setattr(
         os_sandbox_module.shutil, "which", lambda name: "/usr/bin/bwrap"
     )
-    monkeypatch.setitem(os_sandbox_module._BWRAP_USABLE, "/usr/bin/bwrap", True)
+    monkeypatch.setattr(os_sandbox_module, "is_bwrap_usable", lambda bwrap=None: True)
 
     assert has_private_pid_namespace(SandboxPolicy(enabled=True)) is True
 
@@ -195,7 +200,13 @@ def test_shell_sandbox_available_follows_the_wrapping_question(monkeypatch):
     monkeypatch.setattr(
         os_sandbox_module.shutil, "which", lambda name: "/usr/bin/bwrap"
     )
-    monkeypatch.setitem(os_sandbox_module._BWRAP_USABLE, "/usr/bin/bwrap", True)
+    # Installed answers yes here; the probe is the next test's subject.
+    monkeypatch.setattr(
+        os_sandbox_module,
+        "is_bwrap_usable",
+        lambda bwrap=None: (bwrap or os_sandbox_module.shutil.which("bwrap"))
+        is not None,
+    )
 
     assert shell_sandbox_available(SandboxPolicy(enabled=True)) is True
     assert shell_sandbox_available(SandboxPolicy(enabled=False)) is False
@@ -227,10 +238,13 @@ def test_bwrap_that_cannot_start_a_sandbox_is_not_available(monkeypatch, tmp_pat
     command must take the configured fallback rather than fail.
     """
     _patch_platform(monkeypatch, "Linux")
+    refuses = tmp_path / "bwrap"
+    refuses.write_text("#!/bin/sh\nexit 1\n")
+    refuses.chmod(0o755)
     monkeypatch.setattr(
-        os_sandbox_module.shutil, "which", lambda name: "/usr/bin/bwrap"
+        os_sandbox_module.shutil, "which", lambda name: str(refuses)
     )
-    monkeypatch.setitem(os_sandbox_module._BWRAP_USABLE, "/usr/bin/bwrap", False)
+    os_sandbox_module.forget_bwrap_capability()
     policy = SandboxPolicy(
         enabled=True, writable_paths=(str(tmp_path),), fallback="warn"
     )
