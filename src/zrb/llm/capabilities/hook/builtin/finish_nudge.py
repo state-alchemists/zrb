@@ -52,11 +52,8 @@ _EXECUTOR_GRACE_SECONDS = 30
 _JUDGE_TOOLS = ["Read", "Grep", "Glob"]
 # Arrives as the turn's next user prompt, so the text says whose voice it is:
 # read as the user's, it drew "You're right, ..." and a repeat of the answer.
-# It also has to say that the answer already went out. The nudge fires on Stop,
-# after the reply reached the user, so "write your final answer in full" asked
-# for a second copy of it -- spoken twice, once per version. What this asks for
-# instead is the delta: settle the gap, and say something to the user only where
-# what they already heard was wrong.
+# It fires on Stop, after the reply reached the user, so it asks for the delta --
+# never a second copy of that reply, which was spoken twice.
 _BLOCK_PREFIX = (
     "[SYSTEM FINISH-NUDGE] The system wrote this, not the user, so do not answer "
     "or thank it. Your reply already reached them; do not write it again. One "
