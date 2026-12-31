@@ -4,7 +4,7 @@
 
 The [permission policy](permission-policy.md) controls **intent** — which tool calls the user agrees to. The sandbox controls **blast radius** — what an approved (or auto-approved) call can actually touch on disk. Both are needed: a prompt-injected `npm install` the user rubber-stamps looks legitimate, but under the sandbox it still cannot overwrite `~/.zshrc` or read `~/.ssh`.
 
-The sandbox is **opt-in and off by default** (the same default-off invariant as the permission layer): with `ZRB_LLM_SANDBOX_ENABLED` unset, every tool behaves exactly as before.
+The sandbox's filesystem gate is **on by default**: with `ZRB_LLM_SANDBOX_ENABLED` unset, `Write`, `Edit`, `RM`, `MV` and unvetted MCP tools can only touch the writable roots, and the deny-read list applies on every platform. Wrapping *spawned commands* is the part that stays opt-in: `ZRB_LLM_SANDBOX_OS_SHELL` defaults to `off`, so `Shell` behaves exactly as it always has. Set it to `auto` to wrap spawned commands too (and accept what that costs on Linux — see below).
 
 ## The Two Layers
 
@@ -32,7 +32,7 @@ On Linux, the private PID namespace also changes what the shell tool can keep al
 | Linux | Python FS gate | bubblewrap (`bwrap`), fallback below if missing |
 | Windows | Python FS gate | **No OS mechanism** — fallback below |
 
-When no OS mechanism is available (Windows, or Linux without `bwrap`), the policy's `fallback` mode applies — never a silent passthrough:
+When no OS mechanism is available (Windows, or Linux without `bwrap`), the policy's `fallback` mode applies — never a silent passthrough. Under the default `ZRB_LLM_SANDBOX_OS_SHELL=off` the *Shell commands* column is inactive on every platform: only the Python FS gate runs, and the mechanisms below apply once that setting is `auto`.
 
 - `warn` (default): the command runs unsandboxed and a visible `[WARNING] sandbox unavailable (...)` line is prepended to the tool output.
 - `deny`: the spawning tool (shell, worktree) refuses with an explanatory error. Deployments that want hard guarantees on Windows set this and rely on the file tools plus approval prompts.
@@ -41,8 +41,8 @@ When no OS mechanism is available (Windows, or Linux without `bwrap`), the polic
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `ZRB_LLM_SANDBOX_ENABLED` | `false` | Master switch for both layers. |
-| `ZRB_LLM_SANDBOX_OS_SHELL` | `auto` | `auto` wraps spawned subprocesses (shell commands, worktree git calls) when a mechanism exists; `off` keeps only the Python FS gate. Any other value behaves as `auto`. |
+| `ZRB_LLM_SANDBOX_ENABLED` | `true` | Master switch. On by default, which contains the file tools on every platform; `false` restores the old behaviour, where no tool was contained. |
+| `ZRB_LLM_SANDBOX_OS_SHELL` | `off` | `auto` also wraps spawned subprocesses (shell commands, worktree git calls) when a mechanism exists; `off` (the default) keeps only the Python FS gate, so background shells and timeout backgrounding keep working. Any other value behaves as `auto`. |
 | `ZRB_LLM_SANDBOX_WRITABLE_PATHS` | (empty) | Colon-separated (semicolon on Windows) writable roots. Empty = automatic: the directory zrb was started in, the system temp dir, and `LLM_WORKTREE_DIR`. An explicit list is exact — add the worktree root to use worktrees. A tool's `cwd` argument never adds a root. The worktree tools' git calls write under the repository's `.git`, so start zrb at the repository root or list the root here. |
 | `ZRB_LLM_SANDBOX_DENY_READ_PATHS` | built-in list | Colon-separated (semicolon on Windows) never-read paths; setting it replaces the default credential-store list. |
 | `ZRB_LLM_SANDBOX_FALLBACK` | `warn` | `warn` / `deny` when no OS mechanism exists. Any value other than `deny` behaves as `warn`, so check the spelling. |

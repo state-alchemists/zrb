@@ -19,8 +19,11 @@ from zrb.llm.engine.agent.gates import sandbox_gate
 # --- state ------------------------------------------------------------------
 
 
-def test_effective_policy_defaults_to_config_disabled():
-    assert get_effective_sandbox_policy().enabled is False
+def test_effective_policy_follows_the_config_file_gate():
+    """Nothing bound means the deployment's policy: files contained, shells not."""
+    policy = get_effective_sandbox_policy()
+    assert policy.enabled is True
+    assert policy.os_shell == "off"
 
 
 def test_explicit_policy_wins():
@@ -62,8 +65,8 @@ def _enabled_policy(tmp_path, **kwargs):
 
 
 @pytest.mark.asyncio
-async def test_gate_inert_when_disabled(tmp_path):
-    """Default-off invariant: no opt-in → tool runs exactly as before."""
+async def test_gate_inert_when_switched_off(tmp_path):
+    """The off switch still means no gate: `enabled=False` runs the tool untouched."""
     from zrb.llm.engine.agent.common import create_safe_wrapper
 
     def mutate(path: str = ""):
@@ -71,7 +74,11 @@ async def test_gate_inert_when_disabled(tmp_path):
 
     tag(mutate, Capability.EDIT)
     wrapped = create_safe_wrapper(mutate)
-    result = await wrapped(path="/definitely/outside/file.txt")
+    token = current_sandbox_policy.set(SandboxPolicy(enabled=False))
+    try:
+        result = await wrapped(path="/definitely/outside/file.txt")
+    finally:
+        current_sandbox_policy.reset(token)
     assert result.return_value == "did it"
     assert "blocked" not in result.metadata
 

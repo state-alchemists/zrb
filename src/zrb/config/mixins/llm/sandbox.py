@@ -45,8 +45,8 @@ class LLMSandboxMixin:
     ENV_PREFIX: str
 
     def __init__(self):
-        self.DEFAULT_LLM_SANDBOX_ENABLED: str = "false"
-        self.DEFAULT_LLM_SANDBOX_OS_SHELL: str = "auto"
+        self.DEFAULT_LLM_SANDBOX_ENABLED: str = "true"
+        self.DEFAULT_LLM_SANDBOX_OS_SHELL: str = "off"
         self.DEFAULT_LLM_SANDBOX_WRITABLE_PATHS: str = ""
         self.DEFAULT_LLM_SANDBOX_DENY_READ_PATHS: str = path_list_join(
             DEFAULT_LLM_SANDBOX_DENY_READ_PATHS
@@ -59,18 +59,24 @@ class LLMSandboxMixin:
         to_boolean,
         serialize=on_off,
         doc=(
-            "Master switch for the LLM tool sandbox (both the Python-level "
-            "filesystem gate and the OS-level shell wrapper). Off by default; "
-            "deployments opt in per environment."
+            "Master switch for the LLM tool sandbox. On by default, so the "
+            "filesystem gate contains the file tools (Write, Edit, RM, MV and "
+            "unvetted tools) without any setup; the spawned-command wrapper is "
+            "a separate choice, and LLM_SANDBOX_OS_SHELL decides whether "
+            "commands are wrapped too."
         ),
     )
 
     LLM_SANDBOX_OS_SHELL = EnvField(
         doc=(
             "OS-level shell sandboxing mode:\n"
-            "- 'auto': wraps shell commands with sandbox-exec (macOS) or bwrap "
-            "(Linux) when available.\n"
-            "- 'off': keeps only the Python-level filesystem gate."
+            "- 'off' (default): keeps only the Python-level filesystem gate, so "
+            "spawned commands run exactly as they always have. bwrap's private "
+            "PID namespace would otherwise refuse Shell(background=True) and "
+            "kill a command that outruns its timeout instead of backgrounding "
+            "it.\n"
+            "- 'auto': also wraps shell commands with sandbox-exec (macOS) or "
+            "bwrap (Linux) when available."
         ),
     )
 

@@ -34,10 +34,15 @@ def mock_ctx():
 # --- config resolution ----------------------------------------------------
 
 
-def test_default_policy_is_disabled():
+def test_default_policy_contains_files_and_leaves_shells_alone():
+    """The shipped default: the file gate is on, spawned commands are not wrapped.
+
+    Wrapping spawned commands by default would cost `Shell(background=True)` and
+    timeout backgrounding on Linux, which is the trade the default declines.
+    """
     policy = resolve_sandbox_policy_from_config()
-    assert policy.enabled is False
-    assert policy.os_shell == "auto"
+    assert policy.enabled is True
+    assert policy.os_shell == "off"
     assert policy.fallback == "warn"
     assert policy.allow_escape is True
     assert policy.writable_paths == ()
