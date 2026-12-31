@@ -52,11 +52,18 @@ _EXECUTOR_GRACE_SECONDS = 30
 _JUDGE_TOOLS = ["Read", "Grep", "Glob"]
 # Arrives as the turn's next user prompt, so the text says whose voice it is:
 # read as the user's, it drew "You're right, ..." and a repeat of the answer.
+# It also has to say that the answer already went out. The nudge fires on Stop,
+# after the reply reached the user, so "write your final answer in full" asked
+# for a second copy of it -- spoken twice, once per version. What this asks for
+# instead is the delta: settle the gap, and say something to the user only where
+# what they already heard was wrong.
 _BLOCK_PREFIX = (
     "[SYSTEM FINISH-NUDGE] The system wrote this, not the user, so do not answer "
-    "or thank it. A check of your last answer found the gap named below. Take "
-    "that step. If you can't, say what is still unchecked. Then write your "
-    "final answer to the user in full: it takes the place of the last one."
+    "or thank it. Your reply already reached them; do not write it again. One "
+    "thing below was left undone. Settle it the way it asks, with a tool call "
+    "where that settles it, and then stop. Speak to them again only if what they "
+    "were told was wrong or incomplete, and then one short correction naming "
+    "what changed -- never a second version of the answer."
 )
 
 

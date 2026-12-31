@@ -92,6 +92,24 @@ async def test_an_unfinished_turn_is_nudged_once_and_only_once(gate, stop, block
     assert blocked(second) == []
 
 
+@pytest.mark.asyncio
+async def test_the_nudge_asks_for_the_delta_not_a_second_answer(gate, stop, blocked):
+    """The reply already went out when this fires: ask for the step, not a copy.
+
+    "Write your final answer in full" produced a second version of the answer,
+    and with speech on the user heard both.
+    """
+    with gate(report="unfinished — the parser tests were never run."):
+        manager = HookManager(search_dirs=[])
+        turn = [_asked(), _said("The parser is fixed.")]
+        results = await stop(manager, turn=turn, turn_id="t1")
+
+    reason = blocked(results)[0].reason
+    assert "already reached them" in reason
+    assert "do not write it again" in reason
+    assert "in full" not in reason
+
+
 def _steered(text: str, channel: str = "keyboard") -> ModelRequest:
     """A message handed to the running turn, its channel recorded as the
     steering path records it."""

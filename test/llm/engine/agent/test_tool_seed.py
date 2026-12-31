@@ -10,7 +10,6 @@ from unittest.mock import patch
 
 import pytest
 
-from zrb.llm.capabilities.tool.file import analyze_file
 from zrb.llm.capabilities.tool.mcp import clear_mcp_config_provenance
 from zrb.llm.contracts.shared.tool_registry import tool_name
 from zrb.llm.engine.agent.tool_seed import seed_default_tools, seed_tool_factories
@@ -93,21 +92,23 @@ def test_plan_mode_tools_are_seeded_visible():
     assert by_name["ExitPlanMode"].defer_loading is False
 
 
-def test_analyze_file_is_seeded_visible():
-    """The whole-file answer lives beside the tools it competes with.
+def test_both_analysis_tools_sit_behind_the_search():
+    """A second model call is a deliberate step, not a tool in sight.
 
-    AnalyzeFile answers the same question `Read` and `Grep` do, and only a
-    model that can see it weighs the three. AnalyzeCode stays behind the
-    search: an unscoped repository pass is the dearest call in the surface,
-    so naming the question first is the point.
+    AnalyzeFile answers the same question `Read` and `Grep` do, so in the
+    visible surface it competes with them on every file question and wins
+    sometimes when a range would have done. Deferred, it costs one search, and
+    `Read` names it in the truncation header at the moment it helps.
+    AnalyzeCode is dearer still: an unscoped repository pass, so naming the
+    question first is the point.
     """
     tools, _, _ = seed_default_tools()
     by_name = {tool_name(tool): tool for tool in tools}
 
-    # Identity, not `defer_loading`: a wrapped tool also reports False, and the
-    # point is that the model sees the function itself.
-    assert by_name["AnalyzeFile"] is analyze_file
+    assert by_name["AnalyzeFile"].defer_loading is True
     assert by_name["AnalyzeCode"].defer_loading is True
+    # Still seeded: deferred is one search away, absent is nowhere.
+    assert "AnalyzeFile" in by_name and "AnalyzeCode" in by_name
 
 
 def test_lsp_reads_are_seeded_visible_and_rename_is_not(monkeypatch):

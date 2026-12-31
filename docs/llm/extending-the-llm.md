@@ -117,6 +117,8 @@ The tool reads files when it is called and holds no index. A derived index would
 
 The `Lsp*` tools are registered only when a supported language server is installed on `PATH`.
 
+`AnalyzeFile` and `AnalyzeCode` ship **deferred**: each spends a model call of its own, and `Grep` plus `Read` answer most of what they are asked. They stay one `search_tools` call away, and `Read`'s truncation header names `AnalyzeFile` at the moment it helps — a question across more of a file than the read cap shows.
+
 ### Planning & Task Tracking
 
 | Tool | Function | Description |

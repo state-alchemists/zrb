@@ -101,10 +101,13 @@ def _create_core_tools() -> list[ToolLike]:
         move_file,
         search_internet,
         open_web_page,
-        # AnalyzeFile competes with Read on the same question, so it ships
-        # visible. AnalyzeCode's unscoped pass is the dearest call here; a
-        # search keeps it deliberate.
-        analyze_file,
+        # Both spend a second model call on a question `Grep` and `Read` usually
+        # answer, and neither is a step of every turn. Deferred, they are one
+        # search away, and `Read`'s truncation header names `AnalyzeFile` at the
+        # moment it helps: a question across more of a file than the cap shows.
+        # `AnalyzeCode`'s unscoped repository pass is the dearest call here, so
+        # naming the question first is the point.
+        Tool(analyze_file, defer_loading=True),
         Tool(analyze_code, defer_loading=True),
         # Deferred: reading the conversation record is a lookup a turn reaches for
         # when the derived store does not hold the answer, not a step of every turn.

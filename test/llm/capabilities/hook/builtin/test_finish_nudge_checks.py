@@ -159,6 +159,22 @@ def test_many_open_todos_are_named_up_to_a_cap(monkeypatch):
     assert "item 4" in gap and "item 5" not in gap and "and 3 more" in gap
 
 
+def test_a_todo_waiting_on_the_user_is_not_sent_to_a_watcher(monkeypatch):
+    """A person is not a process: an item waiting on their word has no watcher.
+
+    Told only that an outside wait "needs a background command watching it", a
+    turn invents one for an item that only the user can close.
+    """
+    monkeypatch.setattr(
+        finish_nudge_checks, "list_open_todos", lambda: ["Wait for Go's verdict"]
+    )
+    turn = [_asked(), *_call("TodoWrite", {"todos": []}, "t1"), _said("Done.")]
+
+    (gap,) = find_turn_gaps({"turn": turn})
+
+    assert "waiting on the user's word" in gap and "`cancelled`" in gap
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "answer",
