@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import pytest
 
-from zrb.llm.contracts.shared import ambient_state
-
 from zrb.llm.capabilities.sandbox import (
     ESCAPE_NOTE,
     SandboxPolicy,
@@ -17,6 +15,7 @@ from zrb.llm.capabilities.sandbox import os_sandbox as os_sandbox_module
 from zrb.llm.capabilities.sandbox import (
     shell_sandbox_available,
 )
+from zrb.llm.contracts.shared import ambient_state
 
 PLAIN = ["bash", "-c", "echo hi"]
 
