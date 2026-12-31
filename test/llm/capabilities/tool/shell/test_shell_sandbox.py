@@ -7,9 +7,7 @@ import pytest
 
 from zrb.llm.capabilities.sandbox import SandboxPolicy
 from zrb.llm.capabilities.sandbox.os_sandbox import (
-    SandboxUnavailableError,
-    format_sandbox_denied_message,
-)
+    SandboxUnavailableError, format_sandbox_denied_message)
 from zrb.llm.capabilities.tool.shell import run_shell_command
 from zrb.llm.capabilities.tool.shell.command import process as process_mod
 from zrb.llm.capabilities.tool.shell.command import run as run_mod

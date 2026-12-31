@@ -12,11 +12,9 @@ import shutil
 
 import pytest
 
-from zrb.llm.capabilities.sandbox import (
-    SandboxPolicy,
-    current_sandbox_policy,
-    has_private_pid_namespace,
-)
+from zrb.llm.capabilities.sandbox import (SandboxPolicy,
+                                          current_sandbox_policy,
+                                          has_private_pid_namespace)
 from zrb.llm.capabilities.sandbox.os_sandbox import bwrap_is_usable
 from zrb.llm.capabilities.tool.shell import run_shell_command
 

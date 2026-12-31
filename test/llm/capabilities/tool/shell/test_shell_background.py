@@ -13,9 +13,7 @@ from zrb.llm.capabilities.sandbox import SandboxPolicy
 from zrb.llm.capabilities.sandbox.state import sandbox_policy
 from zrb.llm.capabilities.tool.shell import run_shell_command
 from zrb.llm.capabilities.tool.shell.background import (
-    create_monitor_process_tool,
-    get_shell_background_registry,
-)
+    create_monitor_process_tool, get_shell_background_registry)
 from zrb.llm.contracts.shared.ambient_state import current_chat_session_id
 from zrb.util.contextvar_scope import scoped
 
