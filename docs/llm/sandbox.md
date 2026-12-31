@@ -59,6 +59,22 @@ Python API: both `LLMTask(..., sandbox=...)` and `LLMChatTask(..., sandbox=...)`
 
 Inside a conversation, `/sandbox` (`ZRB_LLM_UI_COMMAND_SANDBOX`) flips containment for that session, and `/sandbox on` / `/sandbox off` names the state. The choice belongs to the session and to nothing else: it is obeyed by the next tool call, including one inside a turn already running, and it leaves the settings above exactly as the deployment set them — a second chat session in the same process keeps its own. The info bar's `Sandbox:` and the status bar's `🐚 sandboxed` both show it, and both answer with what a tool call would actually get — so a task that passes `sandbox=True` over a deployment that has it off reads as sandboxed too.
 
+## What the Prompt Says
+
+The system prompt tells the model how much containment to count on, in one of
+three states read from what earlier launches already proved — never from a probe
+run while the prompt renders.
+
+| State | When | What the model is told |
+| --- | --- | --- |
+| contained | a launch proved the mechanism works here | nothing; silence means the default rules already hold |
+| unverified | a mechanism is present and no command has run under it yet | files contained, shell commands unproven; treat a shell as reaching the machine directly until one reports otherwise |
+| uncontained | no mechanism, or a probe said it cannot start one | files contained, shell commands not |
+
+The probe that moves `unverified` to either side is `is_bwrap_usable`, and it
+runs at the launch, where a command is about to be wrapped. Rendering the prompt
+executes nothing taken from PATH.
+
 ## Escape Hatch
 
 `Shell` (foreground or `background=True`) accepts `dangerously_skip_sandbox: bool = False`. A truthy value:

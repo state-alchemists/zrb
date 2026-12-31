@@ -19,6 +19,7 @@ from zrb.llm.capabilities.sandbox.os_sandbox import (
     create_sandboxed_argv,
     has_private_pid_namespace,
     is_shell_sandbox_available,
+    shell_containment_state,
     shell_sandbox_available,
 )
 from zrb.llm.capabilities.sandbox.policy import (
@@ -57,6 +58,7 @@ __all__ = [
     "create_sandboxed_argv",
     "has_private_pid_namespace",
     "is_shell_sandbox_available",
+    "shell_containment_state",
     "shell_sandbox_available",
     "current_sandbox_policy",
     "get_current_sandbox_policy",

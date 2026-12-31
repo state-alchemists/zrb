@@ -194,6 +194,30 @@ def test_private_pid_namespace_needs_bwrap_on_linux_with_the_sandbox_on(
     assert has_private_pid_namespace(SandboxPolicy(enabled=True), skip=True) is False
 
 
+@pytest.mark.skipif(
+    os_sandbox_module.platform.system() == "Windows",
+    reason="the stand-in bwrap needs a POSIX shell to run",
+)
+def test_the_containment_state_moves_with_what_a_launch_proved(monkeypatch, tmp_path):
+    """Unproven until a launch tries, then that launch's own verdict."""
+    _patch_platform(monkeypatch, "Linux")
+    bwrap = tmp_path / "bwrap"
+    bwrap.write_text("#!/bin/sh\nexit 0\n")
+    bwrap.chmod(0o755)
+    monkeypatch.setattr(os_sandbox_module.shutil, "which", lambda name: str(bwrap))
+    os_sandbox_module.forget_bwrap_capability()
+    policy = SandboxPolicy(enabled=True, writable_paths=(str(tmp_path),))
+
+    assert os_sandbox_module.shell_containment_state(policy) == "unverified"
+    assert os_sandbox_module.is_bwrap_usable() is True
+    assert os_sandbox_module.shell_containment_state(policy) == "contained"
+
+    bwrap.write_text("#!/bin/sh\nexit 1\n")
+    os_sandbox_module.forget_bwrap_capability()
+    assert os_sandbox_module.is_bwrap_usable() is False
+    assert os_sandbox_module.shell_containment_state(policy) == "uncontained"
+
+
 def test_shell_sandbox_available_follows_the_wrapping_question(monkeypatch):
     """The prompt asks before anything is spawned; the answer matches `_wrap_for_platform`."""
     _patch_platform(monkeypatch, "Linux")
