@@ -47,6 +47,15 @@ def test_the_removed_journal_reminder_is_reported(monkeypatch):
     assert "ZRB_LLM_INCLUDE_JOURNAL_REMINDER" in Config().get_retired_env_keys()
 
 
+def test_the_retired_shell_switch_points_at_the_one_switch(monkeypatch):
+    """One switch now covers both layers; the old name is reported, not obeyed."""
+    monkeypatch.setenv("ZRB_LLM_SANDBOX_OS_SHELL", "auto")
+    cfg = Config()
+    message = cfg.get_retired_env_keys()["ZRB_LLM_SANDBOX_OS_SHELL"]
+    assert "LLM_SANDBOX_ENABLED" in message
+    assert "ZRB_LLM_SANDBOX_OS_SHELL" not in cfg.get_mistyped_env_keys()
+
+
 def test_every_replacement_is_a_setting_and_no_retired_name_is_read_again():
     cfg = Config()
     for name, instead in RETIRED_SETTINGS.items():

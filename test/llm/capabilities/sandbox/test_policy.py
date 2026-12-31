@@ -34,15 +34,10 @@ def mock_ctx():
 # --- config resolution ----------------------------------------------------
 
 
-def test_default_policy_contains_files_and_leaves_shells_alone():
-    """The shipped default: the file gate is on, spawned commands are not wrapped.
-
-    Wrapping spawned commands by default would cost `Shell(background=True)` and
-    timeout backgrounding on Linux, which is the trade the default declines.
-    """
+def test_default_policy_is_one_switch_over_both_layers():
+    """The shipped default: the sandbox is on, and one switch decides both layers."""
     policy = resolve_sandbox_policy_from_config()
     assert policy.enabled is True
-    assert policy.os_shell == "off"
     assert policy.fallback == "warn"
     assert policy.allow_escape is True
     assert policy.writable_paths == ()
@@ -126,6 +121,44 @@ def test_auto_writable_roots_are_cwd_and_tempdir():
     roots = resolved_writable_roots(policy)
     assert os.path.realpath(os.getcwd()) in roots
     assert os.path.realpath(tempfile.gettempdir()) in roots
+
+
+def test_auto_writable_roots_include_the_caches_a_build_writes_to(
+    monkeypatch, tmp_path
+):
+    """A contained `npm install` or `cargo build` still has to write its cache."""
+    cache = tmp_path / ".npm"
+    cache.mkdir()
+    monkeypatch.setattr(
+        "zrb.llm.capabilities.sandbox.policy.DEFAULT_CACHE_ROOTS", (str(cache),)
+    )
+    assert os.path.realpath(str(cache)) in resolved_writable_roots(
+        SandboxPolicy(enabled=True)
+    )
+
+
+def test_a_cache_root_this_machine_lacks_is_skipped(monkeypatch, tmp_path):
+    """The sandbox cannot create the directory it would need to write to."""
+    absent = tmp_path / "never-used-toolchain"
+    monkeypatch.setattr(
+        "zrb.llm.capabilities.sandbox.policy.DEFAULT_CACHE_ROOTS", (str(absent),)
+    )
+    assert os.path.realpath(str(absent)) not in resolved_writable_roots(
+        SandboxPolicy(enabled=True)
+    )
+
+
+def test_an_explicit_writable_list_gets_no_cache_roots(monkeypatch, tmp_path):
+    """An explicit list is the user's boundary, so the caches stay out of it."""
+    cache = tmp_path / ".npm"
+    cache.mkdir()
+    monkeypatch.setattr(
+        "zrb.llm.capabilities.sandbox.policy.DEFAULT_CACHE_ROOTS", (str(cache),)
+    )
+    roots = resolved_writable_roots(
+        SandboxPolicy(enabled=True, writable_paths=(str(tmp_path / "proj"),))
+    )
+    assert os.path.realpath(str(cache)) not in roots
 
 
 def test_auto_writable_roots_follow_the_process_cwd(tmp_path, monkeypatch):

@@ -237,7 +237,6 @@ async def _run_foreground_command(
             timeout,
             run.drain_notice,
             handle,
-            background_available=allow_adopt,
             pipe_stages=pipe_stages,
         )
         return present_result(result, sandbox_note, handle, timeout, run.moved)

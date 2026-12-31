@@ -27,16 +27,28 @@ def _patch_platform(monkeypatch, system):
     monkeypatch.setattr(os_sandbox_module.platform, "system", lambda: system)
 
 
+@pytest.fixture(autouse=True)
+def fresh_fallback_warning():
+    """A run reports a missing mechanism once; every case here is its own run."""
+    os_sandbox_module.forget_fallback_warnings()
+    yield
+    os_sandbox_module.forget_fallback_warnings()
+
+
+def test_a_missing_mechanism_is_reported_once_per_run(monkeypatch):
+    """A machine that cannot sandbox says so once, not on every command."""
+    _patch_platform(monkeypatch, "Windows")
+    first_note = _call(SandboxPolicy(enabled=True))[1]
+    assert first_note is not None
+    assert "sandbox unavailable" in first_note
+    assert _call(SandboxPolicy(enabled=True))[1] is None
+    os_sandbox_module.forget_fallback_warnings()
+    assert _call(SandboxPolicy(enabled=True))[1] is not None
+
+
 def test_disabled_policy_is_passthrough(monkeypatch):
     _patch_platform(monkeypatch, "Darwin")
     argv, note = _call(SandboxPolicy(enabled=False))
-    assert argv == PLAIN
-    assert note is None
-
-
-def test_os_shell_off_is_passthrough(monkeypatch):
-    _patch_platform(monkeypatch, "Darwin")
-    argv, note = _call(SandboxPolicy(enabled=True, os_shell="off"))
     assert argv == PLAIN
     assert note is None
 
@@ -165,7 +177,7 @@ def test_private_pid_namespace_is_off_without_bwrap(monkeypatch):
     assert has_private_pid_namespace(SandboxPolicy(enabled=True)) is False
 
 
-def test_private_pid_namespace_is_off_off_linux_or_when_shell_wrapping_is_off(
+def test_private_pid_namespace_needs_bwrap_on_linux_with_the_sandbox_on(
     monkeypatch,
 ):
     monkeypatch.setattr(
@@ -176,9 +188,6 @@ def test_private_pid_namespace_is_off_off_linux_or_when_shell_wrapping_is_off(
 
     _patch_platform(monkeypatch, "Linux")
     assert has_private_pid_namespace(SandboxPolicy(enabled=False)) is False
-    assert (
-        has_private_pid_namespace(SandboxPolicy(enabled=True, os_shell="off")) is False
-    )
     assert has_private_pid_namespace(SandboxPolicy(enabled=True), skip=True) is False
 
 
@@ -190,7 +199,6 @@ def test_shell_sandbox_available_follows_the_wrapping_question(monkeypatch):
     )
 
     assert shell_sandbox_available(SandboxPolicy(enabled=True)) is True
-    assert shell_sandbox_available(SandboxPolicy(enabled=True, os_shell="off")) is False
     assert shell_sandbox_available(SandboxPolicy(enabled=False)) is False
 
     monkeypatch.setattr(os_sandbox_module.shutil, "which", lambda name: None)

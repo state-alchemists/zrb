@@ -70,7 +70,7 @@ class TestSystemContext:
         assert "Sandbox" not in received[0]
 
     def test_system_context_says_files_are_contained_and_shell_commands_are_not(self):
-        "The default shape: the file tools are held, `Shell` is not, and it says so."
+        "Where no mechanism exists, the file tools are held, `Shell` is not, and it says so."
         ctx = MagicMock(spec=AnyContext)
         received = []
 
@@ -78,7 +78,7 @@ class TestSystemContext:
             "zrb.llm.capabilities.prompt.system_context.shell_sandbox_available",
             return_value=False,
         ):
-            with sandbox_policy(SandboxPolicy(enabled=True, os_shell="off")):
+            with sandbox_policy(SandboxPolicy(enabled=True)):
                 system_context(ctx, "test", lambda c, p: received.append(p) or "ok")
 
         line = received[0]

@@ -1,7 +1,5 @@
 """The next action worth taking after a command's result, as the model reads it."""
 
-from zrb.config.config import CFG
-
 _OUTPUT_SUGGESTIONS: tuple[tuple[tuple[str, ...], str], ...] = (
     (
         ("permission denied",),
@@ -44,13 +42,10 @@ def suggest_next_step(
     timeout: int,
     flooded: bool,
     total_chars: int,
-    background_available: bool = True,
 ) -> str:
     """Map a recognizable failure shape to the next action worth taking."""
     if timed_out:
-        return _create_timeout_suggestion(
-            timeout, flooded, total_chars, background_available=background_available
-        )
+        return _create_timeout_suggestion(timeout, flooded, total_chars)
     combined_output = (stdout_str + stderr_str).lower()
     if "lock" in combined_output and any(
         tool in command for tool in ("apt", "brew", "dpkg")
@@ -70,17 +65,9 @@ def _create_timeout_suggestion(
     timeout: int,
     flooded: bool,
     total_chars: int,
-    background_available: bool = True,
 ) -> str:
     """Tell a hung process apart from one drowning in its own output."""
-    if not background_available:
-        keep_running = (
-            "If it is meant to keep running, background shells are "
-            "unavailable while the Linux sandbox uses a private PID "
-            "namespace; run it in the foreground or set "
-            f"{CFG.ENV_PREFIX}_LLM_SANDBOX_OS_SHELL=off to enable one."
-        )
-    elif flooded:
+    if flooded:
         keep_running = "If it is meant to keep running, use background=True instead."
     else:
         keep_running = (

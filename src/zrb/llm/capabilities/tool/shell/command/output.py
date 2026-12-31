@@ -144,7 +144,6 @@ def format_output(
     timeout: int,
     drain_notice: str | None = None,
     handle: "str | None" = None,
-    background_available: bool = True,
     pipe_stages: "list[int] | None" = None,
 ) -> str:
     """Formats the command execution result into a readable string.
@@ -152,8 +151,7 @@ def format_output(
     *reason* is what ended the wait early — ``""`` when the command finished on
     its own — and *handle* is set when the command was moved to the background
     instead of being killed. Its captures outlive this call and the entry in
-    the registry keeps feeding them. *background_available* false tells the
-    timeout advice not to recommend a background run the sandbox will refuse.
+    the registry keeps feeding them.
     *pipe_stages* is the status of each stage of the command's last pipeline.
     """
     still_running = handle is not None
@@ -188,7 +186,6 @@ def format_output(
         timeout,
         flooded,
         stdout_cap.total_chars + stderr_cap.total_chars,
-        background_available=background_available,
     )
     return _assemble_output(
         command,

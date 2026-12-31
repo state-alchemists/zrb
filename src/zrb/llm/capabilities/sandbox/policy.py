@@ -19,6 +19,22 @@ from zrb.util.attr import get_bool_attr
 
 DEFAULT_DENY_READ_PATHS: tuple[str, ...] = DEFAULT_LLM_SANDBOX_DENY_READ_PATHS
 
+# Where a build, a package install or a toolchain update writes: the caches
+# that keep `npm install`, `cargo build`, `go build`, `pip --user` and the like
+# from re-downloading the world, and the roots those installers put binaries in.
+# They join the automatic writable set only — an explicit list is the user's
+# boundary — and one this machine does not have is skipped, because the
+# sandbox cannot create a directory it may not write to.
+DEFAULT_CACHE_ROOTS: tuple[str, ...] = (
+    "~/.cache",
+    "~/.npm",
+    "~/.cargo",
+    "~/.gradle",
+    "~/.m2",
+    "~/.local",
+    "~/.rustup",
+)
+
 
 @dataclass(frozen=True)
 class SandboxPolicy:
@@ -39,7 +55,6 @@ class SandboxPolicy:
     enabled: bool = False
     writable_paths: tuple[str, ...] = ()
     deny_read_paths: tuple[str, ...] = DEFAULT_DENY_READ_PATHS
-    os_shell: str = "auto"  # "auto" | "off"
     fallback: str = "warn"  # "warn" | "deny" when no OS mechanism exists
     allow_escape: bool = True  # honor dangerously_skip_sandbox
     read_paths: tuple[str, ...] = ()
@@ -55,7 +70,6 @@ def resolve_sandbox_policy_from_config() -> SandboxPolicy:
         enabled=CFG.LLM_SANDBOX_ENABLED,
         writable_paths=tuple(CFG.LLM_SANDBOX_WRITABLE_PATHS),
         deny_read_paths=tuple(CFG.LLM_SANDBOX_DENY_READ_PATHS),
-        os_shell=CFG.LLM_SANDBOX_OS_SHELL,
         fallback=CFG.LLM_SANDBOX_FALLBACK,
         allow_escape=CFG.LLM_SANDBOX_ALLOW_ESCAPE_ENABLED,
     )
@@ -102,6 +116,11 @@ def resolved_writable_roots(policy: SandboxPolicy) -> tuple[str, ...]:
     create — or later write inside — the worktree it just asked for. It is
     not added to an explicit list: that list is the user's boundary, and a
     worktree outside it is refused with a message naming the setting.
+
+    The package caches and toolchain roots (``DEFAULT_CACHE_ROOTS``) join it
+    for the same reason: a contained shell that cannot write ``~/.npm`` turns
+    ``npm install`` into a failure, and the sandbox is meant to bound reach,
+    not to break the toolchain. A root this machine does not have is skipped.
     """
     if policy.writable_paths:
         roots = [resolve_real(p) for p in policy.writable_paths]
@@ -109,6 +128,11 @@ def resolved_writable_roots(policy: SandboxPolicy) -> tuple[str, ...]:
         roots = [
             resolve_real(os.getcwd()),
             resolve_real(CFG.LLM_WORKTREE_DIR),
+            *(
+                root
+                for root in (resolve_real(p) for p in DEFAULT_CACHE_ROOTS)
+                if os.path.isdir(root)
+            ),
         ]
     roots.append(resolve_real(tempfile.gettempdir()))
     if os.name == "posix":

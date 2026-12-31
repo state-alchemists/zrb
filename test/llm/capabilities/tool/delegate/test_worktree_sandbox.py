@@ -9,7 +9,10 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from zrb.llm.capabilities.sandbox import SandboxPolicy
-from zrb.llm.capabilities.sandbox.os_sandbox import SandboxUnavailableError
+from zrb.llm.capabilities.sandbox.os_sandbox import (
+    SandboxUnavailableError,
+    forget_fallback_warnings,
+)
 from zrb.llm.capabilities.tool.delegate import worktree
 from zrb.llm.capabilities.tool.delegate.worktree import (
     enter_worktree,
@@ -34,6 +37,7 @@ def _expected_worktree_path(repo: str, branch: str) -> str:
 @pytest.fixture(autouse=True)
 def isolated_home(monkeypatch):
     """Worktrees land under ~/.zrb/wt: never write into the developer's home."""
+    forget_fallback_warnings()
     with tempfile.TemporaryDirectory() as home:
         monkeypatch.setenv("HOME", home)
         yield home

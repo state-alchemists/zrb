@@ -19,6 +19,20 @@ from zrb.llm.capabilities.sandbox.seatbelt import create_sbpl
 
 ESCAPE_NOTE = "[NOTE] executed outside the sandbox (dangerously_skip_sandbox=true)"
 
+# Reasons already reported to the human. A machine with no OS mechanism says so
+# once per run instead of prefixing every command's output with the same line;
+# the system prompt states the same fact on every turn, for the model.
+_WARNED_FALLBACKS: set[str] = set()
+
+
+def forget_fallback_warnings() -> None:
+    """Report the next unavailable sandbox again.
+
+    For a process that runs more than one scenario — the test suite does — where
+    "once per run" would otherwise hide the note from every case after the first.
+    """
+    _WARNED_FALLBACKS.clear()
+
 
 class SandboxUnavailableError(Exception):
     """No OS sandbox mechanism is available and the policy demands one."""
@@ -48,7 +62,7 @@ def create_sandboxed_argv(
     ``policy.allow_escape`` is off.
     """
     plain = list(argv)
-    if not policy.enabled or policy.os_shell == "off":
+    if not policy.enabled:
         record_policy_decision(layer="sandbox", decision="disabled")
         return plain, None
     if skip:
@@ -71,12 +85,13 @@ def has_private_pid_namespace(policy: SandboxPolicy, skip: bool = False) -> bool
     """Whether the shell will run in bwrap's private PID namespace.
 
     True exactly when :func:`create_sandboxed_argv` selects the Linux bwrap
-    wrapper: sandbox enabled, shell wrapping on, bwrap installed, and no
-    requested escape. Background shells and timeout adoption assume host PIDs
-    and a lifetime independent of the sandbox; neither holds inside the
-    namespace, so callers refuse or disable those paths when this is true.
+    wrapper: the sandbox is on, bwrap is installed, and no escape was asked
+    for. The namespace is what the read-only root and the deny-read masks rest
+    on, and it also hides host PIDs — so a background start keeps its command
+    alive through a holder, and a timeout adopts the process group instead of
+    reporting a PID it cannot name.
     """
-    if skip or not policy.enabled or policy.os_shell == "off":
+    if skip or not policy.enabled:
         return False
     if platform.system() != "Linux":
         return False
@@ -87,11 +102,11 @@ def is_shell_sandbox_available(policy: SandboxPolicy) -> bool:
     """Whether a spawned command would be wrapped right now.
 
     Asks :func:`_wrap_for_platform`'s question before anything is spawned: the
-    sandbox is on, shell wrapping was not turned off, and the platform's own
-    mechanism (``sandbox-exec`` on Darwin, ``bwrap`` on Linux) is on PATH. False
-    on every other platform, where there is no mechanism to find.
+    sandbox is on, and the platform's own mechanism (``sandbox-exec`` on
+    Darwin, ``bwrap`` on Linux) is on PATH. False on every other platform,
+    where there is no mechanism to find.
     """
-    if not policy.enabled or policy.os_shell == "off":
+    if not policy.enabled:
         return False
     system = platform.system()
     if system == "Darwin":
@@ -142,6 +157,7 @@ def _wrap_with_bwrap(
 def _fallback(
     plain: list[str], policy: SandboxPolicy, reason: str
 ) -> tuple[list[str], str | None]:
+    """Run ``plain`` unwrapped, warning the human once per run."""
     if policy.fallback == "deny":
         record_policy_decision(
             layer="sandbox", decision="deny", reason=reason, fallback="deny"
@@ -150,7 +166,11 @@ def _fallback(
     record_policy_decision(
         layer="sandbox", decision="fallback", reason=reason, fallback="warn"
     )
+    if reason in _WARNED_FALLBACKS:
+        return plain, None
+    _WARNED_FALLBACKS.add(reason)
     return plain, (
         f"[WARNING] sandbox unavailable ({reason}); "
-        "the command ran WITHOUT OS-level isolation"
+        "the command ran WITHOUT OS-level isolation "
+        "(reported once per run of zrb)"
     )
