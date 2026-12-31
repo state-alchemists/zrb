@@ -120,25 +120,42 @@ def has_private_pid_namespace(policy: SandboxPolicy, skip: bool = False) -> bool
 def is_shell_sandbox_available(policy: SandboxPolicy) -> bool:
     """Whether a spawned command would be wrapped right now.
 
-    Asks :func:`_wrap_for_platform`'s question before anything is spawned: the
-    sandbox is on, and the platform's own mechanism (``sandbox-exec`` on
-    Darwin, ``bwrap`` on Linux) is on PATH. False on every other platform,
-    where there is no mechanism to find.
+    True unless this machine is known to have no working mechanism: a present
+    ``bwrap`` that no launch has tried yet counts as available.
+    :func:`shell_containment_state` is the finer answer, and the one the prompt
+    reads.
+    """
+    return shell_containment_state(policy) != "uncontained"
 
-    This is asked while the prompt is rendered, so it only looks. Whether a
-    found ``bwrap`` can really start a sandbox is settled by
-    :func:`is_bwrap_usable` immediately before a command is launched, never
-    here: executing whatever PATH resolves for the prompt would run an
-    unvetted binary on every turn, before any tool call was approved.
+
+def shell_containment_state(policy: SandboxPolicy) -> str:
+    """How much the shell wrap is known to contain, without executing anything.
+
+    ``"contained"`` once a launch proved the mechanism works here,
+    ``"uncontained"`` when there is no mechanism or a probe said it cannot
+    start one, and ``"unverified"`` when a mechanism is present and no launch
+    has tried it yet.
+
+    The prompt asks this every turn, so it reads only what earlier launches
+    left in :data:`_BWRAP_USABLE`. It never calls :func:`is_bwrap_usable`:
+    executing whatever PATH resolves while rendering the prompt would run an
+    unvetted binary before any tool call was approved.
     """
     if not policy.enabled:
-        return False
+        return "uncontained"
     system = platform.system()
     if system == "Darwin":
-        return shutil.which("sandbox-exec") is not None
-    if system == "Linux":
-        return shutil.which("bwrap") is not None
-    return False
+        # `sandbox-exec` ships with the system and needs no proof to be used.
+        return "contained" if shutil.which("sandbox-exec") else "uncontained"
+    if system != "Linux":
+        return "uncontained"
+    bwrap = shutil.which("bwrap")
+    if bwrap is None:
+        return "uncontained"
+    verdict = _BWRAP_USABLE.get(bwrap)
+    if verdict is None:
+        return "unverified"
+    return "contained" if verdict else "uncontained"
 
 
 # The prompt-side spelling of the question above (ADR-0034 names `-> bool`
