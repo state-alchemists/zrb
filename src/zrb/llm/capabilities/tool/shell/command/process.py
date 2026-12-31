@@ -52,10 +52,6 @@ async def start_background_shell(
     dangerously_skip_sandbox: bool,
 ) -> str:
     """Hand the command to the background registry and report its handle."""
-    if has_private_pid_namespace(
-        get_effective_sandbox_policy(), skip=dangerously_skip_sandbox
-    ):
-        return _create_background_pid_namespace_refusal()
     # lazy: zrb internal — keeps the background registry off the hot
     # path most Shell calls take (foreground, non-backgrounded).
     from zrb.llm.capabilities.tool.shell.background import get_shell_background_registry
@@ -89,8 +85,7 @@ async def wait_for_exit_or_adopt(
     is `MOVE_TIMEOUT` or `MOVE_CUT`, and either may have moved the process to
     the background (returning its handle) or left it where it is — see
     `_can_adopt` for which, and why. `allow_adopt` false keeps the process in
-    the foreground (a private PID namespace makes an adopted process
-    untrackable), so a timeout kills it instead.
+    the foreground, so a timeout kills it instead.
     """
     drain = _start_drain(
         process, stdout_cap, stderr_cap, on_chunk, drain_notices.append
@@ -224,10 +219,31 @@ def collect_pipe_statuses(temp_pid_file: str | None) -> list[int]:
     return []
 
 
+_HOLD_ARGV = (
+    "sh",
+    "-c",
+    '"$@"\n__zrb_code=$?\nwait\nexit $__zrb_code',
+    "sh",
+)
+"""Keeps the sandboxed process alive until everything it started has finished.
+
+A PID namespace is destroyed when its init exits, so a background command
+would die the moment its shell returned. `wait` holds the shell — PID 1's
+direct child — for as long as any child of it lives, and the saved status
+keeps the command's own exit code. `"$@"` is the real argv, so the holder
+does not care whether that argv is a shell, an interpreter (`node -e`,
+`ruby -e`) or a bare binary.
+"""
+
+
 def create_sandboxed_shell_argv(
-    shell: str, shell_flag: str, command: str, skip: bool
+    shell: str, shell_flag: str, command: str, skip: bool, hold: bool = False
 ) -> tuple[list[str], str | None]:
     """Wrap the shell invocation per the sandbox policy; return ``(argv, note)``.
+
+    With *hold*, a private PID namespace keeps the command alive after its
+    shell would have returned, which is what a ``Shell(background=True)``
+    daemon needs.
 
     Raises ``SandboxUnavailableError`` in fallback="deny" mode.
     """
@@ -235,7 +251,10 @@ def create_sandboxed_shell_argv(
     from zrb.llm.capabilities.sandbox import create_sandboxed_argv
 
     policy = get_effective_sandbox_policy()
-    return create_sandboxed_argv([shell, shell_flag, command], policy, skip=skip)
+    inner = [shell, shell_flag, command]
+    if hold and has_private_pid_namespace(policy, skip=skip):
+        inner = [*_HOLD_ARGV, *inner]
+    return create_sandboxed_argv(inner, policy, skip=skip)
 
 
 def collect_background_pids(
@@ -354,8 +373,10 @@ def _can_adopt(allow_adopt: bool = True) -> bool:
     """Whether a command may be moved out of the foreground.
 
     Adoption turned off (``LLM_SHELL_TIMEOUT_BACKGROUND_SECONDS`` is 0) leaves
-    nowhere to move it, and `allow_adopt` false says the sandbox makes it
-    untrackable. Nothing about the command itself rules it out: a delay that
+    nowhere to move it, and `allow_adopt` false says the caller wants the
+    command kept in the foreground. Nothing about the command itself rules it
+    out, and a private PID namespace does not either — the handle is the host
+    process the parent spawned: a delay that
     outlives its timeout is moved like any other process, since killing it would
     hand back neither the wait nor the work and would let the next command run
     early anyway.
@@ -467,18 +488,4 @@ def _create_wrapper(
         f"{report}"
         f"{pid_report}"
         f"exit $__code"
-    )
-
-
-def _create_background_pid_namespace_refusal() -> str:
-    """Model-facing refusal for a background shell inside a PID namespace."""
-    return (
-        "Command refused: background shells are unavailable while the Linux "
-        "sandbox gives each command its own PID namespace. The sandbox's "
-        "processes die when it exits, and the PIDs inside it are not host "
-        "PIDs, so a handle could not track or kill them. Run the command in "
-        "the foreground, or set "
-        f"{CFG.ENV_PREFIX}_LLM_SANDBOX_OS_SHELL=off to disable the OS sandbox "
-        "for shell commands. [SYSTEM SUGGESTION]: call Shell with "
-        "background=False."
     )

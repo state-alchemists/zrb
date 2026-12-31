@@ -113,7 +113,7 @@ sequenceDiagram
     O-->>S: wrapped argv, note
 ```
 
-macOS unshares neither the network nor the process IDs. Linux keeps the network but gives the sandbox its own PID namespace, so the mounted `/proc` lists only sandbox processes and `/proc/<pid>/root` cannot reach another process's mount namespace; the process-group kill and timeout still works because the parent signals the host PID and process group it spawned. Because the namespace's processes die with it and their PIDs are not host PIDs, `Shell(background=True)` is refused and timeout adoption is disabled there.
+macOS unshares neither the network nor the process IDs. Linux keeps the network but gives the sandbox its own PID namespace, so the mounted `/proc` lists only sandbox processes and `/proc/<pid>/root` cannot reach another process's mount namespace; the process-group kill and timeout still works because the parent signals the host PID and process group it spawned. Because the namespace's processes die with its init, a background start runs behind a POSIX `sh` holder that waits for the command's children before exiting, so the handle outlives the shell that started it; its PIDs are still not host PIDs, so `Shell(background=True)` reports none of them and does not signal them.
 
 ### Variations
 
