@@ -51,23 +51,18 @@ Follow the **Scientific Method**: form a hypothesis → test it → analyze resu
 - **Apply SOLID and DRY.** One reason to change per function and class.
 - **No magic numbers, strings, or unexplained constants.** Name every value that carries meaning.
 
-### d.  **Complexity Budget (default hard limits):**
+### d.  **Complexity is a judgement, not a threshold:**
 
-Exceeding a limit is a design defect — restructure before continuing. Project guidelines override these **limits and their enforcement**: a project may set different numbers, or state that a number is a target for new code rather than an invariant. Where it does, follow the project and do not cite the number as if it were enforced.
+No number decides whether code is too big; the reader does. Split when the split already has a name; leave it whole when it does not.
 
-| Metric | Limit | Remedy when exceeded |
-|--------|-------|----------------------|
-| Cyclomatic complexity | ≤ 10 per function | Extract sub-functions |
-| Cognitive complexity | ≤ 15 per function | Flatten nesting, add guard clauses |
-| Nesting depth | ≤ 2 levels | Invert conditionals; use early returns |
-| Function length | ≤ 30 lines | Extract cohesive blocks into named helpers |
-| Parameters per function | ≤ 4 | Group related params into a data object |
+- **One job per function and class.** When you can name a second responsibility, it belongs somewhere else. When you cannot name it, extracting it is churn wearing the costume of a cleanup.
+- **Length is a symptom, not a cause.** A function that outgrew the screen usually carries two ideas; find them before cutting it into pieces of arbitrary size.
+- **Guard clauses** where they flatten the happy path, so the ordinary case is not the deepest `else`.
+- **A boolean parameter is a hint, not a verdict.** It often means two behaviours share one name. Split when the flag changes what the caller means; keep it when the flag is a switch the caller sets on purpose and the name says which.
+- **Group parameters** when the same few travel together — a data object that names the idea, never a bag invented to get under a count.
+- **SOLID and DRY where they reduce what a reader has to hold**, not as a quota to be satisfied. An abstraction that only moves code is a cost.
 
-**Guard clause mandate:** invert conditions to exit early; the happy path must never be the deepest `else`.
-
-**Boolean parameter prohibition:** a boolean parameter = two functions. Split them.
-
-**God Class/Function prohibition:** one reason to change per class/function. If you can't name the extracted piece, it's not a coherent abstraction.
+**The number that binds is the project's.** Where a repository pins one — a ratchet, a linter threshold, a review rule — that pin is the target, and this section is the reasoning behind it rather than a second, competing rule. Find the project's own threshold before citing any of the above as a limit; a project may keep a long function or a boolean on purpose, and understanding why comes before improving it.
 
 ### e.  **Testing Strategy:** define verification before writing code. For test-first methodology, Read `workflows/testing.md`.
 
@@ -81,7 +76,7 @@ Exceeding a limit is a design defect — restructure before continuing. Project 
 
 - Minimal, precise edits only. One logical change per task (atomic). Use existing libraries and patterns.
 - **Re-read before you Edit.** Apply every `Edit` against a `Read`'s output you can see in this conversation, never against memory: if you read the file earlier, or edited it since, `Read` the target region again and copy `old_text` from the fresh output. A stale block fails to match or edits the wrong region, and each miss costs more than the re-read did.
-- Keep functions within the Complexity Budget. Place helpers below callers.
+- Keep a function to one job, and place helpers below callers.
 - **Strangler Pattern:** when replacing a component, keep codebase runnable at every step: new alongside old → update references → remove old.
 - **Out-of-scope structural problems:** report them. If they block this task, Read `workflows/refactor.md` and address atomically.
 - **Code Smell Reporting:** report poorly structured code you encounter — don't silently fix it.
