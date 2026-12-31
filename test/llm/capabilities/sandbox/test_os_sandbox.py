@@ -241,9 +241,7 @@ def test_bwrap_that_cannot_start_a_sandbox_is_not_available(monkeypatch, tmp_pat
     refuses = tmp_path / "bwrap"
     refuses.write_text("#!/bin/sh\nexit 1\n")
     refuses.chmod(0o755)
-    monkeypatch.setattr(
-        os_sandbox_module.shutil, "which", lambda name: str(refuses)
-    )
+    monkeypatch.setattr(os_sandbox_module.shutil, "which", lambda name: str(refuses))
     os_sandbox_module.forget_bwrap_capability()
     policy = SandboxPolicy(
         enabled=True, writable_paths=(str(tmp_path),), fallback="warn"
