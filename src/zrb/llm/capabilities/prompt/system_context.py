@@ -14,7 +14,7 @@ from typing import Any
 
 from zrb.context.any_context import AnyContext
 from zrb.llm.capabilities.prompt.live_context.context import LIVE_CONTEXT_ANCHOR
-from zrb.llm.capabilities.sandbox.os_sandbox import shell_sandbox_available
+from zrb.llm.capabilities.sandbox.os_sandbox import shell_containment_state
 from zrb.llm.capabilities.sandbox.policy import resolved_writable_roots
 from zrb.llm.capabilities.sandbox.state import get_effective_sandbox_policy
 
@@ -278,9 +278,17 @@ def _format_sandbox_line() -> str | None:
             "- Sandbox: none — file writes and shell commands take effect on this "
             "machine directly and are not contained."
         )
-    if shell_sandbox_available(policy):
+    state = shell_containment_state(policy)
+    if state == "contained":
         return None
     roots = ", ".join(resolved_writable_roots(policy))
+    if state == "unverified":
+        return (
+            "- Sandbox: files contained, shell commands unproven — Write, Edit, RM "
+            f"and MV may only touch {roots}. No shell command has run under the "
+            "wrap on this machine yet, so treat a shell command as reaching the "
+            "machine directly until one reports otherwise."
+        )
     return (
         "- Sandbox: files contained, shell commands not — Write, Edit, RM and MV "
         f"may only touch {roots}. Shell runs commands directly on this machine, "
