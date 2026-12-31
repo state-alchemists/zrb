@@ -61,29 +61,13 @@ class TestSystemContext:
         received = []
 
         with patch(
-            "zrb.llm.capabilities.prompt.system_context.shell_containment_state",
-            return_value="contained",
+            "zrb.llm.capabilities.prompt.system_context.shell_sandbox_available",
+            return_value=True,
         ):
             with sandbox_policy(SandboxPolicy(enabled=True)):
                 system_context(ctx, "test", lambda c, p: received.append(p) or "ok")
 
         assert "Sandbox" not in received[0]
-
-    def test_system_context_says_shell_commands_are_unproven_before_any_run(self):
-        "A mechanism nothing has tried yet is not proof: the line says so."
-        ctx = MagicMock(spec=AnyContext)
-        received = []
-
-        with patch(
-            "zrb.llm.capabilities.prompt.system_context.shell_containment_state",
-            return_value="unverified",
-        ):
-            with sandbox_policy(SandboxPolicy(enabled=True)):
-                system_context(ctx, "test", lambda c, p: received.append(p) or "ok")
-
-        line = received[0]
-        assert "files contained, shell commands unproven" in line
-        assert "Sandbox: none" not in line
 
     def test_system_context_says_files_are_contained_and_shell_commands_are_not(self):
         "Where no mechanism exists, the file tools are held, `Shell` is not, and it says so."
@@ -91,8 +75,8 @@ class TestSystemContext:
         received = []
 
         with patch(
-            "zrb.llm.capabilities.prompt.system_context.shell_containment_state",
-            return_value="uncontained",
+            "zrb.llm.capabilities.prompt.system_context.shell_sandbox_available",
+            return_value=False,
         ):
             with sandbox_policy(SandboxPolicy(enabled=True)):
                 system_context(ctx, "test", lambda c, p: received.append(p) or "ok")
