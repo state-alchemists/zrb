@@ -127,6 +127,26 @@ def _is_trusted_cache_root(root: str) -> bool:
     )
 
 
+def _usable_cache_root(path: str) -> str | None:
+    """The resolved cache root to grant, creating it when the tool has not yet.
+
+    A package manager that has never run has no `~/.npm`, and a root that is
+    absent cannot be bound: the first `npm install` inside the sandbox would be
+    refused the one directory it exists to write. Creating a standard
+    toolchain's cache directory is the only write this function does, and it is
+    the write the tool would have made itself. A path that resolves outside home
+    and temp, or cannot be created, is skipped.
+    """
+    root = resolve_real(path)
+    if not _is_trusted_cache_root(root):
+        return None
+    try:
+        os.makedirs(root, exist_ok=True)
+    except OSError:
+        return None
+    return root if os.path.isdir(root) else None
+
+
 def resolved_writable_roots(policy: SandboxPolicy) -> tuple[str, ...]:
     """Realpath'd roots a tool call may write under.
 
@@ -147,9 +167,9 @@ def resolved_writable_roots(policy: SandboxPolicy) -> tuple[str, ...]:
     failure, and the sandbox is meant to bound reach, not to break the
     toolchain. Only caches: a directory the shell can write is a directory it
     can plant a file in, so nothing on ``PATH`` and no application state is
-    automatic. A root this machine does not have is skipped, and so is one that
-    resolves outside home and temp — ``~/.cache -> /`` must not hand the
-    filesystem over.
+    automatic. A root this machine has not created yet is created, so a first
+    `npm install` has somewhere to write, and one that resolves outside home and
+    temp — ``~/.cache -> /`` must not hand the filesystem over — is skipped.
     """
     if policy.writable_paths:
         roots = [resolve_real(p) for p in policy.writable_paths]
@@ -159,8 +179,8 @@ def resolved_writable_roots(policy: SandboxPolicy) -> tuple[str, ...]:
             resolve_real(CFG.LLM_WORKTREE_DIR),
             *(
                 root
-                for root in (resolve_real(p) for p in DEFAULT_CACHE_ROOTS)
-                if os.path.isdir(root) and _is_trusted_cache_root(root)
+                for root in (_usable_cache_root(p) for p in DEFAULT_CACHE_ROOTS)
+                if root is not None
             ),
         ]
     roots.append(resolve_real(tempfile.gettempdir()))

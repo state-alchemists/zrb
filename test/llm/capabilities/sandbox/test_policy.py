@@ -137,15 +137,22 @@ def test_auto_writable_roots_include_the_caches_a_build_writes_to(
     )
 
 
-def test_a_cache_root_this_machine_lacks_is_skipped(monkeypatch, tmp_path):
-    """The sandbox cannot create the directory it would need to write to."""
-    absent = tmp_path / "never-used-toolchain"
+def test_a_cache_root_this_machine_lacks_is_created_before_binding(
+    monkeypatch, tmp_path
+):
+    """A first `npm install` has no `~/.npm`, and an absent root cannot be bound.
+
+    The directory a standard toolchain keeps its cache in is the one write this
+    function makes, because the tool would have made it itself.
+    """
+    absent = tmp_path / "never-used-toolchain" / "cache"
     monkeypatch.setattr(
         "zrb.llm.capabilities.sandbox.policy.DEFAULT_CACHE_ROOTS", (str(absent),)
     )
-    assert os.path.realpath(str(absent)) not in resolved_writable_roots(
+    assert os.path.realpath(str(absent)) in resolved_writable_roots(
         SandboxPolicy(enabled=True)
     )
+    assert absent.is_dir()
 
 
 def test_auto_writable_roots_hold_no_path_directory_and_no_app_state():
