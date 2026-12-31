@@ -117,8 +117,8 @@ def _is_trusted_cache_root(root: str) -> bool:
     ``realpath`` follows symlinks, so ``~/.cache -> /`` would otherwise make the
     whole filesystem writable once bwrap has bound it. An automatic root stays
     strictly inside the home directory or the temp dir and never sits at a mount
-    root: a cache that resolves anywhere else is one the user names in
-    ``ZRB_LLM_SANDBOX_WRITABLE_PATHS``.
+    root: a cache that resolves anywhere else is one the user names in the
+    writable-paths setting.
     """
     if os.path.dirname(root) == root:
         return False
