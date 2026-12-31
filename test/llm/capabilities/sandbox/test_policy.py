@@ -148,6 +148,20 @@ def test_a_cache_root_this_machine_lacks_is_skipped(monkeypatch, tmp_path):
     )
 
 
+def test_auto_writable_roots_hold_no_path_directory_and_no_app_state():
+    """An automatic writable root is somewhere a file can be planted and run.
+
+    `~/.local`, `~/.cargo` and `~/.rustup` all carry `bin` directories on the
+    usual `PATH`, so they are not automatic: a deployment that needs them says
+    so in `ZRB_LLM_SANDBOX_WRITABLE_PATHS`.
+    """
+    from zrb.llm.capabilities.sandbox.policy import DEFAULT_CACHE_ROOTS
+
+    names = {os.path.expanduser(root) for root in DEFAULT_CACHE_ROOTS}
+    for excluded in ("~/.local", "~/.cargo", "~/.rustup"):
+        assert os.path.expanduser(excluded) not in names
+
+
 def test_an_explicit_writable_list_gets_no_cache_roots(monkeypatch, tmp_path):
     """An explicit list is the user's boundary, so the caches stay out of it."""
     cache = tmp_path / ".npm"

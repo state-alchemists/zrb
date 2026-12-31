@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import pytest
 
+from zrb.llm.contracts.shared import ambient_state
+
 from zrb.llm.capabilities.sandbox import (
     ESCAPE_NOTE,
     SandboxPolicy,
@@ -81,6 +83,7 @@ def test_linux_wraps_with_bwrap(monkeypatch, tmp_path):
     monkeypatch.setattr(
         os_sandbox_module.shutil, "which", lambda name: "/usr/bin/bwrap"
     )
+    monkeypatch.setattr(os_sandbox_module, "_bwrap_can_start", lambda bwrap: True)
     policy = SandboxPolicy(enabled=True, writable_paths=(str(tmp_path),))
     argv, note = _call(policy)
     assert argv[0] == "/usr/bin/bwrap"
@@ -166,6 +169,7 @@ def test_private_pid_namespace_needs_linux_bwrap_and_an_enabled_policy(monkeypat
     monkeypatch.setattr(
         os_sandbox_module.shutil, "which", lambda name: "/usr/bin/bwrap"
     )
+    monkeypatch.setitem(os_sandbox_module._BWRAP_USABLE, "/usr/bin/bwrap", True)
 
     assert has_private_pid_namespace(SandboxPolicy(enabled=True)) is True
 
@@ -197,12 +201,51 @@ def test_shell_sandbox_available_follows_the_wrapping_question(monkeypatch):
     monkeypatch.setattr(
         os_sandbox_module.shutil, "which", lambda name: "/usr/bin/bwrap"
     )
+    monkeypatch.setitem(os_sandbox_module._BWRAP_USABLE, "/usr/bin/bwrap", True)
 
     assert shell_sandbox_available(SandboxPolicy(enabled=True)) is True
     assert shell_sandbox_available(SandboxPolicy(enabled=False)) is False
 
     monkeypatch.setattr(os_sandbox_module.shutil, "which", lambda name: None)
     assert shell_sandbox_available(SandboxPolicy(enabled=True)) is False
+
+
+def test_the_fallback_warning_repeats_for_a_new_session(monkeypatch, tmp_path):
+    """Once per session, not once per process: a new conversation hears it again."""
+    _patch_platform(monkeypatch, "Windows")
+    policy = SandboxPolicy(
+        enabled=True, writable_paths=(str(tmp_path),), fallback="warn"
+    )
+    assert _call(policy)[1] is not None
+    assert _call(policy)[1] is None
+
+    token = ambient_state.current_chat_session_id.set("another-session")
+    try:
+        assert _call(policy)[1] is not None
+    finally:
+        ambient_state.current_chat_session_id.reset(token)
+
+
+def test_bwrap_that_cannot_start_a_sandbox_is_not_available(monkeypatch, tmp_path):
+    """Installed is not usable: a container with namespaces off has the binary.
+
+    The prompt must not claim containment the wrapper cannot deliver, and the
+    command must take the configured fallback rather than fail.
+    """
+    _patch_platform(monkeypatch, "Linux")
+    monkeypatch.setattr(
+        os_sandbox_module.shutil, "which", lambda name: "/usr/bin/bwrap"
+    )
+    monkeypatch.setitem(os_sandbox_module._BWRAP_USABLE, "/usr/bin/bwrap", False)
+    policy = SandboxPolicy(
+        enabled=True, writable_paths=(str(tmp_path),), fallback="warn"
+    )
+
+    assert shell_sandbox_available(policy) is False
+    assert has_private_pid_namespace(policy) is False
+    argv, note = _call(policy)
+    assert argv == PLAIN
+    assert note is not None and "cannot create the namespaces" in note
 
 
 def test_shell_sandbox_available_is_false_where_no_mechanism_exists(monkeypatch):

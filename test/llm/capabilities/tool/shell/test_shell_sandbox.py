@@ -82,6 +82,10 @@ async def test_run_shell_command_cwd_does_not_widen_the_sandbox(monkeypatch, tmp
         "shutil.which",
         lambda name, *a, **k: "/usr/bin/bwrap" if name == "bwrap" else real_which(name),
     )
+    monkeypatch.setattr(
+        "zrb.llm.capabilities.sandbox.os_sandbox._bwrap_can_start",
+        lambda bwrap: True,
+    )
     spawned: list[list[str]] = []
 
     async def _capture(argv, cwd):

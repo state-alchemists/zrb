@@ -28,11 +28,10 @@ DEFAULT_DENY_READ_PATHS: tuple[str, ...] = DEFAULT_LLM_SANDBOX_DENY_READ_PATHS
 DEFAULT_CACHE_ROOTS: tuple[str, ...] = (
     "~/.cache",
     "~/.npm",
-    "~/.cargo",
-    "~/.gradle",
-    "~/.m2",
-    "~/.local",
-    "~/.rustup",
+    "~/.cargo/registry",
+    "~/.cargo/git",
+    "~/.gradle/caches",
+    "~/.m2/repository",
 )
 
 
@@ -117,10 +116,12 @@ def resolved_writable_roots(policy: SandboxPolicy) -> tuple[str, ...]:
     not added to an explicit list: that list is the user's boundary, and a
     worktree outside it is refused with a message naming the setting.
 
-    The package caches and toolchain roots (``DEFAULT_CACHE_ROOTS``) join it
-    for the same reason: a contained shell that cannot write ``~/.npm`` turns
-    ``npm install`` into a failure, and the sandbox is meant to bound reach,
-    not to break the toolchain. A root this machine does not have is skipped.
+    The package caches (``DEFAULT_CACHE_ROOTS``) join it for the same reason: a
+    contained shell that cannot write ``~/.npm`` turns ``npm install`` into a
+    failure, and the sandbox is meant to bound reach, not to break the
+    toolchain. Only caches: a directory the shell can write is a directory it
+    can plant a file in, so nothing on ``PATH`` and no application state is
+    automatic. A root this machine does not have is skipped.
     """
     if policy.writable_paths:
         roots = [resolve_real(p) for p in policy.writable_paths]
