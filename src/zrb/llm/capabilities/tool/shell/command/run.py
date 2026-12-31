@@ -122,8 +122,9 @@ async def run_shell_command(
     with ``background=True`` (or let it time out) and wait with
     ``MonitorProcess(handle, wait=N)``. Never ``sleep`` or loop in the shell
     to wait: it blocks you, and a sleep past the timeout only buys a handle.
-    Under the Linux PID-namespace sandbox, background shells are refused and
-    a timed-out command is killed instead.
+    Under the Linux PID-namespace sandbox both still work, but a child a
+    command leaves behind dies with the shell, and background PIDs are not
+    reported: those pids are namespace pids, not host ones.
     """
     cwd = _resolve_shell_cwd(cwd)
     record_named_temp_paths(command)

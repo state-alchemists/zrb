@@ -12,6 +12,8 @@ import psutil
 import pytest
 
 from zrb.config.config import CFG
+from zrb.llm.capabilities.sandbox import SandboxPolicy
+from zrb.llm.capabilities.sandbox.state import sandbox_policy
 from zrb.llm.capabilities.tool.shell import capture as capture_mod
 from zrb.llm.capabilities.tool.shell import run_shell_command
 from zrb.llm.capabilities.tool.shell.background import get_shell_background_registry
@@ -113,9 +115,13 @@ async def test_run_shell_command_reports_background_pids():
     # A backgrounded process that outlives the shell is reported so the agent
     # can track it, and left running. It holds the output pipes open, yet the
     # call returns once the shell exits instead of running into the timeout.
-    # Uses the default (POSIX) shell where PID tracking applies.
+    # Uses the default (POSIX) shell where PID tracking applies, with the
+    # sandbox off: under a private PID namespace those pids are namespace pids,
+    # not host ones, so discovery is off there and this test is about the
+    # launcher that has no namespace.
     start = time.monotonic()
-    res = await run_shell_command("sleep 30 & echo started", timeout=4)
+    with sandbox_policy(SandboxPolicy(enabled=False)):
+        res = await run_shell_command("sleep 30 & echo started", timeout=4)
     elapsed = time.monotonic() - start
     pids = [
         int(p) for p in re.findall(r"Background PIDs: ([\d, ]+)", res)[0].split(",")
@@ -132,7 +138,11 @@ async def test_run_shell_command_reports_background_pids():
 @pytest.mark.skipif(os.name != "posix", reason="background shell syntax is POSIX-only")
 @pytest.mark.asyncio
 async def test_run_shell_command_reports_discarded_background_output():
-    res = await run_shell_command("(sleep 5; echo LATE) &", timeout=10)
+    # The late writer only exists because nothing reaps it: under a private PID
+    # namespace the child dies with the shell, so there is nothing left to
+    # report. This test is about the unwrapped launcher, which leaves it alive.
+    with sandbox_policy(SandboxPolicy(enabled=False)):
+        res = await run_shell_command("(sleep 5; echo LATE) &", timeout=10)
 
     assert "[zrb] output not fully captured" in res
     assert "Exit Code: 0" in res
