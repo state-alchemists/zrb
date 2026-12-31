@@ -111,9 +111,11 @@ class _ShellBackgroundRegistry:
             owner_session_id=get_current_chat_session_id(),
             ui=get_current_ui(),
             description_given=bool(description),
+            # A note about the launch, not output the command wrote: feeding it
+            # into `stderr_cap` would count it in the retained output the model
+            # polls as a delta, and blame the command for it.
+            sandbox_note=sandbox_note or "",
         )
-        if sandbox_note:
-            bp.stderr_cap.feed(f"{sandbox_note}\n")
         return self._register(bp)
 
     async def adopt(
@@ -211,6 +213,12 @@ class _ShellBackgroundRegistry:
         if bp.returncode is not None:
             bp.ending_seen = True
         lines = [f"Process: {bp.description}", f"Status: {format_status_line(bp)}"]
+        # A note about the launch, said once and outside the captured streams:
+        # the command did not write it, so it is not part of its output nor of
+        # the delta a later read reports.
+        if bp.sandbox_note:
+            lines.append(bp.sandbox_note)
+            bp.sandbox_note = ""
         lines.extend(format_output_lines(bp, full))
         truncation_note = format_truncation_note(bp.stdout_cap, bp.stderr_cap)
         if truncation_note:

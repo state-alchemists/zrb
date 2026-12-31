@@ -122,10 +122,14 @@ def is_shell_sandbox_available(policy: SandboxPolicy) -> bool:
 
     Asks :func:`_wrap_for_platform`'s question before anything is spawned: the
     sandbox is on, and the platform's own mechanism (``sandbox-exec`` on
-    Darwin, ``bwrap`` on Linux) is present *and able to start* — a bwrap that
-    cannot create its namespaces is as unavailable as a missing one, and the
-    prompt must not claim containment it does not have. False on every other
-    platform, where there is no mechanism to find.
+    Darwin, ``bwrap`` on Linux) is on PATH. False on every other platform,
+    where there is no mechanism to find.
+
+    This is asked while the prompt is rendered, so it only looks. Whether a
+    found ``bwrap`` can really start a sandbox is settled by
+    :func:`is_bwrap_usable` immediately before a command is launched, never
+    here: executing whatever PATH resolves for the prompt would run an
+    unvetted binary on every turn, before any tool call was approved.
     """
     if not policy.enabled:
         return False
@@ -133,7 +137,7 @@ def is_shell_sandbox_available(policy: SandboxPolicy) -> bool:
     if system == "Darwin":
         return shutil.which("sandbox-exec") is not None
     if system == "Linux":
-        return is_bwrap_usable()
+        return shutil.which("bwrap") is not None
     return False
 
 

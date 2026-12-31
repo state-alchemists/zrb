@@ -63,6 +63,7 @@ class BackgroundProcess:
     wake_sent: bool = False
     pipe_stages: list[int] = field(default_factory=list)
     pid_file: str = ""
+    sandbox_note: str = ""
     stdout_read_chars: int = 0
     stderr_read_chars: int = 0
     read_seen: bool = False

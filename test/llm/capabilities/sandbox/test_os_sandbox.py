@@ -200,13 +200,6 @@ def test_shell_sandbox_available_follows_the_wrapping_question(monkeypatch):
     monkeypatch.setattr(
         os_sandbox_module.shutil, "which", lambda name: "/usr/bin/bwrap"
     )
-    # Installed answers yes here; the probe is the next test's subject.
-    monkeypatch.setattr(
-        os_sandbox_module,
-        "is_bwrap_usable",
-        lambda bwrap=None: (bwrap or os_sandbox_module.shutil.which("bwrap"))
-        is not None,
-    )
 
     assert shell_sandbox_available(SandboxPolicy(enabled=True)) is True
     assert shell_sandbox_available(SandboxPolicy(enabled=False)) is False
@@ -246,11 +239,12 @@ def test_only_the_current_session_remembers_its_warning(monkeypatch, tmp_path):
             ambient_state.current_chat_session_id.reset(token)
 
 
-def test_bwrap_that_cannot_start_a_sandbox_is_not_available(monkeypatch, tmp_path):
+def test_bwrap_that_cannot_start_falls_back_at_the_launch(monkeypatch, tmp_path):
     """Installed is not usable: a container with namespaces off has the binary.
 
-    The prompt must not claim containment the wrapper cannot deliver, and the
-    command must take the configured fallback rather than fail.
+    The prompt only sees the binary on PATH, because rendering the prompt must
+    not execute anything. The launch is what finds out it cannot sandbox, and
+    takes the configured fallback rather than failing the command.
     """
     _patch_platform(monkeypatch, "Linux")
     refuses = tmp_path / "bwrap"
@@ -262,11 +256,23 @@ def test_bwrap_that_cannot_start_a_sandbox_is_not_available(monkeypatch, tmp_pat
         enabled=True, writable_paths=(str(tmp_path),), fallback="warn"
     )
 
-    assert shell_sandbox_available(policy) is False
+    assert shell_sandbox_available(policy) is True
     assert has_private_pid_namespace(policy) is False
     argv, note = _call(policy)
     assert argv == PLAIN
     assert note is not None and "cannot create the namespaces" in note
+
+
+def test_the_prompt_looks_and_does_not_probe(monkeypatch):
+    """Rendering the prompt must not execute a PATH-resolved binary."""
+    _patch_platform(monkeypatch, "Linux")
+    monkeypatch.setattr(
+        os_sandbox_module.shutil, "which", lambda name: "/usr/bin/bwrap"
+    )
+    monkeypatch.setattr(os_sandbox_module, "is_bwrap_usable", lambda bwrap=None: False)
+
+    # A probe would answer no; looking at PATH alone answers yes.
+    assert shell_sandbox_available(SandboxPolicy(enabled=True)) is True
 
 
 def test_shell_sandbox_available_is_false_where_no_mechanism_exists(monkeypatch):
