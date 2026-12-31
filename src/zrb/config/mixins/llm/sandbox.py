@@ -46,7 +46,6 @@ class LLMSandboxMixin:
 
     def __init__(self):
         self.DEFAULT_LLM_SANDBOX_ENABLED: str = "true"
-        self.DEFAULT_LLM_SANDBOX_OS_SHELL: str = "off"
         self.DEFAULT_LLM_SANDBOX_WRITABLE_PATHS: str = ""
         self.DEFAULT_LLM_SANDBOX_DENY_READ_PATHS: str = path_list_join(
             DEFAULT_LLM_SANDBOX_DENY_READ_PATHS
@@ -59,24 +58,11 @@ class LLMSandboxMixin:
         to_boolean,
         serialize=on_off,
         doc=(
-            "Master switch for the LLM tool sandbox. On by default, so the "
-            "filesystem gate contains the file tools (Write, Edit, RM, MV and "
-            "unvetted tools) without any setup; the spawned-command wrapper is "
-            "a separate choice, and LLM_SANDBOX_OS_SHELL decides whether "
-            "commands are wrapped too."
-        ),
-    )
-
-    LLM_SANDBOX_OS_SHELL = EnvField(
-        doc=(
-            "OS-level shell sandboxing mode:\n"
-            "- 'off' (default): keeps only the Python-level filesystem gate, so "
-            "spawned commands run exactly as they always have. bwrap's private "
-            "PID namespace would otherwise refuse Shell(background=True) and "
-            "kill a command that outruns its timeout instead of backgrounding "
-            "it.\n"
-            "- 'auto': also wraps shell commands with sandbox-exec (macOS) or "
-            "bwrap (Linux) when available."
+            "The LLM tool sandbox, on by default. One switch for both layers: "
+            "the filesystem gate contains the file tools (Write, Edit, RM, MV "
+            "and unvetted tools), and spawned commands are wrapped in the "
+            "platform's OS sandbox (sandbox-exec on macOS, bwrap on Linux). "
+            "Where no mechanism exists, LLM_SANDBOX_FALLBACK decides."
         ),
     )
 
@@ -85,10 +71,16 @@ class LLMSandboxMixin:
         serialize=path_list_join,
         doc=(
             "Colon-separated (semicolon on Windows) directories LLM tool "
-            "calls may write to. Empty "
-            "(default) means automatic: the current working directory, the "
-            "system temp directory, and LLM_WORKTREE_DIR. An explicit list is "
-            "exact; add the worktree directory there to use worktrees."
+            "calls may write to. Empty (default) means automatic: the current "
+            "working directory, LLM_WORKTREE_DIR, the system temp directory, "
+            "and the package caches this machine has under the home directory "
+            "(~/.cache, ~/.npm, ~/.cargo/registry, ~/.cargo/git, "
+            "~/.gradle/caches, ~/.m2/repository), so builds and installs keep "
+            "working. Caches only: no directory on PATH and no application "
+            "state is writable automatically, because a file planted in one of "
+            "those runs later. An "
+            "explicit list is exact; add the worktree directory there to use "
+            "worktrees."
         ),
     )
 

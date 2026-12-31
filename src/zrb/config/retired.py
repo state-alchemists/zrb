@@ -5,6 +5,11 @@ replacement settings omit the environment prefix.
 """
 
 RETIRED_SETTINGS: dict[str, str] = {
+    # 4.24.0: one switch covers file tools and spawned commands alike.
+    "LLM_SANDBOX_OS_SHELL": (
+        "the sandbox now contains file tools and wraps shell commands with "
+        "one switch; LLM_SANDBOX_ENABLED decides both"
+    ),
     # After 4.17.1: the judge forks the turn, and a provider cache belongs to
     # one model.
     "LLM_FINISH_NUDGE_MODEL": "nothing: the judge runs on the turn's model",

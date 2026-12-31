@@ -15,6 +15,7 @@ from zrb.llm.capabilities.sandbox import os_sandbox as os_sandbox_module
 from zrb.llm.capabilities.sandbox import (
     shell_sandbox_available,
 )
+from zrb.llm.contracts.shared import ambient_state
 
 PLAIN = ["bash", "-c", "echo hi"]
 
@@ -27,16 +28,28 @@ def _patch_platform(monkeypatch, system):
     monkeypatch.setattr(os_sandbox_module.platform, "system", lambda: system)
 
 
+@pytest.fixture(autouse=True)
+def fresh_fallback_warning():
+    """A run reports a missing mechanism once; every case here is its own run."""
+    os_sandbox_module.forget_fallback_warnings()
+    yield
+    os_sandbox_module.forget_fallback_warnings()
+
+
+def test_a_missing_mechanism_is_reported_once_per_run(monkeypatch):
+    """A machine that cannot sandbox says so once, not on every command."""
+    _patch_platform(monkeypatch, "Windows")
+    first_note = _call(SandboxPolicy(enabled=True))[1]
+    assert first_note is not None
+    assert "sandbox unavailable" in first_note
+    assert _call(SandboxPolicy(enabled=True))[1] is None
+    os_sandbox_module.forget_fallback_warnings()
+    assert _call(SandboxPolicy(enabled=True))[1] is not None
+
+
 def test_disabled_policy_is_passthrough(monkeypatch):
     _patch_platform(monkeypatch, "Darwin")
     argv, note = _call(SandboxPolicy(enabled=False))
-    assert argv == PLAIN
-    assert note is None
-
-
-def test_os_shell_off_is_passthrough(monkeypatch):
-    _patch_platform(monkeypatch, "Darwin")
-    argv, note = _call(SandboxPolicy(enabled=True, os_shell="off"))
     assert argv == PLAIN
     assert note is None
 
@@ -69,6 +82,7 @@ def test_linux_wraps_with_bwrap(monkeypatch, tmp_path):
     monkeypatch.setattr(
         os_sandbox_module.shutil, "which", lambda name: "/usr/bin/bwrap"
     )
+    monkeypatch.setattr(os_sandbox_module, "is_bwrap_usable", lambda bwrap=None: True)
     policy = SandboxPolicy(enabled=True, writable_paths=(str(tmp_path),))
     argv, note = _call(policy)
     assert argv[0] == "/usr/bin/bwrap"
@@ -154,6 +168,7 @@ def test_private_pid_namespace_needs_linux_bwrap_and_an_enabled_policy(monkeypat
     monkeypatch.setattr(
         os_sandbox_module.shutil, "which", lambda name: "/usr/bin/bwrap"
     )
+    monkeypatch.setattr(os_sandbox_module, "is_bwrap_usable", lambda bwrap=None: True)
 
     assert has_private_pid_namespace(SandboxPolicy(enabled=True)) is True
 
@@ -165,7 +180,7 @@ def test_private_pid_namespace_is_off_without_bwrap(monkeypatch):
     assert has_private_pid_namespace(SandboxPolicy(enabled=True)) is False
 
 
-def test_private_pid_namespace_is_off_off_linux_or_when_shell_wrapping_is_off(
+def test_private_pid_namespace_needs_bwrap_on_linux_with_the_sandbox_on(
     monkeypatch,
 ):
     monkeypatch.setattr(
@@ -176,9 +191,6 @@ def test_private_pid_namespace_is_off_off_linux_or_when_shell_wrapping_is_off(
 
     _patch_platform(monkeypatch, "Linux")
     assert has_private_pid_namespace(SandboxPolicy(enabled=False)) is False
-    assert (
-        has_private_pid_namespace(SandboxPolicy(enabled=True, os_shell="off")) is False
-    )
     assert has_private_pid_namespace(SandboxPolicy(enabled=True), skip=True) is False
 
 
@@ -190,11 +202,77 @@ def test_shell_sandbox_available_follows_the_wrapping_question(monkeypatch):
     )
 
     assert shell_sandbox_available(SandboxPolicy(enabled=True)) is True
-    assert shell_sandbox_available(SandboxPolicy(enabled=True, os_shell="off")) is False
     assert shell_sandbox_available(SandboxPolicy(enabled=False)) is False
 
     monkeypatch.setattr(os_sandbox_module.shutil, "which", lambda name: None)
     assert shell_sandbox_available(SandboxPolicy(enabled=True)) is False
+
+
+def test_the_fallback_warning_repeats_for_a_new_session(monkeypatch, tmp_path):
+    """Once per session, not once per process: a new conversation hears it again."""
+    _patch_platform(monkeypatch, "Windows")
+    policy = SandboxPolicy(
+        enabled=True, writable_paths=(str(tmp_path),), fallback="warn"
+    )
+    assert _call(policy)[1] is not None
+    assert _call(policy)[1] is None
+
+    token = ambient_state.current_chat_session_id.set("another-session")
+    try:
+        assert _call(policy)[1] is not None
+    finally:
+        ambient_state.current_chat_session_id.reset(token)
+
+
+def test_only_the_current_session_remembers_its_warning(monkeypatch, tmp_path):
+    """A long-running server holds the active session, not every id it served."""
+    _patch_platform(monkeypatch, "Windows")
+    policy = SandboxPolicy(
+        enabled=True, writable_paths=(str(tmp_path),), fallback="warn"
+    )
+
+    for session in ("first", "second", "first"):
+        token = ambient_state.current_chat_session_id.set(session)
+        try:
+            assert _call(policy)[1] is not None
+        finally:
+            ambient_state.current_chat_session_id.reset(token)
+
+
+def test_bwrap_that_cannot_start_falls_back_at_the_launch(monkeypatch, tmp_path):
+    """Installed is not usable: a container with namespaces off has the binary.
+
+    The prompt only sees the binary on PATH, because rendering the prompt must
+    not execute anything. The launch is what finds out it cannot sandbox, and
+    takes the configured fallback rather than failing the command.
+    """
+    _patch_platform(monkeypatch, "Linux")
+    refuses = tmp_path / "bwrap"
+    refuses.write_text("#!/bin/sh\nexit 1\n")
+    refuses.chmod(0o755)
+    monkeypatch.setattr(os_sandbox_module.shutil, "which", lambda name: str(refuses))
+    os_sandbox_module.forget_bwrap_capability()
+    policy = SandboxPolicy(
+        enabled=True, writable_paths=(str(tmp_path),), fallback="warn"
+    )
+
+    assert shell_sandbox_available(policy) is True
+    assert has_private_pid_namespace(policy) is False
+    argv, note = _call(policy)
+    assert argv == PLAIN
+    assert note is not None and "cannot create the namespaces" in note
+
+
+def test_the_prompt_looks_and_does_not_probe(monkeypatch):
+    """Rendering the prompt must not execute a PATH-resolved binary."""
+    _patch_platform(monkeypatch, "Linux")
+    monkeypatch.setattr(
+        os_sandbox_module.shutil, "which", lambda name: "/usr/bin/bwrap"
+    )
+    monkeypatch.setattr(os_sandbox_module, "is_bwrap_usable", lambda bwrap=None: False)
+
+    # A probe would answer no; looking at PATH alone answers yes.
+    assert shell_sandbox_available(SandboxPolicy(enabled=True)) is True
 
 
 def test_shell_sandbox_available_is_false_where_no_mechanism_exists(monkeypatch):

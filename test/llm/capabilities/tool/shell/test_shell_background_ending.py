@@ -18,6 +18,8 @@ import pytest
 import pytest_asyncio
 
 from zrb.config.config import CFG
+from zrb.llm.capabilities.sandbox import SandboxPolicy
+from zrb.llm.capabilities.sandbox.state import sandbox_policy
 from zrb.llm.capabilities.tool.shell import run_shell_command
 from zrb.llm.capabilities.tool.shell.background import (
     create_monitor_process_tool,
@@ -73,13 +75,17 @@ async def test_a_child_that_outlives_the_shell_can_still_be_killed():
     exited" from the returncode never signals the group that still has the child
     in it, and the handle stays registered with its readers for the life of the
     process.
+
+    The sandbox is off here: under a private PID namespace the child dies with
+    the shell that led it, so there is no surviving child to kill.
     """
     registry = get_shell_background_registry()
-    handle = await _start_bg("sleep 30 & echo SPAWNED", "leaves a child")
-    result = await create_monitor_process_tool()(handle, wait=1)
-    assert "exited (code 0)" in result
+    with sandbox_policy(SandboxPolicy(enabled=False)):
+        handle = await _start_bg("sleep 30 & echo SPAWNED", "leaves a child")
+        result = await create_monitor_process_tool()(handle, wait=1)
+        assert "exited (code 0)" in result
 
-    killed = await create_monitor_process_tool()(handle, kill=True)
+        killed = await create_monitor_process_tool()(handle, kill=True)
 
     assert "Killed process" in killed
     assert handle not in [row["handle"] for row in registry.summary()]

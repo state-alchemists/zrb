@@ -19,11 +19,10 @@ from zrb.llm.engine.agent.gates import sandbox_gate
 # --- state ------------------------------------------------------------------
 
 
-def test_effective_policy_follows_the_config_file_gate():
-    """Nothing bound means the deployment's policy: files contained, shells not."""
+def test_effective_policy_follows_the_deployment_switch():
+    """Nothing bound means the deployment's policy."""
     policy = get_effective_sandbox_policy()
     assert policy.enabled is True
-    assert policy.os_shell == "off"
 
 
 def test_explicit_policy_wins():

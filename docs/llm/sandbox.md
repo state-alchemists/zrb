@@ -4,7 +4,7 @@
 
 The [permission policy](permission-policy.md) controls **intent** — which tool calls the user agrees to. The sandbox controls **blast radius** — what an approved (or auto-approved) call can actually touch on disk. Both are needed: a prompt-injected `npm install` the user rubber-stamps looks legitimate, but under the sandbox it still cannot overwrite `~/.zshrc` or read `~/.ssh`.
 
-The sandbox's filesystem gate is **on by default**: with `ZRB_LLM_SANDBOX_ENABLED` unset, `Write`, `Edit`, `RM`, `MV` and unvetted MCP tools can only touch the writable roots, and the deny-read list applies on every platform. Wrapping *spawned commands* is the part that stays opt-in: `ZRB_LLM_SANDBOX_OS_SHELL` defaults to `off`, so `Shell` behaves exactly as it always has. Set it to `auto` to wrap spawned commands too (and accept what that costs on Linux — see below).
+The sandbox is **on by default**, and one switch covers both layers: with `ZRB_LLM_SANDBOX_ENABLED` unset, `Write`, `Edit`, `RM`, `MV` and unvetted MCP tools can only touch the writable roots, the deny-read list applies on every platform, and spawned commands are wrapped in the platform's own OS sandbox (`sandbox-exec` on macOS, `bwrap` on Linux). Where no mechanism exists — Windows, or Linux without `bwrap` — `ZRB_LLM_SANDBOX_FALLBACK` decides; see the platform matrix.
 
 ## The Two Layers
 
@@ -22,7 +22,7 @@ One `SandboxPolicy` (`zrb/llm/capabilities/sandbox/`) drives two enforcement lay
 
 The sandbox isolates the **filesystem only** — network stays open (commands like `git pull` and `pip install` keep working).
 
-On Linux, the private PID namespace changes what the shell tool can *see*, not what it can keep alive. `Shell(background=True)` works: the sandboxed process is a POSIX `sh` holder that runs the command and then `wait`s, so it stays alive until everything the command started has finished and exits with the command's own status — a dev server outlives the shell that launched it. A command that outruns its `timeout` is adopted into a handle the same way. What cannot be shown is a background PID: a PID inside the namespace is not a host PID, so `Shell` reports `Background PIDs: (none)`. Two limits remain: a process the command double-forks and detaches is reparented to the namespace's init and dies with it, and a command backgrounded in a *foreground* call dies when that call's shell returns.
+On Linux, the private PID namespace changes what the shell tool can *see*, not what it can keep alive. `Shell(background=True)` works: the sandboxed process is a POSIX `sh` holder that runs the command and then `wait`s, so it stays alive until everything the command started has finished and exits with the command's own status — a dev server outlives the shell that launched it. A command that outruns its `timeout` is adopted into a handle the same way: the handle is the host process the parent spawned, and the namespace dies with it. What cannot be shown is a background PID: a PID inside the namespace is not a host PID, so `Shell` reports `Background PIDs: (none)`. Two limits remain: a process the command double-forks and detaches is reparented to the namespace's init and dies with it, and a command backgrounded in a *foreground* call dies when that call's shell returns.
 
 ## Platform Matrix
 
@@ -32,21 +32,22 @@ On Linux, the private PID namespace changes what the shell tool can *see*, not w
 | Linux | Python FS gate | bubblewrap (`bwrap`), fallback below if missing |
 | Windows | Python FS gate | **No OS mechanism** — fallback below |
 
-When no OS mechanism is available (Windows, or Linux without `bwrap`), the policy's `fallback` mode applies — never a silent passthrough. Under the default `ZRB_LLM_SANDBOX_OS_SHELL=off` the *Shell commands* column is inactive on every platform: only the Python FS gate runs, and the mechanisms below apply once that setting is `auto`.
+When no OS mechanism is available (Windows, or Linux without `bwrap`), the policy's `fallback` mode applies — never a silent passthrough. Those are the only platforms where the *Shell commands* column is inactive: the file gate still runs there, and the model is told which half is held.
 
-- `warn` (default): the command runs unsandboxed and a visible `[WARNING] sandbox unavailable (...)` line is prepended to the tool output.
+- `warn` (default): the command runs unsandboxed, and a visible `[WARNING] sandbox unavailable (...)` line is prepended to the tool output once per session, so the next session says it again. The process keeps only the active session's reasons, not every session it has served.
 - `deny`: the spawning tool (shell, worktree) refuses with an explanatory error. Deployments that want hard guarantees on Windows set this and rely on the file tools plus approval prompts.
 
 ## Configuration
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `ZRB_LLM_SANDBOX_ENABLED` | `true` | Master switch. On by default, which contains the file tools on every platform; `false` restores the old behaviour, where no tool was contained. |
-| `ZRB_LLM_SANDBOX_OS_SHELL` | `off` | `auto` also wraps spawned subprocesses (shell commands, worktree git calls) when a mechanism exists; `off` (the default) keeps only the Python FS gate, so background shells and timeout backgrounding keep working. Any other value behaves as `auto`. |
-| `ZRB_LLM_SANDBOX_WRITABLE_PATHS` | (empty) | Colon-separated (semicolon on Windows) writable roots. Empty = automatic: the directory zrb was started in, the system temp dir, and `LLM_WORKTREE_DIR`. An explicit list is exact — add the worktree root to use worktrees. A tool's `cwd` argument never adds a root. The worktree tools' git calls write under the repository's `.git`, so start zrb at the repository root or list the root here. |
+| `ZRB_LLM_SANDBOX_ENABLED` | `true` | The one switch. On by default, which contains the file tools and wraps spawned commands wherever a mechanism exists; `false` restores the old behaviour, where nothing was contained. |
+| `ZRB_LLM_SANDBOX_WRITABLE_PATHS` | (empty) | Colon-separated (semicolon on Windows) writable roots. Empty = automatic: the directory zrb was started in, the system temp dir, `LLM_WORKTREE_DIR`, and the package caches this machine has under the home directory (`~/.cache`, `~/.npm`, `~/.cargo/registry`, `~/.cargo/git`, `~/.gradle/caches`, `~/.m2/repository`). Caches only: nothing there is on `PATH` or holds application state, since an automatic writable root is somewhere a file can be planted to run later. `~/.local`, `~/.cargo` and `~/.rustup` hold `bin` directories, so they stay out — name them here if a toolchain needs them. An explicit list is exact — add the worktree root to use worktrees, and the caches you need. An automatic cache root that resolves elsewhere — `~/.cache` symlinked to `/`, say — is skipped rather than granted, so a link cannot hand over the filesystem. A tool's `cwd` argument never adds a root. The worktree tools' git calls write under the repository's `.git`, so start zrb at the repository root or list the root here. |
 | `ZRB_LLM_SANDBOX_DENY_READ_PATHS` | built-in list | Colon-separated (semicolon on Windows) never-read paths; setting it replaces the default credential-store list. |
-| `ZRB_LLM_SANDBOX_FALLBACK` | `warn` | `warn` / `deny` when no OS mechanism exists. Any value other than `deny` behaves as `warn`, so check the spelling. |
+| `ZRB_LLM_SANDBOX_FALLBACK` | `warn` | `warn` / `deny` when no OS mechanism exists. Anything else is rejected at startup with the variable's name, rather than falling through to either branch. |
 | `ZRB_LLM_SANDBOX_ALLOW_ESCAPE_ENABLED` | `true` | Whether `dangerously_skip_sandbox` is honored at all. Set `false` for non-interactive (CI) deployments. |
+
+`ZRB_LLM_SANDBOX_OS_SHELL` is retired. It used to choose whether spawned commands were wrapped; the one switch now decides that for them too. A deployment that still sets it is told so at startup and the value is ignored.
 
 The default deny-read list covers `~/.ssh`, `~/.aws`, `~/.azure`, `~/.config/gcloud`, `~/.kube`, `~/.gnupg`, `~/.netrc`, `~/.npmrc`, `~/.pypirc`, `~/.git-credentials`, `~/.docker/config.json`, `~/.config/gh`, `~/Library/Keychains`, and `~/AppData/Roaming/gcloud`. Entries absent on a machine are skipped at resolve time, so the list is cross-platform-safe.
 

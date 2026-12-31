@@ -10,14 +10,47 @@ from __future__ import annotations
 
 import platform
 import shutil
+import subprocess
 
 from zrb.config.config import CFG
 from zrb.llm.capabilities.permission.observability import record_policy_decision
 from zrb.llm.capabilities.sandbox.bwrap import create_bwrap_argv
 from zrb.llm.capabilities.sandbox.policy import SandboxPolicy
 from zrb.llm.capabilities.sandbox.seatbelt import create_sbpl
+from zrb.llm.contracts.shared.ambient_state import get_current_chat_session_id
 
 ESCAPE_NOTE = "[NOTE] executed outside the sandbox (dangerously_skip_sandbox=true)"
+
+# Reasons already reported to this session. A machine with no OS mechanism says
+# so once per session instead of prefixing every command's output with the same
+# line; the system prompt states the same fact on every turn, for the model, and
+# a new session hears it again.
+# Which reasons this session has already been warned about. Deliberately bounded:
+# a different session replaces both, so a long-running server remembers the
+# current conversation rather than every session id it has ever served.
+_WARNED_SESSION: str | None = None
+_WARNED_REASONS: set[str] = set()
+
+# Whether each bwrap path could start a sandbox here. Keyed by path, filled once
+# per process: the answer depends on the kernel and the container, not on the
+# command about to run.
+_BWRAP_USABLE: dict[str, bool] = {}
+
+
+def forget_fallback_warnings() -> None:
+    """Report the next unavailable sandbox again.
+
+    For a process that runs more than one scenario — the test suite does — where
+    "once per session" would otherwise hide the note from every case after the
+    first.
+    """
+    global _WARNED_SESSION, _WARNED_REASONS
+    _WARNED_SESSION, _WARNED_REASONS = None, set()
+
+
+def forget_bwrap_capability() -> None:
+    """Probe bwrap again on the next question, for a process whose environment changed."""
+    _BWRAP_USABLE.clear()
 
 
 class SandboxUnavailableError(Exception):
@@ -48,7 +81,7 @@ def create_sandboxed_argv(
     ``policy.allow_escape`` is off.
     """
     plain = list(argv)
-    if not policy.enabled or policy.os_shell == "off":
+    if not policy.enabled:
         record_policy_decision(layer="sandbox", decision="disabled")
         return plain, None
     if skip:
@@ -71,27 +104,34 @@ def has_private_pid_namespace(policy: SandboxPolicy, skip: bool = False) -> bool
     """Whether the shell will run in bwrap's private PID namespace.
 
     True exactly when :func:`create_sandboxed_argv` selects the Linux bwrap
-    wrapper: sandbox enabled, shell wrapping on, bwrap installed, and no
-    requested escape. Background shells and timeout adoption assume host PIDs
-    and a lifetime independent of the sandbox; neither holds inside the
-    namespace, so callers refuse or disable those paths when this is true.
+    wrapper: the sandbox is on, bwrap is installed, and no escape was asked
+    for. The namespace is what the read-only root and the deny-read masks rest
+    on, and it also hides host PIDs — so a background start keeps its command
+    alive through a holder, and a timeout adopts the process group instead of
+    reporting a PID it cannot name.
     """
-    if skip or not policy.enabled or policy.os_shell == "off":
+    if skip or not policy.enabled:
         return False
     if platform.system() != "Linux":
         return False
-    return shutil.which("bwrap") is not None
+    return is_bwrap_usable()
 
 
 def is_shell_sandbox_available(policy: SandboxPolicy) -> bool:
     """Whether a spawned command would be wrapped right now.
 
     Asks :func:`_wrap_for_platform`'s question before anything is spawned: the
-    sandbox is on, shell wrapping was not turned off, and the platform's own
-    mechanism (``sandbox-exec`` on Darwin, ``bwrap`` on Linux) is on PATH. False
-    on every other platform, where there is no mechanism to find.
+    sandbox is on, and the platform's own mechanism (``sandbox-exec`` on
+    Darwin, ``bwrap`` on Linux) is on PATH. False on every other platform,
+    where there is no mechanism to find.
+
+    This is asked while the prompt is rendered, so it only looks. Whether a
+    found ``bwrap`` can really start a sandbox is settled by
+    :func:`is_bwrap_usable` immediately before a command is launched, never
+    here: executing whatever PATH resolves for the prompt would run an
+    unvetted binary on every turn, before any tool call was approved.
     """
-    if not policy.enabled or policy.os_shell == "off":
+    if not policy.enabled:
         return False
     system = platform.system()
     if system == "Darwin":
@@ -104,6 +144,52 @@ def is_shell_sandbox_available(policy: SandboxPolicy) -> bool:
 # The prompt-side spelling of the question above (ADR-0034 names `-> bool`
 # functions as questions; this alias keeps the shorter name for callers).
 shell_sandbox_available = is_shell_sandbox_available
+
+
+def _can_bwrap_start(bwrap: str) -> bool:
+    """Whether *bwrap* can start a sandbox here, probed once per path.
+
+    Installed is not usable: a container, or a distribution with unprivileged
+    user namespaces turned off, has the binary and every launch dies with
+    "Creating new namespace failed: Operation not permitted". The probe runs the
+    same flags the real wrapper uses against `true`, so a machine that cannot
+    sandbox takes the configured fallback instead of failing every command.
+    """
+    cached = _BWRAP_USABLE.get(bwrap)
+    if cached is not None:
+        return cached
+    probe = [
+        bwrap,
+        "--die-with-parent",
+        "--ro-bind",
+        "/",
+        "/",
+        "--dev-bind",
+        "/dev",
+        "/dev",
+        "--unshare-pid",
+        "--proc",
+        "/proc",
+        "--",
+        "true",
+    ]
+    try:
+        done = subprocess.run(probe, capture_output=True, timeout=10)
+        usable = done.returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        usable = False
+    _BWRAP_USABLE[bwrap] = usable
+    return usable
+
+
+def is_bwrap_usable(bwrap: str | None = None) -> bool:
+    """Whether this machine's bwrap — or *bwrap*, if given — can start a sandbox.
+
+    *bwrap* lets a caller that already resolved the path ask about that path
+    rather than resolving it again.
+    """
+    path = bwrap if bwrap is not None else shutil.which("bwrap")
+    return path is not None and _can_bwrap_start(path)
 
 
 def _wrap_for_platform(
@@ -136,12 +222,17 @@ def _wrap_with_bwrap(
     bwrap = shutil.which("bwrap")
     if not bwrap:
         return _fallback(plain, policy, "bwrap (bubblewrap) is not installed")
+    if not is_bwrap_usable(bwrap):
+        return _fallback(
+            plain, policy, "bwrap cannot create the namespaces it needs here"
+        )
     return [*create_bwrap_argv(bwrap, policy), *plain], None
 
 
 def _fallback(
     plain: list[str], policy: SandboxPolicy, reason: str
 ) -> tuple[list[str], str | None]:
+    """Run ``plain`` unwrapped, warning this session once per reason."""
     if policy.fallback == "deny":
         record_policy_decision(
             layer="sandbox", decision="deny", reason=reason, fallback="deny"
@@ -150,7 +241,15 @@ def _fallback(
     record_policy_decision(
         layer="sandbox", decision="fallback", reason=reason, fallback="warn"
     )
+    global _WARNED_SESSION, _WARNED_REASONS
+    session = get_current_chat_session_id() or ""
+    if session != _WARNED_SESSION:
+        _WARNED_SESSION, _WARNED_REASONS = session, set()
+    if reason in _WARNED_REASONS:
+        return plain, None
+    _WARNED_REASONS.add(reason)
     return plain, (
         f"[WARNING] sandbox unavailable ({reason}); "
-        "the command ran WITHOUT OS-level isolation"
+        "the command ran WITHOUT OS-level isolation "
+        "(reported once per session)"
     )

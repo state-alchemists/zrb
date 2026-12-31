@@ -31,7 +31,7 @@ The sandbox limits which files a tool call can touch, even after the call was ap
 
 ### Principles
 
-1. **On for files by default, and limiting reach rather than intent.** With the sandbox off, every tool behaves exactly as if it did not exist. With it on, the file tools are contained while spawned commands are wrapped only when `ZRB_LLM_SANDBOX_OS_SHELL=auto`. With it on, it does not ask anyone anything; it only narrows where an already-allowed call can write and what it can read. → [ADR-0064](../../adr/adr-0064.md)
+1. **On by default, and limiting reach rather than intent.** With the sandbox off, every tool behaves exactly as if it did not exist. With it on, the file tools are contained and spawned commands are wrapped, with one switch over both; only a machine with no OS mechanism keeps its commands unwrapped, and there `ZRB_LLM_SANDBOX_FALLBACK` says what happens. With it on, it does not ask anyone anything; it only narrows where an already-allowed call can write and what it can read. → [ADR-0064](../../adr/adr-0064.md)
 2. **One policy, two layers.** A path check guards the in-process file tools, and an OS wrapper guards every subprocess. Each covers what the other cannot reach, and both read the same policy value, so they cannot drift apart. → [ADR-0064](../../adr/adr-0064.md)
 3. **A tool that does not say what it does is checked as a writer.** An untagged tool's capability is unknown, so its path arguments get the write check. An MCP tool works, but it cannot write outside the boundary. → [ADR-0053](../../adr/adr-0053.md)
 4. **Never a silent passthrough.** Where no OS mechanism exists, the policy either runs the command with a visible warning or refuses it. The same policy never quietly means less on one machine. → [ADR-0064](../../adr/adr-0064.md)
@@ -41,7 +41,7 @@ The sandbox limits which files a tool call can touch, even after the call was ap
 
 | Must stay true | If it breaks | Pinned by |
 | --- | --- | --- |
-| The file tools are contained unless the deployment turns the sandbox off, and spawned commands stay unwrapped by default | An upgrade silently stops containing every user's file tools, or takes background shells away from them | `test/llm/capabilities/sandbox/test_policy.py::test_default_policy_contains_files_and_leaves_shells_alone` |
+| The file tools and spawned commands are contained unless the deployment turns the one switch off | An upgrade silently stops containing every user's tool calls | `test/llm/capabilities/sandbox/test_policy.py::test_default_policy_is_one_switch_over_both_layers` |
 | An untagged tool's path arguments are write-checked | An MCP tool writes outside the writable roots | `test/llm/capabilities/sandbox/test_gate.py::test_gate_write_checks_untagged_tools` |
 | A write is judged by its real path, compared as a path rather than a string prefix | `/project-other` passes as `/project`, or a symlink walks out of the root | `test/llm/capabilities/sandbox/test_fs_policy.py::test_is_write_within_rejects_sibling_prefix`, `test/llm/capabilities/sandbox/test_fs_policy.py::test_symlink_escape_is_blocked` |
 | Casing cannot defeat the deny-read comparison | On a case-insensitive volume `~/.SSH/KNOWN_HOSTS` reads the same file as `~/.ssh/known_hosts` and must be refused | `test/llm/capabilities/sandbox/test_fs_policy.py::test_a_case_variant_of_a_deny_root_is_refused`, `test/llm/capabilities/sandbox/test_fs_policy.py::test_a_case_variant_of_a_deny_root_is_not_writable` |

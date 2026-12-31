@@ -111,10 +111,23 @@ class _ShellBackgroundRegistry:
             owner_session_id=get_current_chat_session_id(),
             ui=get_current_ui(),
             description_given=bool(description),
+            # A note about the launch, not output the command wrote: feeding it
+            # into `stderr_cap` would count it in the retained output the model
+            # polls as a delta, and blame the command for it.
+            sandbox_note=sandbox_note or "",
         )
-        if sandbox_note:
-            bp.stderr_cap.feed(f"{sandbox_note}\n")
         return self._register(bp)
+
+    def get_sandbox_note(self, handle: str) -> str:
+        """The note the sandbox made when *handle* started, or an empty string.
+
+        The start message says it, so a handle nobody polls still reports that
+        the command ran without OS-level isolation. It stays out of
+        `stderr_cap`: the command did not write it, so it must not count as
+        output nor as part of a delta a later read reports.
+        """
+        bp = self._procs.get(handle)
+        return "" if bp is None else bp.sandbox_note
 
     async def adopt(
         self,

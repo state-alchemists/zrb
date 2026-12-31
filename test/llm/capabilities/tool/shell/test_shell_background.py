@@ -9,6 +9,8 @@ import pytest_asyncio
 
 from zrb.config.config import CFG
 from zrb.llm.capabilities.permission import Capability, tool_capability
+from zrb.llm.capabilities.sandbox import SandboxPolicy
+from zrb.llm.capabilities.sandbox.state import sandbox_policy
 from zrb.llm.capabilities.tool.shell import run_shell_command
 from zrb.llm.capabilities.tool.shell.background import (
     create_monitor_process_tool,
@@ -182,21 +184,27 @@ async def test_a_web_handle_stays_reachable_without_a_current_session(tmp_path):
     reason="`$$` under a Windows POSIX shell is an MSYS pid, not an OS one",
 )
 async def test_force_kill_all_kills_real_process(tmp_path):
-    """The atexit backstop terminates the real process on POSIX."""
+    """The atexit backstop terminates the real process on POSIX.
+
+    The shell writes its own pid and the test signals that number on the host,
+    which names the same process only with the sandbox off: a private PID
+    namespace numbers its processes from one again.
+    """
     pid_file = tmp_path / "pid"
     # `pid_file.as_posix()`, not str(): backslashes are escape characters to
     # the shell, and a POSIX shell on Windows accepts "C:/...".
-    await _start_bg(
-        f"echo $$ > {pid_file.as_posix()}; sleep 30", "pidwriter", str(tmp_path)
-    )
-    for _ in range(50):
-        if pid_file.exists() and pid_file.read_text().strip():
-            break
-        await asyncio.sleep(0.1)
-    pid = int(pid_file.read_text().strip())
+    with sandbox_policy(SandboxPolicy(enabled=False)):
+        await _start_bg(
+            f"echo $$ > {pid_file.as_posix()}; sleep 30", "pidwriter", str(tmp_path)
+        )
+        for _ in range(50):
+            if pid_file.exists() and pid_file.read_text().strip():
+                break
+            await asyncio.sleep(0.1)
+        pid = int(pid_file.read_text().strip())
 
-    get_shell_background_registry().force_kill_all()
-    await asyncio.sleep(0.5)
+        get_shell_background_registry().force_kill_all()
+        await asyncio.sleep(0.5)
 
     with pytest.raises(ProcessLookupError):
         os.kill(pid, 0)

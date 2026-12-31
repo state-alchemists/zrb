@@ -56,16 +56,19 @@ async def start_background_shell(
     # path most Shell calls take (foreground, non-backgrounded).
     from zrb.llm.capabilities.tool.shell.background import get_shell_background_registry
 
+    registry = get_shell_background_registry()
     try:
-        handle = await get_shell_background_registry().start(
+        handle = await registry.start(
             command, cwd, description, shell, dangerously_skip_sandbox
         )
     except SandboxUnavailableError as e:
         return format_sandbox_denied_message(e)
-    return (
+    started = (
         f"Started background process. Handle: {handle}. "
         "Call MonitorProcess with this handle to check status."
     )
+    note = registry.get_sandbox_note(handle)
+    return f"{note}\n{started}" if note else started
 
 
 async def wait_for_exit_or_adopt(

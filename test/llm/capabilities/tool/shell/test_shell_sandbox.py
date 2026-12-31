@@ -82,6 +82,10 @@ async def test_run_shell_command_cwd_does_not_widen_the_sandbox(monkeypatch, tmp
         "shutil.which",
         lambda name, *a, **k: "/usr/bin/bwrap" if name == "bwrap" else real_which(name),
     )
+    monkeypatch.setattr(
+        "zrb.llm.capabilities.sandbox.os_sandbox.is_bwrap_usable",
+        lambda bwrap=None: True,
+    )
     spawned: list[list[str]] = []
 
     async def _capture(argv, cwd):
@@ -107,6 +111,9 @@ async def test_background_shell_starts_in_a_private_pid_namespace(monkeypatch):
         async def start(self, *args, **kwargs):
             started.append((args, kwargs))
             return "a-handle"
+
+        def get_sandbox_note(self, handle):
+            return ""
 
     monkeypatch.setattr(
         "zrb.llm.capabilities.tool.shell.background.get_shell_background_registry",
