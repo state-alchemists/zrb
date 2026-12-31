@@ -1,5 +1,6 @@
 """Tests for write_file_formatter.py."""
 
+import json
 import os
 import tempfile
 from unittest.mock import patch
@@ -68,7 +69,7 @@ class TestWriteFileFormatter:
         assert result is None
 
     @pytest.mark.asyncio
-    async def test_successful_new_file(self):
+    async def test_successful_new_file(self, tmp_path):
         """Test formatting for a new file."""
         from zrb.llm.capabilities.tool_call.argument_formatter.write_file_formatter import (
             write_file_formatter,
@@ -77,7 +78,7 @@ class TestWriteFileFormatter:
         ui = MockUI()
         call = _call(
             {
-                "path": "/tmp/newfile.txt",
+                "path": str(tmp_path / "newfile.txt"),
                 "content": "Hello World",
             }
         )
@@ -172,14 +173,14 @@ class TestWriteFileFormatter:
             os.unlink(temp_path)
 
     @pytest.mark.asyncio
-    async def test_args_as_string(self):
+    async def test_args_as_string(self, tmp_path):
         """Test handling args as JSON string."""
         from zrb.llm.capabilities.tool_call.argument_formatter.write_file_formatter import (
             write_file_formatter,
         )
 
         ui = MockUI()
-        args_str = '{"path": "/tmp/test.txt", "content": "test"}'
+        args_str = json.dumps({"path": str(tmp_path / "test.txt"), "content": "test"})
         call = _call(args_str)
 
         with patch(
