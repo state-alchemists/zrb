@@ -200,6 +200,23 @@ def test_tiny_cap_does_not_emit_orphaned_always_heading():
     assert "Unpin a claim to make room" in render_window_note(view)
 
 
+def test_the_note_does_not_call_a_pin_that_fits_the_cap_the_sole_overflow():
+    """A pin under the cap that leaves no room for the loop heading is not "alone" over it."""
+    fitting = render_core_view([_pin("belief"), _loop("loop-1")], cap=42, today=TODAY)
+    assert fitting.pin_chars < fitting.cap
+    assert fitting.is_pin_starved is True
+    assert fitting.shown == ()
+    fitting_note = render_window_note(fitting)
+    assert "alone" not in fitting_note
+    assert f"costs {fitting.pin_chars} of {fitting.cap}" in fitting_note
+    assert "open-loops section" in fitting_note
+    assert "Unpin a claim to make room" in fitting_note
+
+    over = render_core_view([_pin("belief"), _loop("loop-1")], cap=30, today=TODAY)
+    assert over.pin_chars >= over.cap
+    assert "alone costs" in render_window_note(over)
+
+
 def test_two_tier_projection_lends_unused_budget_and_propagates_pin_starvation():
     from zrb.llm.contracts.memory.render import render_scoped_core_view
 

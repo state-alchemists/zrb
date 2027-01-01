@@ -174,9 +174,11 @@ def render_window_note(view: CoreView, listed: int = 6) -> str:
 
     The ids are the point. A count alone tells a reader that something is missing
     and nothing about what, and the whole failure this rotation replaces was loops
-    disappearing without a trace. When the pinned tier alone is over the cap (or
-    starves a tier in two-tier mode) the line says so first, because that is the
-    figure the reader can act on.
+    disappearing without a trace. When the pinned tier fills the cap, or leaves
+    too little room for the loop section's heading, or starves a tier in
+    two-tier mode, the line says so first, because that is the figure the reader
+    can act on. It names which of those it is: a pin that fits the cap is not
+    "alone" over it.
     """
     parts: list[str] = []
     if view.is_pin_starved or (bool(view.pins) and view.pin_chars >= view.cap):
@@ -187,11 +189,18 @@ def render_window_note(view: CoreView, listed: int = 6) -> str:
                 f"({_format_hidden_ids(view.hidden, listed)}). "
                 "Unpin a claim to make room."
             )
-        else:
+        elif view.pin_chars >= view.cap:
             parts.append(
                 f"The pinned tier alone costs {view.pin_chars} of {view.cap} "
                 "characters, so no open loop fits this block. "
                 "Unpin a claim to make room."
+            )
+        else:
+            parts.append(
+                f"The pinned tier costs {view.pin_chars} of {view.cap} "
+                "characters, which leaves too little room for the open-loops "
+                "section (its heading included), so no open loop fits this "
+                "block. Unpin a claim to make room."
             )
     elif view.hidden:
         total = len(view.shown) + len(view.hidden)
