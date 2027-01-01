@@ -4,7 +4,7 @@
 
 The exact design of zrb's persistent agent memory: what the agent knows about the user, the work and itself, carried from one session to the next. This page holds the tables, file formats and edge cases. For what memory does for you, see [Context and Memory](../agent/context-and-memory.md); for the setting rows, see [LLM Conversation Context](../configuration/llm-context.md#memory--notes-storage).
 
-The code lives in `src/zrb/llm/contracts/memory/`, with its tools in `src/zrb/llm/capabilities/tool/memory/`. The decision record is [ADR-0052](../adr/adr-0052.md). An existing `~/.zrb/llm-notes` directory is read into the store once; its layout is in [LLM Notes Directory](llm-context.md).
+The code lives in `src/zrb/llm/contracts/memory/`, with its tools in `src/zrb/llm/capabilities/tool/memory/`. The decision record is [ADR-0116](../adr/adr-0116.md). An existing `~/.zrb/llm-notes` directory is read into the store once; its layout is in [LLM Notes Directory](llm-context.md).
 
 The design is built on one rule:
 
@@ -895,7 +895,7 @@ Each of these was considered and left out, for the reason given.
 
 ## Related
 
-- [ADR-0052](../adr/adr-0052.md): the decision record for the memory store
+- [ADR-0116](../adr/adr-0116.md): the decision record for the memory store
 - [Context and Memory](../agent/context-and-memory.md): how a conversation's context and memory work, for users
 - [LLM Conversation Context](../configuration/llm-context.md#memory--notes-storage): the memory settings
 - [Hooks](../agent/hooks.md): the reviewer, recall and week hooks in practice

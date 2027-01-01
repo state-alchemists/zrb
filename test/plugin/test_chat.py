@@ -1,7 +1,7 @@
 """`on_chat` defers work to the chat task's load, and does it at once if loaded.
 
 The built-in chat task is a `LazyTask` stand-in so no command pays for
-pydantic-ai (ADR-0031). A plugin that customizes the chat must not undo that,
+pydantic-ai (ADR-0043). A plugin that customizes the chat must not undo that,
 so `on_chat` hands `on_resolve` the work. The module-level stand-in is swapped
 for a fresh one here: the real one is process-wide, and resolving it would load
 the whole chat task for a test about ordering.

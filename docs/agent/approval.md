@@ -194,7 +194,7 @@ Some approvals belong to the tool itself rather than to one chat task:
 - **Approved by default.** A tool whose blast radius is already bounded (it writes only inside a directory zrb owns, or reads something you just approved producing) belongs one level lower: `register_default_auto_approve("ToolName")`, also exported from `zrb`. It sits *below* the rules, so your `ask` or `deny` still wins and a `PreToolUse` hook's `ask` still forces the prompt. It holds with YOLO off, which is where a prompt nobody wants costs the most.
 - **Approved per argument.** When the bound is an argument rather than the whole tool, use `register_default_auto_approve_if("ToolName", predicate)`. `LspRenameSymbol` is approved only for `dry_run=true` that way.
 
-zrb's own list lives in `DEFAULT_AUTO_APPROVED_TOOLS` (`src/zrb/llm/orchestration/common_tools.py`); [ADR-0062](../adr/adr-0062.md) records why each entry is there.
+zrb's own list lives in `DEFAULT_AUTO_APPROVED_TOOLS` (`src/zrb/llm/orchestration/common_tools.py`); [ADR-0148](../adr/adr-0148.md) records why each entry is there.
 
 ## Built-ins you can reuse
 

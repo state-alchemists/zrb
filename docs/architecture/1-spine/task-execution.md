@@ -33,13 +33,13 @@ When you run `zrb deploy`, the engine works out which tasks `deploy` depends on,
 
 1. **Async all the way down.** The engine is built on `asyncio`, and independent tasks run concurrently. The synchronous `run()` is only a thin door that starts an event loop around `async_run()`. → [ADR-0003](../../adr/adr-0003.md)
 
-2. **Every task moves through explicit states.** Started, ready, completed, skipped, failed, permanently failed. A downstream runs only when each upstream is ready or skipped, so "may this run?" is always a lookup, never a guess. → [ADR-0015](../../adr/adr-0015.md)
+2. **Every task moves through explicit states.** Started, ready, completed, skipped, failed, permanently failed. A downstream runs only when each upstream is ready or skipped, so "may this run?" is always a lookup, never a guess. → [ADR-0017](../../adr/adr-0017.md)
 
-3. **Ready is not the same as done.** A task may declare readiness checks, which are themselves tasks. Its action then runs in the background while the checks poll, and downstreams start as soon as the checks pass. → [ADR-0012](../../adr/adr-0012.md)
+3. **Ready is not the same as done.** A task may declare readiness checks, which are themselves tasks. Its action then runs in the background while the checks poll, and downstreams start as soon as the checks pass. → [ADR-0014](../../adr/adr-0014.md)
 
-4. **Recovery is part of the graph.** Retries are a number on the task; fallbacks and successors are ordinary tasks that run on permanent failure or on success. Rolling back is automation too, so it composes like any other step. → [ADR-0011](../../adr/adr-0011.md)
+4. **Recovery is part of the graph.** Retries are a number on the task; fallbacks and successors are ordinary tasks that run on permanent failure or on success. Rolling back is automation too, so it composes like any other step. → [ADR-0013](../../adr/adr-0013.md)
 
-5. **Cancellation is not failure.** Ctrl+C, a cancelled coroutine, or `sys.exit()` from an action marks the task failed and is re-raised at once. It is never retried and never triggers fallbacks or successors. → [ADR-0017](../../adr/adr-0017.md)
+5. **Cancellation is not failure.** Ctrl+C, a cancelled coroutine, or `sys.exit()` from an action marks the task failed and is re-raised at once. It is never retried and never triggers fallbacks or successors. → [ADR-0019](../../adr/adr-0019.md)
 
 ### Invariants
 
@@ -110,7 +110,7 @@ sequenceDiagram
 
 A task that succeeds also records that it no longer needs each of its fallbacks. The session keys that record by the two tasks involved, so the fallback's `TaskStatus` is untouched: another parent naming the same fallback keeps its own chance to run, and only the parent that wrote it off refuses it.
 
-`exec_action` attaches `Task: <name> (<file>:<line>)` as a note to any exception, so a failure deep in a gather still names the task you declared ([ADR-0016](../../adr/adr-0016.md)). Subclasses override `_exec_action`, never `exec_action`, so the note survives.
+`exec_action` attaches `Task: <name> (<file>:<line>)` as a note to any exception, so a failure deep in a gather still names the task you declared ([ADR-0018](../../adr/adr-0018.md)). Subclasses override `_exec_action`, never `exec_action`, so the note survives.
 
 **With readiness checks** the action is not awaited in place:
 
@@ -134,7 +134,7 @@ sequenceDiagram
 
 | Case | Where it is decided | What is different |
 | --- | --- | --- |
-| Condition is false | `BaseTaskExecution.execute_task_action` | Marked skipped; pushes nothing to XCom, runs no fallback, and still unblocks downstreams ([ADR-0013](../../adr/adr-0013.md)) |
+| Condition is false | `BaseTaskExecution.execute_task_action` | Marked skipped; pushes nothing to XCom, runs no fallback, and still unblocks downstreams ([ADR-0015](../../adr/adr-0015.md)) |
 | `monitor_readiness=True` | `BaseTaskMonitoring.monitor_task_readiness` | Checks keep running after ready; after `readiness_failure_threshold` failures the action is restarted |
 | Several long-running tasks | `Session.wait_deferred` | Deferred actions and monitors are watched together: the first crash cancels the rest instead of waiting for a server that never exits |
 | Caller already in an event loop | `BaseTask.async_run` | Same path without `asyncio.run` and without the pending-task cleanup |

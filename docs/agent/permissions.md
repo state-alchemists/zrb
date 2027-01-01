@@ -136,7 +136,7 @@ graph TD
     F -->|no| E
 ```
 
-Design reasons for the order are in [ADR-0062](../adr/adr-0062.md).
+Design reasons for the order are in [ADR-0147](../adr/adr-0147.md).
 
 ## Strict ASK
 
@@ -263,7 +263,7 @@ With `ZRB_LOGGING_LEVEL=DEBUG`, the permission layer logs one JSON `policy_decis
 - [Chat](chat.md): the `/plan` and `/judge` commands and the YOLO toggle in the chat UI
 - [LLM Tools & Extensions](../configuration/llm-tools.md): the shell-judge settings
 - [Tool call approval architecture](../architecture/3-peripheral-flow/tool-call-approval.md): the code path behind the chain above
-- [ADR-0062](../adr/adr-0062.md): why default-approve and the shell judge sit where they do
+- [ADR-0147](../adr/adr-0147.md): why default-approve and the shell judge sit where they do
 - [MCP](mcp.md): MCP tools are untagged until you tag them
 - [LSP](lsp.md): `LspRenameSymbol` is approved per argument
 - [Session Messaging](session-messaging.md): a peer's message runs under the receiver's own approvals

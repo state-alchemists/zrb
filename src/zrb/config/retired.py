@@ -46,17 +46,17 @@ RETIRED_SETTINGS: dict[str, str] = {
     "LLM_BACKGROUND_WAKE": "LLM_BACKGROUND_WAKE_ENABLED",
     "LLM_INJECT_PROJECT_INSTRUCTIONS": "LLM_INJECT_PROJECT_INSTRUCTIONS_ENABLED",
     "LLM_SPEECH_MISSING_BLOCK_NOTICE_ENABLED": "LLM_SPEECH_BLOCK_NOTICE_ENABLED",
-    # 4.0.0: the speech summarizer (ADR-0083).
+    # 4.0.0: the speech summarizer (ADR-0256).
     "LLM_SPEECH_SUMMARIZE_ABOVE_CHARS": "nothing: every reply is read whole",
     "LLM_SPEECH_SUMMARY_MODEL": "LLM_SPEECH_REPAIR_MODEL",
     "LLM_SPEECH_SUMMARY_TIMEOUT": "LLM_SPEECH_REPAIR_TIMEOUT",
-    # 4.1.x: the self-review gate became the finish-nudge judge (ADR-0072).
+    # 4.1.x: the self-review gate became the finish-nudge judge (ADR-0212).
     "LLM_SELF_REVIEW_ENABLED": "LLM_FINISH_NUDGE_ENABLED",
     "LLM_SELF_REVIEW_MODEL": "nothing: the judge runs on the turn's model",
     "LLM_SELF_REVIEW_TIMEOUT": "LLM_FINISH_NUDGE_TIMEOUT",
     "LLM_SELF_REVIEW_MAX_TRACKED_TURNS": "LLM_FINISH_NUDGE_MAX_TRACKED_TURNS",
     "LLM_SELF_REVIEW_MAX_ROUNDS": "nothing: a turn is nudged once",
-    # 3.33.0: the journal, replaced by the memory store (ADR-0052).
+    # 3.33.0: the journal, replaced by the memory store (ADR-0116).
     "LLM_JOURNAL_INDEX_FILE": "nothing: the journal was removed",
     "LLM_JOURNAL_INDEX_MAX_CHARS": "nothing: the journal was removed",
     "LLM_JOURNAL_HUD_MAX_ENTRIES_PER_SECTION": "nothing: the journal was removed",

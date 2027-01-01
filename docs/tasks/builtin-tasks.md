@@ -213,7 +213,7 @@ target_inventory.add(
 | `➖ n/a` | The host has no `bash`/`nc` (TCP) or `curl` (HTTP); no Python is needed |
 | `❌ error` | The host never reported: SSH failed, the host timed out, or the command failed |
 
-One SSH session per host probes every selected target. See [ADR-0089](../adr/adr-0089.md).
+One SSH session per host probes every selected target. See [ADR-0293](../adr/adr-0293.md).
 
 ## Utilities (`util`)
 
@@ -413,7 +413,7 @@ zrb crypto encode-base64 --text "Hello World"
 - [Web UI](../operations/web-ui.md) — what `zrb server start` serves
 - [Environment variables](../configuration/env-vars.md) — `ZRB_BUILTIN_TASKS_ENABLED`, `ZRB_WEB_HTTP_PORT` and the other settings named here
 - [Agent chat](../agent/chat.md) — `zrb llm chat` in depth
-- [ADR-0089: remote fan-out](../adr/adr-0089.md) — why `remote` probes each host in one SSH session
+- [ADR-0293: remote fan-out](../adr/adr-0293.md) — why `remote` probes each host in one SSH session
 - [File operations](file-operations.md) — generate files from templates and sync them
 - [Triggers and schedulers](triggers-and-schedulers.md) — run tasks on events or on a schedule
 

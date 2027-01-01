@@ -1,6 +1,6 @@
 """`RunScope` is the only carrier of a run's state; its per-field variables are gone.
 
-ADR-0004 moved what an agent run carries into one frozen `RunScope`. Step one
+ADR-0005 moved what an agent run carries into one frozen `RunScope`. Step one
 bound it beside the per-field `ContextVar`s, step two moved every reader to the
 typed getters, and step three removed the variables. What is left is the scope
 (`current_run_scope`), the getters (`get_current_ui`, `get_current_turn_id`, ...)

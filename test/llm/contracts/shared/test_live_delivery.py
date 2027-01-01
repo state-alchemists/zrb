@@ -1,4 +1,4 @@
-"""Reaching into a run that is already executing (ADR-0076)."""
+"""Reaching into a run that is already executing (ADR-0232)."""
 
 from unittest.mock import MagicMock
 

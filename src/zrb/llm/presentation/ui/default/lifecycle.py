@@ -262,7 +262,7 @@ class UILifecycle:
 
 
 def create_session_inbox_watcher(ui: "UI") -> SessionInboxWatcher:
-    """The reader that hands other sessions' messages to *ui* (ADR-0091).
+    """The reader that hands other sessions' messages to *ui* (ADR-0183).
 
     Messages go through `submit_message` like a background command's wake-up,
     and the count it guards on is the queue's, which the user's next message

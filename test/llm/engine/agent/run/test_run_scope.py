@@ -1,6 +1,6 @@
 """`RunScope` is the one typed carrier of a run's state, and every old getter agrees with it.
 
-`current_run_scope` is the only carrier (ADR-0004), so every getter must agree
+`current_run_scope` is the only carrier (ADR-0005), so every getter must agree
 with the scope in a top-level run, a nested run, an `AuthoritySnapshot` rebind,
 a narrowed hook scope and a scope bound outside any run.
 """

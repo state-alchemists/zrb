@@ -349,7 +349,7 @@ def _remember_description() -> str:
     """`remember`'s description with the lengths this run actually enforces.
 
     Read at call time rather than import because `zrb_init.py` loads after the
-    modules do (R3, ADR-0071).
+    modules do (R3, ADR-0199).
     """
     return (
         f"{remember.__doc__ or ''}\n\n"

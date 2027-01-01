@@ -1,4 +1,4 @@
-"""A continued sub-agent session saves its transcript again (ADR-0045)."""
+"""A continued sub-agent session saves its transcript again (ADR-0175)."""
 
 from unittest.mock import MagicMock, patch
 

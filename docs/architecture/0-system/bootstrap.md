@@ -30,13 +30,13 @@ Between typing `zrb llm chat` and the first model request, zrb wires itself in a
 
 ### Principles
 
-1. **Register where the thing is built, and only if it cannot wait.** A seam is filled in the module that owns what it points at, at module level, because a lower layer may not import that module. A registration that can wait for the function that first needs it waits. → [ADR-0033](../../adr/adr-0033.md)
+1. **Register where the thing is built, and only if it cannot wait.** A seam is filled in the module that owns what it points at, at module level, because a lower layer may not import that module. A registration that can wait for the function that first needs it waits. → [ADR-0048](../../adr/adr-0048.md)
 
-2. **Seams import nothing from zrb at runtime.** A seam module is half-built at the moment its filler registers, so it carries no runtime import of `zrb`; every name it takes sits under `TYPE_CHECKING`. → [ADR-0033](../../adr/adr-0033.md)
+2. **Seams import nothing from zrb at runtime.** A seam module is half-built at the moment its filler registers, so it carries no runtime import of `zrb`; every name it takes sits under `TYPE_CHECKING`. → [ADR-0048](../../adr/adr-0048.md)
 
-3. **Defer the heavy and the configurable.** The chat task is a `LazyTask` stand-in resolved on dispatch, a tool seed materializes on first read, and a setting is read when used. None of them is frozen by an import. → [ADR-0031](../../adr/adr-0031.md)
+3. **Defer the heavy and the configurable.** The chat task is a `LazyTask` stand-in resolved on dispatch, a tool seed materializes on first read, and a setting is read when used. None of them is frozen by an import. → [ADR-0042](../../adr/adr-0042.md), [ADR-0043](../../adr/adr-0043.md)
 
-4. **One canonical instance per registry, registered once.** The root group, the tool registry, the hook manager and the sub-agent manager are singletons registered at the place they are built. → [ADR-0071](../../adr/adr-0071.md)
+4. **One canonical instance per registry, registered once.** The root group, the tool registry, the hook manager and the sub-agent manager are singletons registered at the place they are built. → [ADR-0197](../../adr/adr-0197.md)
 
 ### Invariants
 

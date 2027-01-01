@@ -31,12 +31,12 @@ Before the model's tool call runs, zrb decides whether it may run: allow it quie
 
 ### Principles
 
-1. **Permission is an ordered list of rules, and the first match wins.** A rule names a tool, a capability or `*`, can narrow itself with a glob on an argument, and says `allow`, `ask` or `deny`. One ordered list is easy to read top to bottom and easy to test. → [ADR-0062](../../adr/adr-0062.md)
-2. **One cascade decides every call that needs approval, on every route.** Each level either decides or passes the call to the next, in a fixed order. The main agent, sub-agents and the web runner all call the same function, so a rule cannot hold on one route and leak on another. → [ADR-0062](../../adr/adr-0062.md)
-3. **A rule that says `ask` is a hard ask.** Yolo, which sits below the ruleset, may not approve it on the user's behalf; only the levels above it — always-auto-approve tools, a tool policy, a PreToolUse hook — decide before the rule is reached. If no one can answer, the call is refused rather than left waiting or quietly run (`ExitPlanMode` alone is approved, since its gate exists only to show a human the plan). → [ADR-0062](../../adr/adr-0062.md)
-4. **A deny never prompts, and it is enforced again at the tool.** A call the rules deny skips the approval step entirely and is blocked at the execution checkpoint. So a deny holds whatever an earlier level decided. → [ADR-0062](../../adr/adr-0062.md)
-5. **An edited call tells the model what ran.** When a person changes the arguments before approving, the result the model gets back carries a note listing the changed keys. Otherwise the model would read its own request next to a result made from different arguments. → [ADR-0065](../../adr/adr-0065.md)
-6. **A shipped default approval sits below the rules, never above them.** Tools whose blast radius is already bounded — the memory verbs, `ReadToolResult`, the sub-agent messages, `EnterWorktree` — are approved by a level *under* the ruleset, so a user's `ask` or `deny` still wins and a `PreToolUse` `ask` still forces the prompt. Only a tool that *is* the user interaction is approved above the rules. → [ADR-0062](../../adr/adr-0062.md)
+1. **Permission is an ordered list of rules, and the first match wins.** A rule names a tool, a capability or `*`, can narrow itself with a glob on an argument, and says `allow`, `ask` or `deny`. One ordered list is easy to read top to bottom and easy to test. → [ADR-0146](../../adr/adr-0146.md)
+2. **One cascade decides every call that needs approval, on every route.** Each level either decides or passes the call to the next, in a fixed order. The main agent, sub-agents and the web runner all call the same function, so a rule cannot hold on one route and leak on another. → [ADR-0147](../../adr/adr-0147.md)
+3. **A rule that says `ask` is a hard ask.** Yolo, which sits below the ruleset, may not approve it on the user's behalf; only the levels above it — always-auto-approve tools, a tool policy, a PreToolUse hook — decide before the rule is reached. If no one can answer, the call is refused rather than left waiting or quietly run (`ExitPlanMode` alone is approved, since its gate exists only to show a human the plan). → [ADR-0147](../../adr/adr-0147.md), [ADR-0149](../../adr/adr-0149.md)
+4. **A deny never prompts, and it is enforced again at the tool.** A call the rules deny skips the approval step entirely and is blocked at the execution checkpoint. So a deny holds whatever an earlier level decided. → [ADR-0146](../../adr/adr-0146.md)
+5. **An edited call tells the model what ran.** When a person changes the arguments before approving, the result the model gets back carries a note listing the changed keys. Otherwise the model would read its own request next to a result made from different arguments. → [ADR-0154](../../adr/adr-0154.md)
+6. **A shipped default approval sits below the rules, never above them.** Tools whose blast radius is already bounded — the memory verbs, `ReadToolResult`, the sub-agent messages, `EnterWorktree` — are approved by a level *under* the ruleset, so a user's `ask` or `deny` still wins and a `PreToolUse` `ask` still forces the prompt. Only a tool that *is* the user interaction is approved above the rules. → [ADR-0148](../../adr/adr-0148.md)
 
 ### Invariants
 
@@ -89,17 +89,17 @@ There are two decisions, made at different times.
 1. the `PreToolUse` hook, which may deny, allow, rewrite the arguments, or force a prompt;
 2. always-approve tools, the ones that are the user interaction (`AskUserQuestion`);
 3. tool policies, through `ToolCallHandler.check_policies`;
-4. the permission rules, through `PermissionPolicy.decide`. A write to the file the MCP loader reads becomes a hard ask unless a rule denies it ([ADR-0058](../../adr/adr-0058.md));
+4. the permission rules, through `PermissionPolicy.decide`. A write to the file the MCP loader reads becomes a hard ask unless a rule denies it ([ADR-0150](../../adr/adr-0150.md));
 5. no human present (`get_interactive_mode` is false) and a hard ask: deny it, except `ExitPlanMode`, which is approved;
 6. the shipped default: the harness's bounded tools are approved unless a rule or the hook asked (`_approve_by_default`);
 7. yolo, unless the call is a hard ask;
-8. the opt-in shell judge, which approves a command it calls `safe` only when `LLM_SHELL_JUDGE_AUTO_APPROVE_ENABLED` is on, and otherwise adds its verdict to the prompt ([ADR-0062](../../adr/adr-0062.md));
+8. the opt-in shell judge, which approves a command it calls `safe` only when `LLM_SHELL_JUDGE_AUTO_APPROVE_ENABLED` is on, and otherwise adds its verdict to the prompt ([ADR-0152](../../adr/adr-0152.md));
 9. the `PermissionRequest` hook;
 10. the approval channel, if one is bound;
 11. the CLI prompt through `ToolCallHandler.handle`;
 12. with no way to ask at all, the call is denied.
 
-Steps 6 to 8 never approve a call that asks to leave the sandbox (`dangerously_skip_sandbox`): that is always a person's decision ([ADR-0064](../../adr/adr-0064.md)).
+Steps 6 to 8 never approve a call that asks to leave the sandbox (`dangerously_skip_sandbox`): that is always a person's decision ([ADR-0162](../../adr/adr-0162.md)).
 
 When the approval channel or the CLI prompt produces an answer, the observe-only `PermissionResolved` hook fires once that answer is known. It cannot change the decision; a call the policy approved outright fires nothing because nobody was asked.
 
@@ -123,11 +123,11 @@ An approved call then goes through `SafeToolsetWrapper.call_tool` like any other
 | Case | Where it is decided | What is different |
 | --- | --- | --- |
 | Yolo is exactly `True` | `create_agent` in `src/zrb/llm/engine/agent/common.py` | No call is held, so the cascade never runs. `permission_gate` still blocks a deny |
-| Plan mode | `get_effective_policy` | `PLAN_MODE_POLICY` replaces the configured rules; `ExitPlanMode` is a hard ask so the user sees the plan ([ADR-0063](../../adr/adr-0063.md)) |
+| Plan mode | `get_effective_policy` | `PLAN_MODE_POLICY` replaces the configured rules; `ExitPlanMode` is a hard ask so the user sees the plan ([ADR-0156](../../adr/adr-0156.md)) |
 | Non-interactive run | step 5 of the cascade | A hard ask is denied with a hint to re-run interactively |
 | A remote channel is configured | `resolve_context_dependencies` | Wrapped with a `TerminalApprovalChannel` in a `MultiplexApprovalChannel`. The first real answer wins and the others are cancelled |
 | No channel at all | step 11 of the cascade | `ToolCallHandler.handle` prompts in the terminal; response handlers registered on it can let the user edit the call |
-| Sub-agent or background agent | the run's context, inherited | Same rules, yolo and channel as the parent. Prompts queue through `BufferedUI` to the parent's UI ([ADR-0067](../../adr/adr-0067.md)) |
+| Sub-agent or background agent | the run's context, inherited | Same rules, yolo and channel as the parent. Prompts queue through `BufferedUI` to the parent's UI ([ADR-0170](../../adr/adr-0170.md), [ADR-0173](../../adr/adr-0173.md)) |
 | A tool asks to run outside the sandbox | `bash_safe_command_policy` and `auto_approve` | No tool policy auto-approves a call with `dangerously_skip_sandbox` set |
 
 ### Change it here

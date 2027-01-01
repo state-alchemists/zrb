@@ -32,7 +32,7 @@ Three finish-nudge settings are retired, and startup reports them if they are se
 
 ## Upgrading to 4.14.0
 
-Constructors and factory methods were normalized from `build_` to `create_` (ADR-0034):
+Constructors and factory methods were normalized from `build_` to `create_` (ADR-0052):
 
 | Before | After |
 |---|---|

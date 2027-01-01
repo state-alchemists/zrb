@@ -78,47 +78,47 @@ What the design optimises for, in rough order of how often it wins an argument:
 | --- | --- | --- |
 | **Pure Python, no DSL** | A task is a Python object; no YAML, no template language for logic | [ADR-0001](../adr/adr-0001.md) |
 | **Async by default** | One `asyncio` engine; concurrency and cancellation are native | [ADR-0003](../adr/adr-0003.md) |
-| **Fast start-up** | `zrb --help` loads no agent framework or audio stack; heavy imports are lazy and each says why | [ADR-0031](../adr/adr-0031.md), [Bootstrap](0-system/bootstrap.md) |
-| **Provider-agnostic** | No feature depends on one vendor's API; zrb keeps its own model-capability registry | [ADR-0037](../adr/adr-0037.md), [ADR-0038](../adr/adr-0038.md) |
-| **Safe on a real machine** | Every tool call passes permission rules and an optional sandbox, and a person can veto it | [ADR-0062](../adr/adr-0062.md), [ADR-0064](../adr/adr-0064.md) |
-| **Stable public surface** | `zrb.__all__` and the plugin facade are pinned by snapshots; breaking them is a deliberate, announced act | [ADR-0092](../adr/adr-0092.md), [Coding Conventions → Public API](../contributing/coding-conventions.md#public-api) |
-| **Extensible without forking** | Tools, hooks, skills, UIs and prompts plug in through registries and contracts | [ADR-0071](../adr/adr-0071.md), [ADR-0002](../adr/adr-0002.md) |
-| **Easy to change** | One job per module, layers that only point down, tests that guard the shape | [ADR-0033](../adr/adr-0033.md), [ADR-0035](../adr/adr-0035.md) |
+| **Fast start-up** | `zrb --help` loads no agent framework or audio stack; heavy imports are lazy and each says why | [ADR-0042](../adr/adr-0042.md), [Bootstrap](0-system/bootstrap.md) |
+| **Provider-agnostic** | No feature depends on one vendor's API; zrb keeps its own model-capability registry | [ADR-0061](../adr/adr-0061.md), [ADR-0064](../adr/adr-0064.md) |
+| **Safe on a real machine** | Every tool call passes permission rules and an optional sandbox, and a person can veto it | [ADR-0147](../adr/adr-0147.md), [ADR-0159](../adr/adr-0159.md) |
+| **Stable public surface** | `zrb.__all__` and the plugin facade are pinned by snapshots; breaking them is a deliberate, announced act | [ADR-0203](../adr/adr-0203.md), [ADR-0204](../adr/adr-0204.md), [Coding Conventions → Public API](../contributing/coding-conventions.md#public-api) |
+| **Extensible without forking** | Tools, hooks, skills, UIs and prompts plug in through registries and contracts | [ADR-0197](../adr/adr-0197.md), [ADR-0002](../adr/adr-0002.md) |
+| **Easy to change** | One job per module, layers that only point down, tests that guard the shape | [ADR-0047](../adr/adr-0047.md), [ADR-0056](../adr/adr-0056.md) |
 
 Constraints that are not negotiable:
 
 - **Python only.** Everything is plain Python; provider SDKs, voice and the browser tools are optional extras, so a bare install stays small.
-- **One distribution.** A single Poetry-managed package, not a set of plugins glued at install time ([ADR-0031](../adr/adr-0031.md)).
-- **Configuration from the environment.** Settings come from environment variables through one `CFG` object, so the same task behaves the same in a shell, a container and a CI job ([ADR-0021](../adr/adr-0021.md)).
-- **Loopback by default.** The web server does not listen beyond the local machine unless it is secured ([ADR-0026](../adr/adr-0026.md)).
+- **One distribution.** A single Poetry-managed package, not a set of plugins glued at install time ([ADR-0041](../adr/adr-0041.md)).
+- **Configuration from the environment.** Settings come from environment variables through one `CFG` object, so the same task behaves the same in a shell, a container and a CI job ([ADR-0023](../adr/adr-0023.md)).
+- **Loopback by default.** The web server does not listen beyond the local machine unless it is secured ([ADR-0034](../adr/adr-0034.md), [ADR-0035](../adr/adr-0035.md)).
 
 ### The forces behind the design
 
 Each force below pulled the design in one direction. The ADR holds the decision, the alternatives rejected and the files that carry it out.
 
 **Authoring**
-- **People want real programming constructs.** Loops, conditionals and libraries beat a YAML pipeline that reinvents them badly, so tasks are Python and dependencies read as `a >> b` ([ADR-0001](../adr/adr-0001.md), [ADR-0006](../adr/adr-0006.md)).
-- **Attributes must stay lazy.** A value such as an environment default is only known at run time, so attributes are deferred and rendering is opt-in through `Tpl` ([ADR-0005](../adr/adr-0005.md)).
+- **People want real programming constructs.** Loops, conditionals and libraries beat a YAML pipeline that reinvents them badly, so tasks are Python and dependencies read as `a >> b` ([ADR-0001](../adr/adr-0001.md), [ADR-0007](../adr/adr-0007.md)).
+- **Attributes must stay lazy.** A value such as an environment default is only known at run time, so attributes are deferred and rendering is opt-in through `Tpl` ([ADR-0006](../adr/adr-0006.md)).
 - **Context is needed everywhere.** Threading the session, UI and policy through every signature clutters the API, so ambient state travels in `ContextVar`s, and a sub-agent inherits it ([ADR-0004](../adr/adr-0004.md)).
-- **Data access should read well.** `ctx.env.MY_VAR` beats `ctx.env.get("MY_VAR")`, so `ctx.env`, `ctx.input` and `ctx.xcom` are `DotDict`s ([ADR-0020](../adr/adr-0020.md)).
+- **Data access should read well.** `ctx.env.MY_VAR` beats `ctx.env.get("MY_VAR")`, so `ctx.env`, `ctx.input` and `ctx.xcom` are `DotDict`s ([ADR-0022](../adr/adr-0022.md)).
 
 **Structure**
 - **Callers must not care about implementations.** Code is written against `Any*` contracts, each kept in `any_<thing>.py` beside the package that owns the concept. That makes mocking easy and lets power users swap an implementation ([ADR-0002](../adr/adr-0002.md)).
-- **Big classes rot.** Large classes are composed from parts with explicit collaborators instead of stacked mixins ([ADR-0032](../adr/adr-0032.md)).
-- **The LLM stack is large.** It is cut into five layers that only point down, with small contracts and seams so a lower layer never imports a higher one ([ADR-0033](../adr/adr-0033.md)).
-- **Start-up time is a feature.** Heavy dependencies load on first use ([ADR-0031](../adr/adr-0031.md)).
+- **Big classes rot.** Large classes are composed from parts with explicit collaborators instead of stacked mixins ([ADR-0044](../adr/adr-0044.md)).
+- **The LLM stack is large.** It is cut into five layers that only point down, with small contracts and seams so a lower layer never imports a higher one ([ADR-0047](../adr/adr-0047.md)).
+- **Start-up time is a feature.** Heavy dependencies load on first use ([ADR-0041](../adr/adr-0041.md)).
 
 **Running**
-- **One definition, several ways to start it.** The CLI and the web server resolve a path in the same group tree and call the same run method ([ADR-0025](../adr/adr-0025.md)).
-- **Failures must point at the user's code.** A task remembers where it was declared, and cancellation is re-raised after cleanup, never swallowed ([ADR-0016](../adr/adr-0016.md), [ADR-0017](../adr/adr-0017.md)).
-- **A run needs state with clear owners.** Shared data, the session and a per-task context each have one owner and one lifetime ([ADR-0018](../adr/adr-0018.md)).
+- **One definition, several ways to start it.** The CLI and the web server resolve a path in the same group tree and call the same run method ([ADR-0032](../adr/adr-0032.md)).
+- **Failures must point at the user's code.** A task remembers where it was declared, and cancellation is re-raised after cleanup, never swallowed ([ADR-0018](../adr/adr-0018.md), [ADR-0019](../adr/adr-0019.md)).
+- **A run needs state with clear owners.** Shared data, the session and a per-task context each have one owner and one lifetime ([ADR-0020](../adr/adr-0020.md)).
 
 **The agent**
-- **The agent acts on a real machine.** Permission rules, approval and a two-layer sandbox sit on every tool call ([ADR-0062](../adr/adr-0062.md), [ADR-0064](../adr/adr-0064.md)).
-- **Long conversations outgrow the window.** zrb owns the history and compacts it in two tiers ([ADR-0041](../adr/adr-0041.md)).
-- **The provider's cache is money.** The system prompt prefix is kept byte-stable so prefix caching works ([ADR-0042](../adr/adr-0042.md)).
-- **Users already have a Claude setup.** Skills, agents and hooks follow the Claude-compatible layout ([ADR-0051](../adr/adr-0051.md), [ADR-0069](../adr/adr-0069.md)).
-- **Everyone extends the chat differently.** Registries, managers and three configuration channels cover the cases without a fork ([ADR-0071](../adr/adr-0071.md), [ADR-0073](../adr/adr-0073.md)).
+- **The agent acts on a real machine.** Permission rules, approval and a two-layer sandbox sit on every tool call ([ADR-0147](../adr/adr-0147.md), [ADR-0159](../adr/adr-0159.md)).
+- **Long conversations outgrow the window.** zrb owns the history and compacts it in two tiers ([ADR-0077](../adr/adr-0077.md)).
+- **The provider's cache is money.** The system prompt prefix is kept byte-stable so prefix caching works ([ADR-0103](../adr/adr-0103.md)).
+- **Users already have a Claude setup.** Skills, agents and hooks follow the Claude-compatible layout ([ADR-0112](../adr/adr-0112.md), [ADR-0189](../adr/adr-0189.md)).
+- **Everyone extends the chat differently.** Registries, managers and three configuration channels cover the cases without a fork ([ADR-0197](../adr/adr-0197.md), [ADR-0205](../adr/adr-0205.md)).
 
 ### The shape in one breath
 

@@ -1,4 +1,4 @@
-"""One small-model opinion on whether a shell command is safe to skip (ADR-0062).
+"""One small-model opinion on whether a shell command is safe to skip (ADR-0152).
 
 This is the *last* thing consulted before a person is asked. It sits below
 every rule — a permission `ask`, a `PreToolUse` hook's `permissionDecision:

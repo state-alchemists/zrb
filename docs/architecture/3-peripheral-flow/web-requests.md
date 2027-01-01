@@ -31,15 +31,15 @@
 
 ### Principles
 
-1. **The web is another caller, not another engine.** A route resolves a URL to a task in the same group tree the CLI uses and calls the task's own `async_run`. The task, its session and its XCom are identical whichever runner started it. → [ADR-0025](../../adr/adr-0025.md)
+1. **The web is another caller, not another engine.** A route resolves a URL to a task in the same group tree the CLI uses and calls the task's own `async_run`. The task, its session and its XCom are identical whichever runner started it. → [ADR-0032](../../adr/adr-0032.md)
 
-2. **Loopback by default; exposed means secured.** The server binds to `127.0.0.1` unless told otherwise. Any other bind refuses to start without authentication and real credentials, and there is no override flag. → [ADR-0026](../../adr/adr-0026.md)
+2. **Loopback by default; exposed means secured.** The server binds to `127.0.0.1` unless told otherwise. Any other bind refuses to start without authentication and real credentials, and there is no override flag. → [ADR-0034](../../adr/adr-0034.md), [ADR-0035](../../adr/adr-0035.md)
 
-3. **The web stack loads only when the server starts.** FastAPI, Uvicorn and the route tree are imported inside the `start-server` task, so `zrb <anything else>` never pays for them. → [ADR-0026](../../adr/adr-0026.md)
+3. **The web stack loads only when the server starts.** FastAPI, Uvicorn and the route tree are imported inside the `start-server` task, so `zrb <anything else>` never pays for them. → [ADR-0033](../../adr/adr-0033.md)
 
-4. **One shared chat task, wired per conversation.** A chat session does not get its own agent. For each message the runner binds the session's history store, UI, approval channel and hook manager as a `ConversationWiring` (`src/zrb/llm/orchestration/task/chat/conversation_wiring.py`), and the task's run reads them from there before its own fields, so the shared task is never changed and put back. Messages still run one at a time under a global lock, because a run writes the prompt manager's model onto the shared task. → [ADR-0068](../../adr/adr-0068.md)
+4. **One shared chat task, wired per conversation.** A chat session does not get its own agent. For each message the runner binds the session's history store, UI, approval channel and hook manager as a `ConversationWiring` (`src/zrb/llm/orchestration/task/chat/conversation_wiring.py`), and the task's run reads them from there before its own fields, so the shared task is never changed and put back. Messages still run one at a time under a global lock, because a run writes the prompt manager's model onto the shared task. → [ADR-0176](../../adr/adr-0176.md)
 
-5. **Web chat runs non-interactively and renders in the browser.** Each message is one non-interactive turn; the raw markdown is streamed and the browser renders it, instead of the terminal's Unicode pipeline. → [ADR-0078](../../adr/adr-0078.md)
+5. **Web chat runs non-interactively and renders in the browser.** Each message is one non-interactive turn; the raw markdown is streamed and the browser renders it, instead of the terminal's Unicode pipeline. → [ADR-0240](../../adr/adr-0240.md), [ADR-0241](../../adr/adr-0241.md)
 
 ### Invariants
 

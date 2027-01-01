@@ -58,7 +58,7 @@ If another chat still has the old conversation open, nothing moves and that chat
 | `ZRB_LLM_SESSION_MESSAGE_MAX_CONSECUTIVE` | `5` | The cap under [Limits](#limits) |
 | `ZRB_LLM_SESSION_MESSAGE_DIR` | `~/.zrb/llm-session-message/` | The shared folder. Sessions reach each other only if they share it |
 
-Full descriptions are in [Timeouts & Limits](../configuration/llm-limits.md) and [Conversation Context](../configuration/llm-context.md). The design is [ADR-0091](../adr/adr-0091.md).
+Full descriptions are in [Timeouts & Limits](../configuration/llm-limits.md) and [Conversation Context](../configuration/llm-context.md). The design is [ADR-0183](../adr/adr-0183.md).
 
 ## Related
 

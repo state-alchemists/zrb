@@ -2,7 +2,7 @@
 
 A process-wide dict answers two questions wrongly: a name from a finished run
 stays registered for the next one, and a sub-agent's build overwrites the names
-its parent still needs. The map is ambient, per run (ADR-0004).
+its parent still needs. The map is ambient, per run (ADR-0004, ADR-0151).
 """
 
 import contextvars

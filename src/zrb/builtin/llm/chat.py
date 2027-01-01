@@ -224,7 +224,7 @@ def _delegate_tool_factory(ctx):
 llm_chat.append_tool_factory(_delegate_tool_factory)
 
 
-# Messaging other chat sessions on this machine, main agent only (ADR-0091):
+# Messaging other chat sessions on this machine, main agent only (ADR-0183, ADR-0187):
 # the receiving side is the terminal chat's inbox watcher. Eager for the same
 # reason as the delegate tools: the feature is on by default, and revealing
 # either tool by search rewrites the tools block mid-turn.

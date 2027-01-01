@@ -31,13 +31,13 @@ Both protocols let the agent use an outside program as a tool. MCP brings in thi
 
 ### Principles
 
-1. **MCP servers are first-class tool sources.** zrb reads the Claude Desktop config format and wraps MCP tools in the same checkpoint as built-in tools, so hooks, permission rules and the sandbox all apply. → [ADR-0058](../../adr/adr-0058.md)
+1. **MCP servers are first-class tool sources.** zrb reads the Claude Desktop config format and wraps MCP tools in the same checkpoint as built-in tools, so hooks, permission rules and the sandbox all apply. → [ADR-0136](../../adr/adr-0136.md)
 
-2. **An unknown tool is trusted least.** zrb never guesses an MCP tool's capability from its name. It carries no tag, so it counts as `UNKNOWN`: denied in plan mode and write-checked by the sandbox. LSP wrappers are zrb's own and are tagged: `READ`, except rename, which is `EDIT`. → [ADR-0053](../../adr/adr-0053.md)
+2. **An unknown tool is trusted least.** zrb never guesses an MCP tool's capability from its name. It carries no tag, so it counts as `UNKNOWN`: denied in plan mode and write-checked by the sandbox. LSP wrappers are zrb's own and are tagged: `READ`, except rename, which is `EDIT`. → [ADR-0125](../../adr/adr-0125.md)
 
-3. **Third-party output is bounded, then framed as data.** Every MCP result is capped against one shared character budget, then marked "data, not instructions" before the model sees it. Images and other binary parts pass through untouched. → [ADR-0049](../../adr/adr-0049.md)
+3. **Third-party output is bounded, then framed as data.** Every MCP result is capped against one shared character budget, then marked "data, not instructions" before the model sees it. Images and other binary parts pass through untouched. → [ADR-0108](../../adr/adr-0108.md)
 
-4. **Pay only for tools the session can use.** LSP tools are registered only when a language server is installed. MCP toolsets are deferred, and so are the two rarer LSP tools (`LspRenameSymbol`, `LspGetWorkspaceSymbols`): the model sees their names, and their schemas load only when it asks. → [ADR-0055](../../adr/adr-0055.md)
+4. **Pay only for tools the session can use.** LSP tools are registered only when a language server is installed. MCP toolsets are deferred, and so are the two rarer LSP tools (`LspRenameSymbol`, `LspGetWorkspaceSymbols`): the model sees their names, and their schemas load only when it asks. → [ADR-0127](../../adr/adr-0127.md)
 
 ### Invariants
 

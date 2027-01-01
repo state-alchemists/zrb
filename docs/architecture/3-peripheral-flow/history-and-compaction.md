@@ -30,15 +30,15 @@ History is what lets a conversation continue: the next turn, a resumed session, 
 
 ### Principles
 
-1. **The summary is part of the history, not beside it.** Compaction replaces the old part of the list with one restoration message, keeps the opening user goal (the session's first prompt alone, attachments reduced to a one-line placeholder, labelled historical so it is not read as the newest request) and the recent tail as a rendered-to-text copy (not resent as separate structured messages), and that new list is what gets saved. The next turn loads it like any other history. → [ADR-0041](../../adr/adr-0041.md)
+1. **The summary is part of the history, not beside it.** Compaction replaces the old part of the list with one restoration message, keeps the opening user goal (the session's first prompt alone, attachments reduced to a one-line placeholder, labelled historical so it is not read as the newest request) and the recent tail as a rendered-to-text copy (not resent as separate structured messages), and that new list is what gets saved. The next turn loads it like any other history. → [ADR-0079](../../adr/adr-0079.md), [ADR-0080](../../adr/adr-0080.md)
 
-2. **Shrink the cheapest thing first, and fail open.** First, an oversized tool result is summarized on its own. Only when the whole conversation is still over the threshold is the old part condensed into a state snapshot. If summarizing fails, the history goes through unchanged rather than failing the turn. → [ADR-0041](../../adr/adr-0041.md)
+2. **Shrink the cheapest thing first, and fail open.** First, an oversized tool result is summarized on its own. Only when the whole conversation is still over the threshold is the old part condensed into a state snapshot. If summarizing fails, the history goes through unchanged rather than failing the turn. → [ADR-0077](../../adr/adr-0077.md)
 
-3. **Compact once per turn, before the first model call, or between turns.** Between the rounds of one turn the list is carried forward as it is. Compacting again mid-turn could drop the message that holds an approved tool call. A chat that sits quiet near its threshold is compacted between turns instead, as a queued job, while the provider still has the conversation cached. → [ADR-0040](../../adr/adr-0040.md), [ADR-0090](../../adr/adr-0090.md)
+3. **Compact once per turn, before the first model call, or between turns.** Between the rounds of one turn the list is carried forward as it is. Compacting again mid-turn could drop the message that holds an approved tool call. A chat that sits quiet near its threshold is compacted between turns instead, as a queued job, while the provider still has the conversation cached. → [ADR-0070](../../adr/adr-0070.md), [ADR-0086](../../adr/adr-0086.md)
 
-4. **Repair at the provider boundary, in a fixed order.** Right before each model call, and again on each result, the list passes one repair pipeline: fill empty content, drop orphaned tool calls, merge same-role neighbours. The order is data, not a sequence of statements, so reordering it is a visible edit. → [ADR-0040](../../adr/adr-0040.md)
+4. **Repair at the provider boundary, in a fixed order.** Right before each model call, and again on each result, the list passes one repair pipeline: fill empty content, drop orphaned tool calls, merge same-role neighbours. The order is data, not a sequence of statements, so reordering it is a visible edit. → [ADR-0071](../../adr/adr-0071.md)
 
-5. **Re-seed what compaction would lose.** The memory block is injected on a session's first turn, and every summary carries it again, so it survives compaction without any per-turn detection. → [ADR-0042](../../adr/adr-0042.md)
+5. **Re-seed what compaction would lose.** The memory block is injected on a session's first turn, and every summary carries it again, so it survives compaction without any per-turn detection. → [ADR-0122](../../adr/adr-0122.md)
 
 ### Invariants
 
@@ -118,7 +118,7 @@ sequenceDiagram
 4. returns the restoration message, then the historical-opening marker, the first real user message, the kept tail rendered as text, and any still-unresolved tool call kept in native message form (orphaned tool results dropped from that native tail, same-role neighbours merged);
 5. appends the replaced messages, word for word, to the verbatim archive, one markdown file per conversation under `<LLM_HISTORY_DIR>/verbatim/`. If that write fails, the summary is rebuilt without the pointer. The tail messages that step 4's render clipped join that section, message by message: the clip keeps 2,000 characters of a result, half from each end, and a result under `LLM_MESSAGE_SUMMARIZATION_TOKEN_THRESHOLD` was never pruned to a spill file, so the archive is the only copy of its middle. Tail messages the render reproduced faithfully stay out.
 
-The cut in step 1 is chosen by budget, not by count ([ADR-0041](../../adr/adr-0041.md)):
+The cut in step 1 is chosen by budget, not by count ([ADR-0080](../../adr/adr-0080.md)):
 
 - The tail may fill `LLM_HISTORY_TAIL_BUDGET_RATIO` of the trigger threshold, and never more than `LLM_HISTORY_TAIL_MAX_TOKENS`.
 - The cut lands on a turn boundary when one still keeps half of that budget.

@@ -4,7 +4,7 @@
 
 The layout of an `~/.zrb/llm-notes` directory that an older zrb wrote, kept documented because zrb still reads it, once, into the memory store. Read this to know what a migration does with each note and day file.
 
-> **Nothing here is switchable.** zrb no longer writes this layout: the memory store ([LLM Memory](llm-memory.md), [ADR-0052](../adr/adr-0052.md)) holds what the notes held, and no tool, setting or hook works on a notes directory. Only the one-time migration reads it.
+> **Nothing here is switchable.** zrb no longer writes this layout: the memory store ([LLM Memory](llm-memory.md), [ADR-0116](../adr/adr-0116.md)) holds what the notes held, and no tool, setting or hook works on a notes directory. Only the one-time migration reads it.
 
 The notes directory is `ZRB_LLM_NOTES_DIR` — `~/.zrb/llm-notes/` by default, and `~/.<ROOT_GROUP_NAME>/llm-notes/` in a white-labeled build. It holds notes, an activity log, and the indexes an older build rendered from them. The memory store lives inside it as `memory-v2`, and the notes an existing directory already contains are read into that store on first use, or explicitly with `zrb memory migrate` (§4).
 

@@ -1,4 +1,4 @@
-"""The terminal chat's inbox watcher (ADR-0091): it delivers a peer's message
+"""The terminal chat's inbox watcher (ADR-0183): it delivers a peer's message
 through the chat's own queue, labelled as another session, and the chat waits
 for it to end its presence record before exiting."""
 

@@ -53,7 +53,7 @@ Each listed path is a directory **of** plugins. A plugin is a subdirectory carry
 
 A plugin is code that lives in its own repository and extends zrb: a tool, a hook, a skill, a trigger, a model, a face for the chat. `zrb.plugin` is the one module a plugin imports from. Its names are promised to keep working under a version number, so a plugin does not break when zrb moves a class from one directory to another.
 
-Reach for it instead of `zrb.llm.capabilities.hook` or `zrb.llm.engine.agent`: those paths are zrb's internals and change whenever a layer is reshaped. A plugin that imported them carried a `try`/`except ImportError` ladder per name; with `zrb.plugin` it carries none. The design is recorded in [ADR-0092](../adr/adr-0092.md).
+Reach for it instead of `zrb.llm.capabilities.hook` or `zrb.llm.engine.agent`: those paths are zrb's internals and change whenever a layer is reshaped. A plugin that imported them carried a `try`/`except ImportError` ladder per name; with `zrb.plugin` it carries none. The design is recorded in [ADR-0203](../adr/adr-0203.md).
 
 ### Loading a plugin
 
@@ -122,7 +122,7 @@ def add_tools(task):
 on_chat(add_tools)
 ```
 
-The callback runs once, in registration order, when the task loads, before anyone else sees it. If the task has already loaded, it runs at once. Annotate the parameter with `LLMChatTask` (exported from `zrb.plugin` for that) when you want completion on it. The same mechanism is described in [ADR-0031](../adr/adr-0031.md).
+The callback runs once, in registration order, when the task loads, before anyone else sees it. If the task has already loaded, it runs at once. Annotate the parameter with `LLMChatTask` (exported from `zrb.plugin` for that) when you want completion on it. The same mechanism is described in [ADR-0043](../adr/adr-0043.md).
 
 ### One example for each kind of plugin
 

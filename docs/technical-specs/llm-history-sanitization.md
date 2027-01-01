@@ -134,7 +134,7 @@ It sits **last among the HTTP-400 handlers** in `handle_stream_error`, after tra
 
 A separate failure arises *between* deferred-tool iterations. After a deferred tool is approved or denied, the loop re-runs the agent with the resolved `DeferredToolResults`. If the summarizer ran in between, it could drop the **entire `ModelResponse` whose `tool_calls` match `current_results`** — no orphaned *part* for `allow_orphaned_tool_calls` to preserve. pydantic-ai's `_handle_deferred_tool_results` then raises a `UserError` containing *"does not contain any unprocessed tool calls"* (or *"does not contain a `ModelResponse`"*).
 
-Two defenses cover this (see ADR-0040):
+Two defenses cover this (see ADR-0070):
 
 1. **Prevention (`completion.py`, `_has_resolved_deferred_requests`)** — the deferred-tool branch calls `cursor.carry_forward()` (`turn_cursor.py`), which sets `TurnCursor.history` from `run_history` as-is, never reapplying processors mid-deferral. It is unconditional because `process_deferred_requests` populates `current_results.approvals` for every resolved call (approved, denied, or hook-blocked). History processors (the summarizer included) run once per `run_agent()` call, in `_prepare_history` before the first round.
 
@@ -177,7 +177,7 @@ Two upstream changes were adopted: `ModelHTTPError` now carries `headers` and a 
 | File | Responsibility |
 |------|---------------|
 | `src/zrb/llm/engine/agent/run/history_utils.py` | `sanitize_history()`, `_SANITIZE_STEPS`, `filter_nil_content()`, `strip_thinking_parts()`, `strip_to_text_only()`, `is_empty_completion()`, `history_without_trailing_response()`, `TurnPruneFloor` |
-| `src/zrb/llm/engine/agent/run/turn_cursor.py` | `TurnCursor` — the loop state `_execution_loop` threads across rounds; `carry_forward()` and `commit_round()` are the two invariants ADR-0040 depends on |
+| `src/zrb/llm/engine/agent/run/turn_cursor.py` | `TurnCursor` — the loop state `_execution_loop` threads across rounds; `carry_forward()` and `commit_round()` are the two invariants ADR-0070 depends on |
 | `src/zrb/llm/contracts/shared/message.py` | `sanitize_orphaned_tool_calls()`, `ensure_alternating_roles()`, `validate_tool_pair_integrity()` |
 | `src/zrb/llm/engine/agent/run/error_classifier.py` | `is_missing_reasoning_content_error()`, `is_invalid_tool_call_error()` |
 | `src/zrb/llm/engine/agent/run/retry_loop.py` | Retry decisions including `strip_thinking_parts`, the opaque-400 fallback, and the deferred-mismatch recovery (`deferred_mismatch_retry_done` / `clear_results`) |
@@ -190,7 +190,7 @@ Two upstream changes were adopted: `ModelHTTPError` now carries `headers` and a 
 - [The LLM Turn](../architecture/1-spine/llm-turn.md): where `sanitize_history` runs in a round
 - [Chat Request Tour](../architecture/chat-request-tour.md): the same step, file by file
 - [LLM Models, Providers & Rate Limits](../configuration/llm-models.md): the retry settings
-- [ADR-0040](../adr/adr-0040.md): the run-loop guards against corrupted history
+- [ADR-0070](../adr/adr-0070.md), [ADR-0071](../adr/adr-0071.md), [ADR-0072](../adr/adr-0072.md): the run-loop guards against corrupted history
 - [LLM Conversation Context](../configuration/llm-context.md): the summarization settings that feed compaction
 - [Maintainer Guide](../contributing/maintainer-guide.md): the test gate that protects this layer
 

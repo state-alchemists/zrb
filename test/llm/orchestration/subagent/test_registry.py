@@ -1,4 +1,4 @@
-"""``SubAgentRegistry``: the boundary between registration and scanning (ADR-0071).
+"""``SubAgentRegistry``: the boundary between registration and scanning (ADR-0197).
 
 A registry is the canonical sub-agent definition collection: it stores manual
 registrations and discovered definitions, merges them on query, and never scans
@@ -110,7 +110,7 @@ def test_remove_unknown_is_noop(manager):
 
 
 # ---------------------------------------------------------------------------
-# set_agents (replacement, ADR-0071 Part 3)
+# set_agents (replacement, ADR-0198)
 # ---------------------------------------------------------------------------
 
 

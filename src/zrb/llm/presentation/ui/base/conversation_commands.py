@@ -126,7 +126,7 @@ class BaseUIConversationCommands:
 
     def restore_subagent_sessions(self, name: str) -> int:
         """Re-register the sub-agent transcripts saved under conversation *name*
-        as idle live sessions (ADR-0045); returns how many were added."""
+        as idle live sessions (ADR-0090); returns how many were added."""
         if parse_delegated_session(name) is not None:
             return 0
         # lazy: heavy transitive (pydantic_ai) via SubAgentManager.
@@ -323,7 +323,7 @@ class BaseUIConversationCommands:
         refresh_goal_badge(target, ui=self._base_ui)
 
     def _forward_session_messages(self, source: str, target: str) -> None:
-        """Send other sessions' messages for *source* to *target* (ADR-0091).
+        """Send other sessions' messages for *source* to *target* (ADR-0188).
 
         `/save` moves the chat to *target*, so a peer still writing to the old
         name would reach an inbox nobody reads. The saved history is untouched:

@@ -3,7 +3,7 @@
 Some wiring in zrb happens as a side effect of importing a module: a lower layer
 exposes a seam (`register_agent_runner`, `register_in_flight_checker`, ...) and
 the higher module that fills it calls the registration at its own module level,
-because a lower layer may not import it (ADR-0033). Process-wide state is
+because a lower layer may not import it (ADR-0047). Process-wide state is
 installed the same way: the tool seed, the root group, `atexit` backstops.
 
 That is correct, and it is also invisible. Nothing at the call site says that
@@ -96,7 +96,7 @@ REGISTRATIONS: dict[tuple[str, str], tuple[int, str]] = {
     ),
     ("llm/capabilities/tool/web/browser_session.py", "atexit.register"): (
         1,
-        "close the one browser session per process at exit (ADR-0061)",
+        "close the one browser session per process at exit (ADR-0140)",
     ),
     ("llm/engine/agent/__init__.py", "register_agent_runner"): (
         1,

@@ -1,7 +1,7 @@
 """Guards live docs and examples against the one templating mistake that reads as working code.
 
 `Tpl` is opt-in: a plain `str` is a literal and is never rendered
-(`util/attr.py::get_attr`, ADR-0005). So `cmd="echo {ctx.input.who}"` echoes the
+(`util/attr.py::get_attr`, ADR-0006). So `cmd="echo {ctx.input.who}"` echoes the
 braces, and a `LLMTask(message="read {ctx.input.dir}")` sends the model the text
 `{ctx.input.dir}` instead of a path. Neither raises: the task renders, exits 0,
 and is simply wrong.
