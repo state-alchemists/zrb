@@ -19,7 +19,11 @@ from zrb.env.any_env import AnyEnv
 from zrb.input.any_input import AnyInput
 from zrb.session.any_session import AnySession
 from zrb.task.any_task import AnyTask
-from zrb.task.base.context import BaseTaskContext
+from zrb.task.base.context import (
+    BaseTaskContext,
+    ensure_env_list,
+    ensure_input_list,
+)
 from zrb.task.base.declaration import get_declaration_site
 from zrb.task.base.execution import BaseTaskExecution
 from zrb.task.base.function import create_task_function
@@ -261,20 +265,12 @@ class BaseTask(AnyTask):
     @property
     def own_envs(self) -> list[AnyEnv]:
         """Environment variables declared on this task, excluding upstreams'."""
-        if self._envs is None:
-            return []
-        if isinstance(self._envs, AnyEnv):
-            return [self._envs]
-        return [env for env in self._envs if env is not None]
+        return ensure_env_list(self._envs)
 
     @property
     def own_inputs(self) -> list[AnyInput]:
         """Inputs declared on this task, excluding upstreams'."""
-        if self._inputs is None:
-            return []
-        if isinstance(self._inputs, AnyInput):
-            return [self._inputs]
-        return [task_input for task_input in self._inputs if task_input is not None]
+        return ensure_input_list(self._inputs)
 
     @property
     def envs(self) -> list[AnyEnv]:
