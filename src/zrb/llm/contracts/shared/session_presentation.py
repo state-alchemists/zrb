@@ -8,9 +8,11 @@ display back: that is presentation work, so it lives in
 `zrb.llm.presentation.ui.session`, and the task asks this module for it instead of
 importing `ui/`.
 
-`builtin/llm/chat.py` — the command that offers an interactive chat — is what
-registers the runner. A task asked to run interactively with nothing
-registered has no way to present itself, and says so rather than going quiet.
+`presentation/ui/fallback/interactive_runner.py` registers the runner, as a
+stand-in that loads the session UI when a session starts, and
+`task/chat/running.py` imports it, so every chat task has one. If something
+cleared it, a task asked to run interactively has no way to present itself, and
+says so rather than going quiet.
 """
 
 from __future__ import annotations
