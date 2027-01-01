@@ -15,10 +15,10 @@ from pydantic_ai.messages import ModelRequest, UserPromptPart
 from zrb.config.config import CFG
 from zrb.llm.capabilities.hook.builtin.memory_review_batch import (
     FLUSH_NAME,
-    _last_text,
     batch_timeout,
     create_review_flush_hook_config,
 )
+from zrb.llm.capabilities.hook.builtin.memory_review_turn import last_part_text
 from zrb.llm.capabilities.hook.builtin.memory_reviewer import (
     create_memory_reviewer_hook_config,
     register_memory_reviewer_hook,
@@ -82,7 +82,7 @@ class _Reviews:
                 runs.append(re.findall(r"^- user: (.*)$", "\n".join(receipts), re.M))
                 continue
             runs.append(
-                [_last_text(context.event_data.get("turn") or [], "user-prompt")]
+                [last_part_text(context.event_data.get("turn") or [], "user-prompt")]
             )
         return runs
 

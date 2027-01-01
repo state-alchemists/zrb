@@ -29,6 +29,8 @@ from zrb.llm.capabilities.hook.builtin.memory_review_batch import (
     ReviewBatch,
     batch_timeout,
     create_review_flush_hook_config,
+)
+from zrb.llm.capabilities.hook.builtin.memory_review_turn import (
     extract_user_prompt_from_history,
     extract_user_prompt_from_turn,
     strip_live_context_text,
