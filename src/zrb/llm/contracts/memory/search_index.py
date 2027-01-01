@@ -371,6 +371,18 @@ def best_word_ngram_overlap(
     return max((len(tok_grams & grams) for grams in word_ngrams), default=0)
 
 
+def guarded_ngram_ratio(token: str, word_ngrams: Sequence[frozenset[str]]) -> float:
+    """Share of *token*'s 4-grams found in one word, or 0.0 when below the guards."""
+    tok_grams = extract_ngrams((token,))
+    if not tok_grams:
+        return 0.0
+    overlap = best_word_ngram_overlap(tok_grams, word_ngrams)
+    ratio = overlap / len(tok_grams)
+    if overlap >= min_ngram_overlap(tok_grams) and ratio >= MIN_NGRAM_RATIO:
+        return ratio
+    return 0.0
+
+
 def _append_camel_parts(raw: str, out: list[str]) -> None:
     if not (any(ch.isupper() for ch in raw) and any(ch.islower() for ch in raw)):
         return
