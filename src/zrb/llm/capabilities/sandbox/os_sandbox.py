@@ -226,6 +226,12 @@ def _is_trusted_system_binary(binary: str) -> bool:
     planted there would run before any tool call is approved. The file must also
     belong to root and be unwritable by group and others, which a planted file in
     a user-owned prefix never is.
+
+    The file alone is not enough either. The probe runs the path after this check,
+    so whoever can write a directory on the way to it can swap the file (or the
+    symlink `$PATH` found) in between. Every directory from the root down to both
+    the `$PATH` entry and the real file must also belong to root and be unwritable
+    by group and others; then only root can change what runs.
     """
     real = os.path.realpath(binary)
     try:
@@ -234,13 +240,38 @@ def _is_trusted_system_binary(binary: str) -> bool:
         return False
     if not stat.S_ISREG(info.st_mode):
         return False
-    if os.name == "posix" and (info.st_uid != 0 or info.st_mode & 0o022):
+    if os.name == "posix" and not _is_root_locked(info):
         return False
     parent = os.path.dirname(real)
     trusted_dirs = {
         os.path.realpath(d) for d in _TRUSTED_SANDBOX_DIRS if os.path.isdir(d)
     }
-    return parent in trusted_dirs
+    if parent not in trusted_dirs:
+        return False
+    if os.name != "posix":
+        return True
+    found_in = os.path.dirname(os.path.abspath(binary))
+    return _are_ancestors_root_locked(found_in) and _are_ancestors_root_locked(parent)
+
+
+def _is_root_locked(info: os.stat_result) -> bool:
+    """Whether root owns it and neither group nor others can write it."""
+    return info.st_uid == 0 and not info.st_mode & 0o022
+
+
+def _are_ancestors_root_locked(directory: str) -> bool:
+    """Whether *directory* and every directory above it are root-locked."""
+    current = directory
+    while True:
+        try:
+            if not _is_root_locked(os.stat(current)):
+                return False
+        except OSError:
+            return False
+        above = os.path.dirname(current)
+        if above == current:
+            return True
+        current = above
 
 
 def probe_shell_sandbox(policy: SandboxPolicy) -> str:

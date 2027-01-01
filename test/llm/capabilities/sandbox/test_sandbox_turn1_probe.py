@@ -153,6 +153,56 @@ def test_a_trusted_dir_binary_the_user_owns_is_never_probed(monkeypatch):
     assert probed == [binary]
 
 
+@pytest.mark.skipif(
+    os_sandbox_module.platform.system() == "Windows",
+    reason="POSIX ownership rule",
+)
+@pytest.mark.parametrize(
+    "unlocked_dir, uid, mode",
+    [
+        # The trusted dir itself is the user's, as a package manager's prefix is.
+        ("/usr/bin", 501, stat.S_IFDIR | 0o755),
+        # Root's, but anyone may rename an entry in it.
+        ("/usr/bin", 0, stat.S_IFDIR | 0o777),
+        # A directory higher up: whoever writes it can replace what is below.
+        ("/usr", 501, stat.S_IFDIR | 0o755),
+    ],
+)
+def test_a_root_owned_binary_under_a_writable_dir_is_never_probed(
+    monkeypatch, unlocked_dir, uid, mode
+):
+    """A file someone else can swap between the check and the run must not run."""
+    _patch_platform(monkeypatch, "Linux")
+    binary = "/usr/bin/zrb-probe-stand-in"
+    if not os.path.isdir("/usr/bin"):
+        pytest.skip("/usr/bin not present")
+    monkeypatch.setattr(os_sandbox_module.shutil, "which", lambda name: binary)
+    probed: list[str | None] = []
+
+    def _fake_usable(bwrap=None):
+        probed.append(bwrap)
+        os_sandbox_module.forget_bwrap_capability()
+        return True
+
+    monkeypatch.setattr(os_sandbox_module, "is_bwrap_usable", _fake_usable)
+    real_stat = os.stat
+
+    def _stat(path, *args, **kwargs):
+        path = os.fspath(path)
+        if path == binary:
+            return os.stat_result((stat.S_IFREG | 0o755, 0, 0, 1, 0, 0, 0, 0, 0, 0))
+        if path == unlocked_dir:
+            return os.stat_result((mode, 0, 0, 1, uid, 0, 0, 0, 0, 0))
+        return real_stat(path, *args, **kwargs)
+
+    monkeypatch.setattr(os_sandbox_module.os, "stat", _stat)
+
+    state = os_sandbox_module.probe_shell_sandbox(SandboxPolicy(enabled=True))
+
+    assert state == "unverified"
+    assert probed == []
+
+
 def test_a_containment_change_is_reported_once_in_the_live_context(
     monkeypatch, tmp_path
 ):
