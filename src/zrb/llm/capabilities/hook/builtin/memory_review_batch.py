@@ -56,17 +56,24 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import logging
-import re
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, TypeVar
+from typing import TYPE_CHECKING
 
 from zrb.config.config import CFG
-from zrb.llm.capabilities.hook.builtin.memory_review_queue import (
-    PendingTurn,
-    list_pending_keys,
-    open_receipt,
+from zrb.llm.capabilities.hook.builtin.memory_review_claims import (
+    ClaimedBatch,
+    claim_next_batch,
+    claim_off_loop,
+    claim_waiting_batches,
+    enqueue_turn,
+    flatten,
+    list_replayable_queues,
+    release_batches,
+    release_claimed_batch,
+    settle_after_interrupt,
+    settle_turns,
 )
+from zrb.llm.capabilities.hook.builtin.memory_review_queue import PendingTurn
+from zrb.llm.capabilities.hook.builtin.memory_review_turn import distill_turn
 from zrb.llm.capabilities.hook.contracts.interface import HookResult
 from zrb.llm.capabilities.hook.contracts.schema import (
     AgentHookConfig,
@@ -83,19 +90,12 @@ from zrb.llm.capabilities.hook.execution.hook_deadline import (
     hook_deadline_share,
 )
 from zrb.llm.contracts.memory import paths, store
-from zrb.llm.contracts.memory.receipt import (
-    TurnSection,
-    clock,
-    first_line,
-)
 from zrb.llm.contracts.shared.ambient_state import (
     get_current_context_session,
     get_effective_cwd,
     get_session_ownership_key,
     in_working_dir,
 )
-from zrb.llm.contracts.shared.input_source import INPUT_CHANNEL_KEY, is_user_request
-from zrb.llm.contracts.util.live_context_block import split_live_context
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -104,21 +104,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-_Claimed = TypeVar("_Claimed")
-
 FLUSH_NAME = "memory-review-flush"
-
-# A sensing plugin's nudge carries this explicit marker; unlike `[SYSTEM ...]`,
-# it never collides with something a person would type.
-_NUDGE_NOTE_RE = re.compile(r"\s*\[[^\]\n]*not typed by the user[^\]\n]*\]")
-
-# A system-authored part merged alongside typed words in the same request
-# (matches `finish_nudge_request._SYSTEM_NOTE_RE`). Used only to prefer a
-# non-marker part when one sits beside it in the same request — never to
-# discard a user's sole prompt.
-_SYSTEM_NOTE_RE = re.compile(
-    r"\s*(?:\[SYSTEM[\] ]|\[[^\]\n]*not typed by the user[^\]\n]*\])"
-)
 
 
 class ReviewBatch:
@@ -131,54 +117,40 @@ class ReviewBatch:
 
     async def collect_turn(self, context: "HookContext") -> HookResult:
         """`Stop`: file the turn's receipt section, and review once the batch is full."""
-        data = context.event_data if isinstance(context.event_data, dict) else {}
+        data = _event_data_of(context)
         turn_messages = data.get("turn")
         messages = turn_messages or data.get("history")
-        from_history = not turn_messages and bool(data.get("history"))
         if data.get("nested_run") or not messages:
             # Not a turn this batch can describe (a lane's Stop, or a payload with
             # no transcript): the reviewer reads the event as it always did.
             with in_working_dir(context.cwd):
                 return await self._review(context)
-        turn = _distill_turn(
+        turn = distill_turn(
             list(messages),
             _text_or_none(data.get("turn_started_at")),
             _text_or_none(data.get("turn_ended_at")),
-            from_history=from_history,
+            from_history=not turn_messages and bool(data.get("history")),
         )
-        stem = paths.receipt_stem(get_session_ownership_key())
-        name = get_current_context_session()
-        cwd = get_effective_cwd(context.cwd)
-        try:
-            batches = await _claim_off_loop(
-                lambda: _queue_turn(stem, name, cwd, turn),
-                lambda claimed: _release_batches(stem, claimed),
-            )
-        except (OSError, ValueError, TypeError) as error:
-            # A receipt that cannot be written must not cost the turn: it is
-            # reviewed now, alone, as a batch of one would be.
-            logger.warning("Memory review queue unavailable (%s).", error)
-            with in_working_dir(cwd):
-                return await self._review(_create_batch_context(context, [turn], stem))
-        return await self._review_batches(context, stem, batches)
+        return await self._file_turn(context, turn)
 
     async def flush_pending(self, context: "HookContext") -> HookResult:
         """`PostCompact`, `Idle`, `SessionEnd`: review what is waiting, now."""
-        data = context.event_data if isinstance(context.event_data, dict) else {}
-        if context.event is HookEvent.POST_COMPACT and not data.get("compacted"):
+        if context.event is HookEvent.POST_COMPACT and not _event_data_of(context).get(
+            "compacted"
+        ):
             # `PostCompact` fires on every turn; only one that replaced history
             # is a compaction.
             return HookResult()
-        # Only the queue of the conversation this event belongs to: the review runs
-        # under this event's ambient session and memory context, so another
+        # Only the queue of the conversation this event belongs to: the review
+        # runs under this event's ambient session and memory context, so another
         # conversation's turns would be read, and their claims filed, under the
         # wrong one.
         key = paths.receipt_stem(get_session_ownership_key())
         has_ended = context.event is HookEvent.SESSION_END
         try:
-            recorded_cwd, batches = await _claim_off_loop(
-                lambda: _claim_waiting(key, has_ended),
-                lambda claimed: _release_batches(key, claimed[1]),
+            recorded_cwd, batches = await claim_off_loop(
+                lambda: claim_waiting_batches(key, has_ended),
+                lambda claimed: release_batches(key, claimed[1]),
             )
         except OSError as error:
             logger.warning("Memory review queue unavailable (%s).", error)
@@ -215,7 +187,7 @@ class ReviewBatch:
         this replay will read, since another session may take a queue first.
         """
         try:
-            queues = await asyncio.to_thread(_list_replayable)
+            queues = await asyncio.to_thread(list_replayable_queues)
         except OSError as error:
             logger.warning("Memory review queue unavailable (%s).", error)
             return 0
@@ -236,30 +208,52 @@ class ReviewBatch:
             )
         return reviewed
 
+    async def _file_turn(self, context: "HookContext", turn: PendingTurn) -> HookResult:
+        stem = paths.receipt_stem(get_session_ownership_key())
+        name = get_current_context_session()
+        cwd = get_effective_cwd(context.cwd)
+        try:
+            batches = await claim_off_loop(
+                lambda: enqueue_turn(stem, name, cwd, turn),
+                lambda claimed: release_batches(stem, claimed),
+            )
+        except (OSError, ValueError, TypeError) as error:
+            # A receipt that cannot be written must not cost the turn: it is
+            # reviewed now, alone, as a batch of one would be.
+            logger.warning("Memory review queue unavailable (%s).", error)
+            with in_working_dir(cwd):
+                return await self._review(_create_batch_context(context, [turn], stem))
+        return await self._review_batches(context, stem, batches)
+
     async def _replay_queue(self, context: "HookContext", key: str) -> int:
         """Review *key*'s queue a batch at a time; how many turns were reviewed."""
         reviewed = 0
         while True:
             try:
-                claimed = await _claim_off_loop(
-                    lambda: _claim_next_batch(key), _release_claimed_batch
+                claimed = await claim_off_loop(
+                    lambda: claim_next_batch(key), release_claimed_batch
                 )
             except OSError as error:
                 logger.warning("Memory review queue unavailable (%s).", error)
                 return reviewed
             if claimed is None:
                 return reviewed
-            result = await self._review_batches(
-                dataclasses.replace(context, cwd=claimed.cwd or context.cwd),
-                key,
-                [claimed.batch],
-                claimed.name,
-            )
+            result = await self._review_claimed_batch(context, claimed)
             if not result.success:
                 # Released and waiting again: claiming it at once would spend
                 # its last attempt in this same replay.
                 return reviewed
             reviewed += len(claimed.batch)
+
+    async def _review_claimed_batch(
+        self, context: "HookContext", claimed: ClaimedBatch
+    ) -> HookResult:
+        return await self._review_batches(
+            dataclasses.replace(context, cwd=claimed.cwd or context.cwd),
+            claimed.key,
+            [claimed.batch],
+            claimed.name,
+        )
 
     async def _review_batches(
         self,
@@ -282,456 +276,49 @@ class ReviewBatch:
         result = HookResult()
         try:
             while remaining_batches:
-                current_batch = remaining_batches[0]
-                in_flight = current_batch
-                # One call may review two batches; the second must not read a
-                # budget the first has spent.
-                with (
-                    hook_deadline_share(len(remaining_batches)),
-                    store.as_of(current_batch[-1].day),
-                    in_working_dir(context.cwd),
-                ):
-                    result = await self._review(
-                        _create_batch_context(
-                            context, current_batch, key, conversation_name
-                        )
-                    )
-                in_flight = None
+                in_flight = remaining_batches[0]
+                result = await self._review_one_batch(
+                    context, key, in_flight, len(remaining_batches), conversation_name
+                )
+                current_batch, in_flight = in_flight, None
                 if not result.success:
-                    # Release every turn in the failed batch (preserving its
-                    # attempt count) and unclaim only later batches that were
-                    # never passed to the reviewer (refunding their attempt).
                     await asyncio.to_thread(
-                        _settle,
+                        settle_turns,
                         key,
                         reviewed=[],
                         failed_turns=current_batch,
-                        unstarted_turns=_flatten_batches(remaining_batches[1:]),
+                        unstarted_turns=flatten(remaining_batches[1:]),
                     )
-                    remaining_batches.clear()
                     return result
                 await asyncio.to_thread(
-                    _settle, key, reviewed=current_batch, failed_turns=[]
+                    settle_turns, key, reviewed=current_batch, failed_turns=[]
                 )
                 remaining_batches.pop(0)
         except BaseException:
             # On the loop, not in a thread: a cancelled task gets no second await
             # it can count on, and the release is one small file.
-            _settle_after_interrupt(key, remaining_batches, in_flight, result.success)
+            settle_after_interrupt(key, remaining_batches, in_flight, result.success)
             raise
         return result
 
-
-def _queue_turn(
-    key: str, name: str, cwd: str, turn: PendingTurn
-) -> list[list[PendingTurn]]:
-    """Append *turn* to *key*'s queue; the batches it completes, claimed."""
-    size = CFG.LLM_MEMORY_REVIEWER_BATCH_TURNS
-    with open_receipt(key, name) as queue:
-        queue.take_ownership()
-        # Where the conversation runs: a replay in another project reads the
-        # turns' relative paths against this, not its own directory.
-        queue.cwd = cwd
-        waiting = queue.list_waiting()
-        batches: list[list[PendingTurn]] = []
-        if waiting and waiting[-1].day != turn.day:
-            batches.extend(_split(waiting, size))
-            waiting = []
-        queue.append(turn)
-        waiting.append(turn)
-        if len(waiting) >= size:
-            # Split, not taken whole: turns handed back by a review that did not
-            # finish wait in front of the new one, and a batch is never larger
-            # than the setting or longer than a day.
-            batches.extend(_split(waiting, size))
-        return queue.claim(batches)
-
-
-def _claim_waiting(
-    key: str, has_ended: bool = False
-) -> tuple[str, list[list[PendingTurn]]]:
-    """The queue's recorded cwd and every unclaimed waiting batch of *key*.
-
-    When the conversation *has_ended*, its queue stops being this process's: a
-    review this flush does not finish is the next session's to replay, even
-    while this process (a web server) keeps running.
-    """
-    with open_receipt(key) as queue:
-        if has_ended:
-            queue.release_ownership()
-        return (
-            queue.cwd,
-            queue.claim(
-                _split(queue.list_waiting(), CFG.LLM_MEMORY_REVIEWER_BATCH_TURNS)
-            ),
-        )
-
-
-@dataclass(frozen=True)
-class _ClaimedBatch:
-    """The batch a replay holds, with where its conversation ran and its name."""
-
-    key: str
-    name: str
-    cwd: str
-    batch: list[PendingTurn]
-
-
-def _list_replayable() -> list[tuple[str, int]]:
-    """``(key, waiting turns)`` of every queue no running conversation owns.
-
-    Oldest first, by the first waiting turn's end. Nothing is claimed here:
-    each batch is claimed just before its review (`_claim_next_batch`).
-    """
-    found: list[tuple[str, str, int]] = []
-    for key in list_pending_keys():
-        try:
-            with open_receipt(key) as queue:
-                waiting = [] if queue.is_owned_elsewhere else queue.list_waiting()
-        except OSError as error:
-            # One queue that cannot be read must not cost the others theirs.
-            logger.warning("Memory review queue unavailable (%s).", error)
-            continue
-        if waiting:
-            found.append((waiting[0].ended_at or "", key, len(waiting)))
-    return [(key, count) for _ended, key, count in sorted(found)]
-
-
-def _claim_next_batch(key: str) -> "_ClaimedBatch | None":
-    """Claim the oldest waiting batch of *key*'s queue, or `None` when none waits."""
-    with open_receipt(key) as queue:
-        if queue.is_owned_elsewhere:
-            return None
-        batches = _split(queue.list_waiting(), CFG.LLM_MEMORY_REVIEWER_BATCH_TURNS)
-        if not batches:
-            return None
-        (batch,) = queue.claim(batches[:1])
-        return _ClaimedBatch(key, queue.name, queue.cwd, batch)
-
-
-def _release_claimed_batch(claimed: "_ClaimedBatch | None") -> None:
-    if claimed is not None:
-        _release_batches(claimed.key, [claimed.batch])
-
-
-def _flatten_batches(batches: list[list[PendingTurn]]) -> list[PendingTurn]:
-    return [turn for batch in batches for turn in batch]
-
-
-def _settle_after_interrupt(
-    key: str,
-    remaining_batches: list[list[PendingTurn]],
-    in_flight: list[PendingTurn] | None,
-    last_succeeded: bool,
-) -> None:
-    """Settle remaining batches on cancel without blaming unstarted batches."""
-    if not remaining_batches:
-        return
-    unstarted = _flatten_batches(remaining_batches[1:])
-    if in_flight is not None:
-        _settle(key, reviewed=[], failed_turns=in_flight, unstarted_turns=unstarted)
-        return
-    if last_succeeded:
-        _settle(
-            key,
-            reviewed=remaining_batches[0],
-            failed_turns=[],
-            unstarted_turns=unstarted,
-        )
-    else:
-        _settle(
-            key,
-            reviewed=[],
-            failed_turns=remaining_batches[0],
-            unstarted_turns=unstarted,
-        )
-
-
-def _release_batches(key: str, batches: list[list[PendingTurn]]) -> None:
-    _settle(
-        key,
-        reviewed=[],
-        failed_turns=[],
-        unstarted_turns=_flatten_batches(batches),
-    )
-
-
-def _settle(
-    key: str,
-    reviewed: list[PendingTurn],
-    failed_turns: list[PendingTurn],
-    unstarted_turns: list[PendingTurn] | None = None,
-) -> None:
-    """Forget *reviewed*, hand *failed_turns* back, and unclaim *unstarted_turns*.
-
-    *failed_turns* belong to the batch that was passed to the reviewer and
-    failed or was cancelled, so they keep their attempt count.
-    *unstarted_turns* belong only to later batches that were claimed together
-    with an earlier batch and never passed to the reviewer at all, so releasing
-    them clears their claim and refunds the unspent attempt.
-    """
-    unstarted = unstarted_turns or []
-    if not reviewed and not failed_turns and not unstarted:
-        return
-    try:
-        with open_receipt(key) as queue:
-            queue.remove(reviewed)
-            retry = queue.release(failed_turns)
-            if unstarted:
-                queue.release_unstarted(unstarted)
-    except OSError as error:
-        logger.warning("Memory review queue unavailable (%s).", error)
-        return
-    if retry:
-        logger.warning(
-            "Memory review of %d turn(s) did not finish; they wait for the "
-            "next review.",
-            retry,
-        )
-
-
-async def _claim_off_loop(
-    claim: "Callable[[], _Claimed]", release: "Callable[[_Claimed], None]"
-) -> "_Claimed":
-    """Run *claim* in a thread: a lock wait must not stall the chat's loop.
-
-    A thread cannot be cancelled, so a cancel that lands while it runs would
-    leave its claims held by a review that never starts. *release* hands them
-    back when the thread returns instead.
-    """
-    job = asyncio.ensure_future(asyncio.to_thread(claim))
-    try:
-        return await asyncio.shield(job)
-    except asyncio.CancelledError:
-        job.add_done_callback(lambda done: _release_abandoned(done, release))
-        raise
-
-
-def _release_abandoned(
-    job: "asyncio.Future[_Claimed]", release: "Callable[[_Claimed], None]"
-) -> None:
-    if job.cancelled() or job.exception() is not None:
-        return
-    release(job.result())
-
-
-def _split(turns: list[PendingTurn], size: int) -> list[list[PendingTurn]]:
-    """*turns* in batches of at most *size*, none crossing from one day to the next."""
-    batches: list[list[PendingTurn]] = []
-    for turn in turns:
-        if batches and len(batches[-1]) < size and batches[-1][-1].day == turn.day:
-            batches[-1].append(turn)
-        else:
-            batches.append([turn])
-    return batches
-
-
-def _text_or_none(value: object) -> str | None:
-    return value if isinstance(value, str) and value else None
-
-
-def _distill_turn(
-    messages: list,
-    started_at: str | None,
-    ended_at: str | None,
-    *,
-    from_history: bool = False,
-) -> PendingTurn:
-    """One turn as a receipt may hold it: its span, and three lines at most.
-
-    The real user prompt (with `<live-context>` stripped and system nudges /
-    tool returns skipped), the last thing the agent said, and the tools that
-    ran. Nothing is copied from a tool call but its name, and nothing at all
-    from a tool's return: the store is read back into a prompt.
-    """
-    user_text = (
-        extract_user_prompt_from_history(messages)
-        if from_history
-        else extract_user_prompt_from_turn(messages)
-    )
-    section = TurnSection(
-        date=(ended_at or started_at or "")[:10],
-        start=clock(started_at),
-        end=clock(ended_at),
-        user=first_line(user_text),
-        agent=first_line(_last_text(messages, "text")),
-        tools=_describe_tools(messages),
-    )
-    return PendingTurn(
-        section=section,
-        started_at=started_at,
-        ended_at=ended_at,
-    )
-
-
-def extract_user_prompt_from_turn(messages: Sequence[object]) -> str:
-    """The newest user-steered prompt in *messages*, else its opening user prompt."""
-    for message in reversed(messages):
-        if is_user_request(message):
-            text = _user_prompt_in_message(message, allow_nudge=True)
-            if text:
-                return text
-    for message in messages:
-        if _is_unattended_request(message) or _is_tool_return_request(message):
-            continue
-        text = _user_prompt_in_message(message, allow_nudge=False)
-        if text:
-            return text
-    return ""
-
-
-def extract_user_prompt_from_history(messages: Sequence[object]) -> str:
-    """The newest user prompt in a multi-turn *messages* history."""
-    for message in reversed(messages):
-        if _is_unattended_request(message):
-            continue
-        if is_user_request(message):
-            text = _user_prompt_in_message(message, allow_nudge=True)
-            if text:
-                return text
-            continue
-        if _is_tool_return_request(message):
-            continue
-        text = _user_prompt_in_message(message, allow_nudge=False)
-        if text:
-            return text
-    return ""
-
-
-def strip_live_context_text(content: object) -> str:
-    """Plain user text from a `user-prompt` part's *content*, without `<live-context>`."""
-    if isinstance(content, str):
-        return split_live_context(content)[0].strip()
-    if isinstance(content, (list, tuple)):
-        items = list(content)
-        if items and isinstance(items[-1], str):
-            message, live_context = split_live_context(items[-1])
-            if live_context is not None:
-                if message.strip():
-                    items[-1] = message
-                else:
-                    items.pop()
-        return " ".join(
-            item.strip() for item in items if isinstance(item, str) and item.strip()
-        )
-    return ""
-
-
-def _is_unattended_request(message: object) -> bool:
-    """Whether *message* carries a non-user channel (background process / session)."""
-    metadata = getattr(message, "metadata", None)
-    if not isinstance(metadata, Mapping):
-        return False
-    return INPUT_CHANNEL_KEY in metadata and not is_user_request(message)
-
-
-def _is_tool_return_request(message: object) -> bool:
-    """Whether an unstamped request carries tool returns (e.g. with a round-meter note)."""
-    parts = getattr(message, "parts", None) or []
-    return any(getattr(part, "part_kind", "") == "tool-return" for part in parts)
-
-
-def _user_prompt_in_message(message: object, *, allow_nudge: bool) -> str:
-    """Extract the user text from *message*'s `user-prompt` parts."""
-    texts = [
-        text
-        for part in getattr(message, "parts", None) or []
-        if getattr(part, "part_kind", "") == "user-prompt"
-        and (text := strip_live_context_text(getattr(part, "content", "")))
-    ]
-    if not texts:
-        return ""
-    typed = [text for text in texts if not _SYSTEM_NOTE_RE.match(text)]
-    if typed:
-        return typed[-1]
-    if allow_nudge:
-        return texts[0]
-    non_nudge = [text for text in texts if not _NUDGE_NOTE_RE.match(text)]
-    return non_nudge[0] if non_nudge else ""
-
-
-def _last_text(messages: list, part_kind: str) -> str:
-    """The text the last part of *part_kind* carried, newest message first."""
-    for message in reversed(messages):
-        for part in reversed(getattr(message, "parts", None) or []):
-            if getattr(part, "part_kind", "") != part_kind:
-                continue
-            text = _flatten(getattr(part, "content", ""))
-            if text.strip():
-                return text
-    return ""
-
-
-def _flatten(content: object) -> str:
-    """A part's content as text: the strings it holds, and nothing else."""
-    if isinstance(content, str):
-        return content
-    if isinstance(content, (list, tuple)):
-        return " ".join(item for item in content if isinstance(item, str))
-    return ""
-
-
-def _describe_tools(messages: list) -> str:
-    """`Read, Shell — 3 ok, 1 failed`: the names that ran, and how they ended.
-
-    Names and counts only. A call's arguments are the call, and a return's
-    content is the machine's, so neither reaches the page.
-    """
-    names: list[str] = []
-    ok = failed = 0
-    for message in messages:
-        for part in getattr(message, "parts", None) or []:
-            kind = getattr(part, "part_kind", "")
-            if kind == "tool-call":
-                name = str(getattr(part, "tool_name", "") or "")
-                if name and name not in names:
-                    names.append(name)
-            elif kind == "tool-return":
-                if getattr(part, "outcome", "success") == "success":
-                    ok += 1
-                else:
-                    failed += 1
-    if not names:
-        return ""
-    counts = f"{ok} ok" if not failed else f"{ok} ok, {failed} failed"
-    return f"{', '.join(names)} \u2014 {counts}"
-
-
-def _create_batch_context(
-    context: "HookContext",
-    turns: list[PendingTurn],
-    key: str,
-    conversation_name: str = "",
-) -> "HookContext":
-    """The `Stop` the reviewer is handed for *turns*, as if they were one event.
-
-    The reviewer reads receipts, not transcripts. Each batch carries
-    `receipts` — the page those turns are filed on, frontmatter and one section
-    per turn — so what it reads is what the store keeps, and no tool call's
-    arguments or returns are anywhere in it. The span is the first turn's start
-    to the last turn's end.
-    """
-    event_data: dict[str, object] = {
-        "receipts": [_receipt_text(key, turns)],
-        "turn_started_at": turns[0].started_at,
-        "turn_ended_at": turns[-1].ended_at,
-        "memory_due": True,
-        "nested_run": False,
-    }
-    if conversation_name:
-        # A replay's turns belong to an earlier conversation; the note names it.
-        event_data["conversation_name"] = conversation_name
-    return dataclasses.replace(
-        context,
-        event=HookEvent.STOP,
-        event_data=event_data,
-        last_assistant_message=None,
-    )
-
-
-def _receipt_text(key: str, turns: list[PendingTurn]) -> str:
-    """The turns on *key*'s receipt, as the reviewer reads them (content only)."""
-    return "\n\n".join(turn.section.to_content() for turn in turns)
+    async def _review_one_batch(
+        self,
+        context: "HookContext",
+        key: str,
+        batch: list[PendingTurn],
+        batches_left: int,
+        conversation_name: str,
+    ) -> HookResult:
+        # One call may review two batches; the second must not read a budget the
+        # first has spent.
+        with (
+            hook_deadline_share(batches_left),
+            store.as_of(batch[-1].day),
+            in_working_dir(context.cwd),
+        ):
+            return await self._review(
+                _create_batch_context(context, batch, key, conversation_name)
+            )
 
 
 def create_review_flush_hook_config() -> HookConfig:
@@ -768,3 +355,43 @@ def batch_timeout(base: int) -> int:
     run that is cancelled keeps only what it had already written for any of them.
     """
     return base * (CFG.LLM_MEMORY_REVIEWER_BATCH_TURNS + 1) // 2
+
+
+def _create_batch_context(
+    context: "HookContext",
+    turns: list[PendingTurn],
+    key: str,
+    conversation_name: str = "",
+) -> "HookContext":
+    """The `Stop` the reviewer is handed for *turns*, as if they were one event.
+
+    The reviewer reads receipts, not transcripts. Each batch carries
+    `receipts` — the page those turns are filed on, frontmatter and one section
+    per turn — so what it reads is what the store keeps, and no tool call's
+    arguments or returns are anywhere in it. The span is the first turn's start
+    to the last turn's end.
+    """
+    event_data: dict[str, object] = {
+        "receipts": ["\n\n".join(turn.section.to_content() for turn in turns)],
+        "turn_started_at": turns[0].started_at,
+        "turn_ended_at": turns[-1].ended_at,
+        "memory_due": True,
+        "nested_run": False,
+    }
+    if conversation_name:
+        # A replay's turns belong to an earlier conversation; the note names it.
+        event_data["conversation_name"] = conversation_name
+    return dataclasses.replace(
+        context,
+        event=HookEvent.STOP,
+        event_data=event_data,
+        last_assistant_message=None,
+    )
+
+
+def _event_data_of(context: "HookContext") -> dict:
+    return context.event_data if isinstance(context.event_data, dict) else {}
+
+
+def _text_or_none(value: object) -> str | None:
+    return value if isinstance(value, str) and value else None

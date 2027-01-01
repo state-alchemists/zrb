@@ -13,15 +13,15 @@ import pytest
 
 from zrb.config.config import CFG
 from zrb.llm.capabilities.hook.builtin import memory_week
-from zrb.llm.capabilities.hook.builtin.memory_review_batch import (
-    ReviewBatch,
-    extract_user_prompt_from_turn,
-)
+from zrb.llm.capabilities.hook.builtin.memory_review_batch import ReviewBatch
 from zrb.llm.capabilities.hook.builtin.memory_review_queue import (
     PendingTurn,
     list_pending_keys,
     open_queue,
     open_receipt,
+)
+from zrb.llm.capabilities.hook.builtin.memory_review_turn import (
+    extract_user_prompt_from_turn,
 )
 from zrb.llm.capabilities.hook.builtin.memory_reviewer_note import create_reviewer_note
 from zrb.llm.capabilities.hook.builtin.memory_week import (
