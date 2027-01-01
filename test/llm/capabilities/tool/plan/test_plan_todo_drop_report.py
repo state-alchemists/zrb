@@ -278,3 +278,88 @@ async def test_a_store_number_echoed_by_a_merge_stays_positional():
 
     assert "no longer holds them" in result
     assert "[1] A" in result
+
+
+@pytest.mark.asyncio
+async def test_duplicate_supplied_id_is_reassigned_as_auto_id(tmp_path):
+    manager = TodoManager()
+    manager.todo_dir = tmp_path
+    manager.todos = {}
+
+    result = await write_todos(
+        [
+            {"id": "dup", "content": "First"},
+            {"id": "dup", "content": "Second"},
+        ],
+        session="dup-id",
+    )
+
+    stored = manager.get_todos("dup-id")
+    assert stored is not None
+    by_content = {t["content"]: t for t in stored["todos"]}
+    assert by_content["First"]["id"] == "dup"
+    assert by_content["First"].get("auto_id") is False
+    assert by_content["Second"]["id"] != "dup"
+    assert by_content["Second"].get("auto_id") is True
+    assert "Ids this write assigned" in result
+    assert f"[{by_content['Second']['id']}] Second" in result
+    assert "[dup] First" not in result.split("Ids this write assigned", 1)[1]
+
+
+@pytest.mark.asyncio
+async def test_non_string_supplied_id_is_coerced_to_str(tmp_path):
+    manager = TodoManager()
+    manager.todo_dir = tmp_path
+    manager.todos = {}
+
+    result = await write_todos(
+        [{"id": 1, "content": "One"}, {"id": 2, "content": "Two"}],
+        session="int-id",
+    )
+    assert "Ids this write assigned" not in result
+    stored = manager.get_todos("int-id")
+    assert stored is not None
+    assert [t["id"] for t in stored["todos"]] == ["1", "2"]
+    assert all(isinstance(t["id"], str) for t in stored["todos"])
+
+    merged = await write_todos(
+        [{"id": 1, "content": "One updated", "status": "completed"}],
+        replace=False,
+        session="int-id",
+    )
+    assert "One updated" in merged
+    assert manager.get_todos("int-id")["total"] == 2
+
+
+@pytest.mark.asyncio
+async def test_two_pass_drop_check_prevents_auto_item_from_stealing_exact_id(tmp_path):
+    manager = TodoManager()
+    manager.todo_dir = tmp_path
+    manager.todos = {}
+
+    await write_todos(
+        [{"content": "Fix bug"}, {"id": "keep", "content": "Fix bug"}],
+        session="twopass",
+    )
+    result = await write_todos(
+        [{"id": "keep", "content": "Fix bug"}, {"content": "Fix bug"}],
+        session="twopass",
+    )
+    assert "no longer holds them" not in result
+
+
+@pytest.mark.asyncio
+async def test_merge_does_not_re_report_previously_assigned_auto_ids(tmp_path):
+    manager = TodoManager()
+    manager.todo_dir = tmp_path
+    manager.todos = {}
+
+    first = await write_todos([{"content": "Initial task"}], session="merge-note")
+    assert "Ids this write assigned" in first
+
+    second = await write_todos(
+        [{"id": "explicit", "content": "Added task"}],
+        replace=False,
+        session="merge-note",
+    )
+    assert "Ids this write assigned" not in second

@@ -181,12 +181,46 @@ def without_synthetic_parts(
         if parts is None:
             result.append(message)
             continue
-        kept = [part for part in parts if not is_synthetic_user_part(part, message)]
+        kept = []
+        dropped_opening_markers: set[str] = set()
+        for part in parts:
+            if is_synthetic_user_part(part, message):
+                if synthetic_kind(part, message) == KIND_OPENING_MARKER:
+                    text = _prompt_text(part)
+                    if text:
+                        dropped_opening_markers.add(_digest(text))
+            else:
+                kept.append(part)
         if len(kept) == len(parts):
             result.append(message)
         elif kept:
-            result.append(replace_message_parts(message, kept))
+            rebuilt = replace_message_parts(message, kept)
+            if dropped_opening_markers:
+                rebuilt = _without_opening_marker_provenance(
+                    rebuilt, dropped_opening_markers
+                )
+            result.append(rebuilt)
     return result
+
+
+def _without_opening_marker_provenance(
+    message: _Message, digests: set[str]
+) -> _Message:
+    """Drop consumed `KIND_OPENING_MARKER` provenance so a duplicate user prompt stays genuine."""
+    registered = _provenance(message)
+    if not registered:
+        return message
+    updated = {
+        digest: kind
+        for digest, kind in registered.items()
+        if not (digest in digests and kind == KIND_OPENING_MARKER)
+    }
+    if updated == registered:
+        return message
+    return replace(
+        message,
+        metadata={**(message.metadata or {}), PROVENANCE_KEY: updated},
+    )
 
 
 def merge_message_parts(first: _Message, second: "ModelMessage") -> _Message:

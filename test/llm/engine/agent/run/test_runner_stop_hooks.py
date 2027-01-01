@@ -329,3 +329,95 @@ async def test_run_agent_stop_block_cap_prevents_infinite_loop():
 
     # First turn + STOP_HOOK_BLOCK_CAP continuations, then the cap forces a stop.
     assert call_count == STOP_HOOK_BLOCK_CAP + 1
+
+
+@pytest.mark.asyncio
+async def test_stop_block_continuation_accepts_empty_text_after_tool_call():
+    """A block continuation that settles a tool call and stops with '' neither
+    crashes nor clobbers round 1's answer."""
+    from pydantic_ai.messages import (
+        ModelRequest,
+        ModelResponse,
+        TextPart,
+        ToolCallPart,
+        ToolReturnPart,
+        UserPromptPart,
+    )
+
+    agent = MagicMock()
+    round1_history = [
+        ModelRequest(parts=[UserPromptPart(content="Fix the parser")]),
+        ModelResponse(parts=[TextPart(content="The parser is fixed.")]),
+    ]
+    round2_history = [
+        *round1_history,
+        ModelRequest(
+            parts=[UserPromptPart(content="[SYSTEM FINISH-NUDGE] close todo")]
+        ),
+        ModelResponse(
+            parts=[ToolCallPart(tool_name="TodoWrite", args="{}", tool_call_id="c1")]
+        ),
+        ModelRequest(
+            parts=[
+                ToolReturnPart(tool_name="TodoWrite", content="ok", tool_call_id="c1")
+            ]
+        ),
+        ModelResponse(parts=[TextPart(content="")]),
+    ]
+    first = MagicMock()
+    first.output = "The parser is fixed."
+    first.all_messages.return_value = round1_history
+    second = MagicMock()
+    second.output = ""
+    second.all_messages.return_value = round2_history
+
+    call_count = 0
+
+    async def _gen(*args, **kwargs):
+        nonlocal call_count
+        call_count += 1
+        yield AgentRunResultEvent(result=first if call_count == 1 else second)
+
+    agent.run = _run_from(_gen)
+
+    class BlockOnce:
+        def __init__(self):
+            self.fired = False
+
+        async def __call__(self, context: HookContext) -> HookResult:
+            if context.event == HookEvent.STOP and not self.fired:
+                self.fired = True
+                return HookResult(
+                    success=False,
+                    should_stop=True,
+                    modifications={"decision": "block", "reason": "close todo"},
+                )
+            return HookResult()
+
+    manager = HookManager(search_dirs=[])
+    manager.add_hook(BlockOnce(), events=[HookEvent.STOP])
+
+    presented: list[str] = []
+    token = current_answer_presenter.set(presented.append)
+    try:
+        result, history = await run_agent(
+            agent=agent,
+            message="Fix the parser",
+            message_history=[],
+            limiter=LLMLimiter(),
+            hook_manager=manager,
+        )
+    finally:
+        current_answer_presenter.reset(token)
+
+    assert call_count == 2
+    assert result == "The parser is fixed."
+    assert presented == ["The parser is fixed."]
+    assert any(
+        isinstance(msg, ModelResponse)
+        and any(
+            isinstance(part, ToolCallPart) and part.tool_name == "TodoWrite"
+            for part in msg.parts
+        )
+        for msg in history
+    )

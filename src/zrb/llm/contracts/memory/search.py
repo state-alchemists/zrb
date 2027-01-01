@@ -41,11 +41,14 @@ from zrb.llm.contracts.memory.search_index import (
     FactIndex,
     FactIndexCache,
     IndexedFact,
+    best_word_ngram_overlap,
     bm25_tf,
     corpus_idf,
     distinct_tokens,
     extract_cue_candidates,
     extract_ngrams,
+    is_cjk_bigram,
+    min_ngram_overlap,
     tokenize,
 )
 
@@ -113,23 +116,32 @@ def is_matching_subject(query: str, hit: Hit) -> bool:
     that — the name the claim was stored about, kept because the sentence could
     not hold it.
     """
+    if has_exact_cue_or_id_match(query, hit):
+        return True
     q_tokens = terms(query)
     if not q_tokens:
         return False
-    if has_exact_cue_or_id_match(query, hit):
-        return True
     subject_tokens = set(
         tokenize(f"{hit.id} {hit.claim} {' '.join(hit.cues)} {' '.join(hit.tags)}")
     )
     if any(tok in subject_tokens for tok in q_tokens):
         return True
-    subj_ngrams = extract_ngrams(list(subject_tokens) + [c.lower() for c in hit.cues])
+    word_ngrams = [
+        frozenset(grams)
+        for source in dict.fromkeys(
+            list(subject_tokens) + [c.lower() for c in hit.cues]
+        )
+        if (grams := extract_ngrams((source,)))
+    ]
     for tok in q_tokens:
         tok_grams = extract_ngrams((tok,))
         if not tok_grams:
             continue
-        overlap = len(tok_grams & subj_ngrams)
-        if overlap >= 2 and (overlap / len(tok_grams)) >= MIN_NGRAM_RATIO:
+        overlap = best_word_ngram_overlap(tok_grams, word_ngrams)
+        if (
+            overlap >= min_ngram_overlap(tok_grams)
+            and (overlap / len(tok_grams)) >= MIN_NGRAM_RATIO
+        ):
             return True
     return False
 
@@ -161,6 +173,7 @@ def search(
     *,
     include_body: bool = True,
     active_scope: str | None = None,
+    skip: Collection[str] = (),
 ) -> list[Hit]:
     """The best *limit* hits for *query* in *scope*, best first."""
     if scope not in SCOPES:
@@ -209,6 +222,8 @@ def search(
                 include_body=include_body,
             )
         )
+    if skip:
+        hits = [hit for hit in hits if hit.id not in skip]
     hits.sort(key=_best_first)
     return hits[:limit] if limit > 0 else []
 
@@ -285,9 +300,11 @@ def suggest(
     for tok in q_tokens:
         for idx in index.subject_postings.get(tok, ()):
             scores[idx] = scores.get(idx, 0) + 4
+    single_cjk_grams = _single_cjk_bigrams(q_tokens)
     for gram in q_ngrams:
+        weight = 2 if gram in single_cjk_grams else 1
         for idx in index.ngram_postings.get(gram, ()):
-            scores[idx] = scores.get(idx, 0) + 1
+            scores[idx] = scores.get(idx, 0) + weight
     today_date = parse_iso_date(store.today())
     ranked = sorted(
         (
@@ -300,6 +317,17 @@ def suggest(
         key=lambda item: (-item[0], item[1]),
     )
     return [fact_id for _score, fact_id in ranked[:limit]]
+
+
+def _single_cjk_bigrams(q_tokens: list[str]) -> set[str]:
+    result: set[str] = set()
+    for tok in q_tokens:
+        grams = extract_ngrams((tok,))
+        if len(grams) == 1:
+            gram = next(iter(grams))
+            if is_cjk_bigram(gram):
+                result.add(gram)
+    return result
 
 
 def _is_matching_scope(fact: Fact, active_scope: str | None) -> bool:
@@ -346,9 +374,11 @@ def _cue_pattern(cue: str) -> re.Pattern[str]:
     A cue is one name: `staging-ssh` must not fire on `/work/staging-ssh-port`,
     which is a different name, because the claim it would bring is about
     something the call did not touch. `\w` in a text pattern is Unicode-aware, so
-    a name outside ASCII ends where its own letters end.
+    a name outside ASCII ends where its own letters end. A trailing `.` counts
+    as part of a longer name only when followed by another name character (so
+    `.env` never matches `.env.local`, while `"edit .env."` still matches).
     """
-    return re.compile(rf"(?<![{_NAME_CHARS}]){re.escape(cue)}(?![{_NAME_CHARS}])")
+    return re.compile(rf"(?<![{_NAME_CHARS}]){re.escape(cue)}(?![\w-]|\.(?=[\w-]))")
 
 
 def _is_cue_in(cue: str, haystack: str) -> bool:
@@ -425,6 +455,10 @@ def _score_fact_doc(
         score += _score_fact_token(doc, index, tok, idfs[tok], include_body)
     if ngram_weight > 0.0:
         score += ngram_weight * NGRAM_TERM
+    if score == 0.0:
+        exact_cues = sum(1 for cue in fact.cues if cue.lower() in q_cues)
+        if exact_cues:
+            return float(exact_cues * CUE_TERM)
     return score
 
 
@@ -516,9 +550,21 @@ def _diary_score(
         for tok in q_tokens
     )
     if q_ngrams:
-        overlap = len(q_ngrams & extract_ngrams(claim_toks))
-        if overlap >= 2 and (overlap / len(q_ngrams)) >= MIN_NGRAM_RATIO:
-            score += (overlap / len(q_ngrams)) * NGRAM_TERM
+        word_ngrams = [
+            frozenset(grams) for tok in claim_toks if (grams := extract_ngrams((tok,)))
+        ]
+        for tok in q_tokens:
+            if tok in claim_toks:
+                continue
+            tok_grams = extract_ngrams((tok,))
+            if not tok_grams:
+                continue
+            overlap = best_word_ngram_overlap(tok_grams, word_ngrams)
+            if (
+                overlap >= min_ngram_overlap(tok_grams)
+                and (overlap / len(tok_grams)) >= MIN_NGRAM_RATIO
+            ):
+                score += (overlap / len(tok_grams)) * NGRAM_TERM
     return score
 
 

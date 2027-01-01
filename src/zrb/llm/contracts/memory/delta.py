@@ -17,6 +17,7 @@ from zrb.llm.contracts.memory.render import (
     is_injectable_memory_text,
     normalize_one_line,
 )
+from zrb.llm.contracts.memory.render.fact import render_fact_line
 from zrb.llm.contracts.memory.schedule import (
     is_expired,
     is_when_matching,
@@ -146,9 +147,7 @@ def _get_delta_entries(
         )
     ]
     pending.sort(key=lambda fact: fact.updated, reverse=True)
-    return [
-        (fact, f"- {normalize_one_line(fact.claim)} [{fact.id}]") for fact in pending
-    ]
+    return [(fact, render_fact_line(fact)) for fact in pending]
 
 
 def _fit_delta(

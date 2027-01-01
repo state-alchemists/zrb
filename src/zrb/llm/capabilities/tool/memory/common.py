@@ -12,7 +12,18 @@ from collections.abc import Callable
 
 from zrb.config.config import CFG
 from zrb.llm.contracts.memory import paths, store
+from zrb.llm.contracts.memory.model import LINE_BREAKS
 from zrb.util.file_lock import FileLockTimeout
+
+
+def single_line_field_error(field_name: str, value: str | None) -> str | None:
+    """Return why *value* cannot sit on one frontmatter line, or ``None``."""
+    if value is not None and any(mark in value for mark in LINE_BREAKS):
+        return (
+            f"`{field_name}` is written on one frontmatter line and cannot "
+            "hold a line break."
+        )
+    return None
 
 
 def run_locked_write(write: Callable[[], str]) -> str:

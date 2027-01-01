@@ -17,6 +17,10 @@ from __future__ import annotations
 
 import asyncio
 import threading
+import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import TYPE_CHECKING
 
 from zrb.config.config import CFG
@@ -29,10 +33,12 @@ from zrb.llm.capabilities.prompt.memory_context import (
     get_core_claims,
     note_claims_shown,
     shown_claim_ids,
+    unnote_claims_shown,
 )
 from zrb.llm.contracts.config.model_resolver import resolve_configured_small_model
 from zrb.llm.contracts.memory import search
 from zrb.llm.contracts.memory.scope import resolve_active_scope
+from zrb.llm.contracts.shared.ambient_state import get_session_ownership_key
 
 if TYPE_CHECKING:
     from zrb.llm.capabilities.hook.contracts.interface import HookCallable, HookContext
@@ -205,10 +211,9 @@ def create_cue_guard_hook() -> "HookCallable":
         tool_input = context.tool_input or {}
         if not _is_mutating_tool_call(tool_name, tool_input):
             return HookResult()
-        reason = (
-            await asyncio.to_thread(cue_guard_reason, tool_input, cwd=context.cwd)
-            if context.cwd
-            else await asyncio.to_thread(cue_guard_reason, tool_input)
+        batch_id = _resolve_guard_batch_id(context)
+        reason = await asyncio.to_thread(
+            _invoke_cue_guard, tool_input, context.cwd, batch_id
         )
         if not reason:
             return HookResult()
@@ -220,6 +225,18 @@ def create_cue_guard_hook() -> "HookCallable":
         )
 
     return guard
+
+
+def _invoke_cue_guard(
+    tool_input: dict[str, object], cwd: str | None, batch_id: str
+) -> str:
+    if cwd and batch_id:
+        return cue_guard_reason(tool_input, cwd=cwd, batch_id=batch_id)
+    if cwd:
+        return cue_guard_reason(tool_input, cwd=cwd)
+    if batch_id:
+        return cue_guard_reason(tool_input, batch_id=batch_id)
+    return cue_guard_reason(tool_input)
 
 
 def create_cue_hook() -> "HookCallable":
@@ -263,6 +280,109 @@ def _is_nested(context: "HookContext") -> bool:
 # unshown and both say it, or one writes back a list the other had already grown.
 _CUE_LOCK = threading.Lock()
 
+# Identifies the current model-response tool-call batch so parallel mutating
+# calls in the same response all see the soft-gate denial before the model has
+# received any of them.
+_current_guard_batch_id: ContextVar[str] = ContextVar(
+    "memory_cue_guard_batch_id", default=""
+)
+# Per-session pending soft-gate denials for the active batch:
+# session_key -> (batch_id, set of claim_ids newly marked shown in that batch).
+_GUARD_BATCH_CLAIMS: dict[str, tuple[str, set[str]]] = {}
+_MAX_GUARD_BATCH_SESSIONS = 256
+_BATCH_KEY_FIELDS = ("batch_id", "request_id", "turn_step", "run_step")
+
+
+@contextmanager
+def cue_guard_batch(batch_id: str | None = None) -> Iterator[str]:
+    """Scope one deferred tool-call batch for `memory-cue-guard`.
+
+    Parallel mutating calls in the same batch share the soft-gate denial so
+    Call 1 cannot let Call 2 bypass the rule before the model sees the denial.
+    If the batch is cancelled before returning denials to the model, any claims
+    newly marked shown by this batch are rolled back.
+    """
+    bid = batch_id or uuid.uuid4().hex
+    token = _current_guard_batch_id.set(bid)
+    try:
+        yield bid
+    except BaseException:
+        _rollback_guard_batch(bid)
+        raise
+    else:
+        _clear_guard_batch(bid)
+    finally:
+        _current_guard_batch_id.reset(token)
+
+
+@contextmanager
+def cue_guard_step_batch(batch_id: str) -> Iterator[None]:
+    """Bind *batch_id* for one execution-time tool call when no outer batch is active."""
+    if not batch_id or _current_guard_batch_id.get():
+        yield
+        return
+    token = _current_guard_batch_id.set(batch_id)
+    try:
+        yield
+    finally:
+        _current_guard_batch_id.reset(token)
+
+
+def _resolve_guard_batch_id(context: "HookContext") -> str:
+    for mapping in (context.event_data, context.metadata):
+        if not isinstance(mapping, dict):
+            continue
+        for field in _BATCH_KEY_FIELDS:
+            value = mapping.get(field)
+            if isinstance(value, str) and value:
+                return value
+            if isinstance(value, int) and not isinstance(value, bool):
+                return f"{field}:{value}"
+    return _current_guard_batch_id.get()
+
+
+def _rollback_guard_batch(batch_id: str) -> None:
+    session_key = get_session_ownership_key()
+    with _CUE_LOCK:
+        entry = _GUARD_BATCH_CLAIMS.get(session_key)
+        if entry is None or entry[0] != batch_id:
+            return
+        _GUARD_BATCH_CLAIMS.pop(session_key, None)
+        denied_ids = list(entry[1])
+    if denied_ids:
+        unnote_claims_shown(denied_ids)
+
+
+def _clear_guard_batch(batch_id: str) -> None:
+    session_key = get_session_ownership_key()
+    with _CUE_LOCK:
+        entry = _GUARD_BATCH_CLAIMS.get(session_key)
+        if entry is not None and entry[0] == batch_id:
+            _GUARD_BATCH_CLAIMS.pop(session_key, None)
+
+
+def _batch_denied_ids(session_key: str, batch_id: str) -> set[str]:
+    if not batch_id:
+        return set()
+    entry = _GUARD_BATCH_CLAIMS.get(session_key)
+    if entry is not None and entry[0] == batch_id:
+        return set(entry[1])
+    return set()
+
+
+def _record_batch_denied_ids(
+    session_key: str, batch_id: str, claim_ids: list[str]
+) -> None:
+    if not batch_id or not claim_ids:
+        return
+    entry = _GUARD_BATCH_CLAIMS.get(session_key)
+    if entry is not None and entry[0] == batch_id:
+        entry[1].update(claim_ids)
+        return
+    if len(_GUARD_BATCH_CLAIMS) >= _MAX_GUARD_BATCH_SESSIONS:
+        _GUARD_BATCH_CLAIMS.pop(next(iter(_GUARD_BATCH_CLAIMS)), None)
+    _GUARD_BATCH_CLAIMS[session_key] = (batch_id, set(claim_ids))
+
 
 def cue_text(tool_input: dict[str, object], *, cwd: str | None = None) -> str:
     """What the store says about *tool_input*, or ``""`` when it says nothing.
@@ -277,12 +397,21 @@ def cue_text(tool_input: dict[str, object], *, cwd: str | None = None) -> str:
     )
 
 
-def cue_guard_reason(tool_input: dict[str, object], *, cwd: str | None = None) -> str:
+def cue_guard_reason(
+    tool_input: dict[str, object],
+    *,
+    cwd: str | None = None,
+    batch_id: str = "",
+) -> str:
     """One-time soft-gate reminder for an unshown `closed_set` cue, or ``""``."""
     if not CFG.LLM_MEMORY_ENABLED or not CFG.LLM_MEMORY_TOOL_GUARD_ENABLED:
         return ""
     return _collect_cue_block(
-        tool_input, header=CUE_GUARD_HEADER, closed_set_only=True, cwd=cwd
+        tool_input,
+        header=CUE_GUARD_HEADER,
+        closed_set_only=True,
+        cwd=cwd,
+        batch_id=batch_id,
     )
 
 
@@ -292,18 +421,23 @@ def _collect_cue_block(
     header: str,
     closed_set_only: bool,
     cwd: str | None = None,
+    batch_id: str = "",
 ) -> str:
     touched = touched_text(tool_input)
     if not touched:
         return ""
     active_scope = resolve_active_scope(cwd)
+    session_key = get_session_ownership_key()
     with _CUE_LOCK:
         shown = shown_claim_ids()
+        batch_denied = _batch_denied_ids(session_key, batch_id)
         # Filtered while matching, not after it: ten claims this conversation has
         # already been shown must not spend the window and hide the one behind it.
+        # Within the same model response batch, claims just denied to an earlier
+        # parallel call stay unskipped so sibling calls are also gated.
         hits = search.cue_hits(
             touched,
-            skip=shown,
+            skip=shown - batch_denied,
             closed_set_only=closed_set_only,
             active_scope=active_scope,
         )
@@ -311,15 +445,19 @@ def _collect_cue_block(
             # The core is already in front of the reader, and reading it costs a
             # store load and a render: the usual call, which touches no stored name,
             # does not pay for it.
-            core = get_core_claims(cwd=cwd)
+            core = get_core_claims(cwd=cwd) - batch_denied
             hits = [hit for hit in hits if hit.id not in core][:CUE_LIMIT]
         lines = _lines_within_budget(hits)
         if not lines:
             return ""
+        delivered = [hit.id for hit in hits[: len(lines)]]
+        newly_shown = [claim_id for claim_id in delivered if claim_id not in shown]
         # Recorded before the result reaches the model, so this session and the
         # next both treat the claim as given — and inside the lock, so a parallel
         # call cannot have read the same list a moment earlier.
-        note_claims_shown([hit.id for hit in hits[: len(lines)]])
+        if newly_shown:
+            note_claims_shown(newly_shown)
+            _record_batch_denied_ids(session_key, batch_id, newly_shown)
     return "\n".join([header, search.RESULT_CONTRACT, *lines])
 
 

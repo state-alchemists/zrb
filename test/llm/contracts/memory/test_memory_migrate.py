@@ -460,3 +460,27 @@ def test_a_missing_journal_is_a_no_op(tmp_path, monkeypatch):
     monkeypatch.setattr(CFG, "LLM_MEMORY_DIR", str(tmp_path / "m"), raising=False)
     counts = migrate(str(tmp_path / "does-not-exist"))
     assert counts == {"facts": 0, "retired": 0, "diary": 0, "log_lines": 0}
+
+
+def test_fit_core_does_not_waste_unpin_on_pinned_open_loops(tmp_path, monkeypatch):
+    """A loop renders regardless of `pin`; fitting core demotes it instead of unpinning."""
+    monkeypatch.setattr(CFG, "LLM_MEMORY_DIR", str(tmp_path / "m"), raising=False)
+    monkeypatch.setattr(CFG, "LLM_MEMORY_GIT_ENABLED", False, raising=False)
+    monkeypatch.setattr(CFG, "LLM_MEMORY_CORE_MAX_CHARS", 50, raising=False)
+    paths.ensure_store()
+    store.save_fact(
+        Fact(
+            id="pinned-loop",
+            claim="Open loop that happens to have pin set true.",
+            kind="loop",
+            pin=True,
+            updated=store.now(),
+        )
+    )
+    empty_journal = tmp_path / "empty"
+    empty_journal.mkdir()
+    counts = migrate(str(empty_journal))
+    assert counts["unpinned"] == 0
+    assert counts["converted"] == 1
+    fact = store.load_fact("pinned-loop")
+    assert fact is not None and fact.kind == "fact" and fact.pin is False

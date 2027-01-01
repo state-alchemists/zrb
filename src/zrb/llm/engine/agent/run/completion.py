@@ -27,16 +27,12 @@ from zrb.llm.contracts.shared.usage_log import (
     get_elapsed_ms,
     record_usage,
 )
-from zrb.llm.contracts.util.spoken_reply import (
-    OUTPUT_TOOL_NAME,
-)
+from zrb.llm.contracts.util.spoken_reply import OUTPUT_TOOL_NAME
 from zrb.llm.engine.agent.run.deferred_calls import (
     process_deferred_requests,
     rebuild_for_denials,
 )
-from zrb.llm.engine.agent.run.error_classifier import (
-    classify_error_type,
-)
+from zrb.llm.engine.agent.run.error_classifier import classify_error_type
 from zrb.llm.engine.agent.run.history_utils import (
     history_through_deferred_returns,
     history_without_trailing_response,
@@ -54,10 +50,7 @@ if TYPE_CHECKING:
 
     from zrb.llm.capabilities.approval.any_approval_channel import AnyApprovalChannel
     from zrb.llm.contracts.types import RunUsage
-    from zrb.llm.engine.agent.run.typing_aliases import (
-        History,
-        PrintFn,
-    )
+    from zrb.llm.engine.agent.run.typing_aliases import History, PrintFn
     from zrb.llm.presentation.ui.any_ui import AnyUI
 
     # What a run hands back: the model's output (typed by the agent's own
@@ -274,10 +267,11 @@ async def _finish_turn(
     """
     # Before the hooks: they run inside the run, so a slow Stop judge would
     # otherwise hold the answer off the screen until it finished.
+    answer_presented = _can_present_answer(cursor, nested_run, extension_state)
     _present_answer(cursor, nested_run, extension_state)
     stop_results = await effective_hook_manager.execute_hooks(
         HookEvent.STOP,
-        _create_stop_payload(cursor, nested_run),
+        _create_stop_payload(cursor, nested_run, answer_presented=answer_presented),
         stop_hook_active=extension_state.block_count > 0,
         last_assistant_message=(
             cursor.output if isinstance(cursor.output, str) else None
@@ -334,6 +328,20 @@ def _commit_executed_deferred_results(
     cursor.results = None
 
 
+def _can_present_answer(
+    cursor: TurnCursor, nested_run: bool, extension_state: ExtensionState
+) -> bool:
+    """Whether `_present_answer` will draw *cursor*'s answer to a live surface."""
+    if nested_run:
+        return False
+    if extension_state.answer_captured and not extension_state.return_extended:
+        return False
+    if current_answer_presenter.get() is None:
+        return False
+    answer = cursor.output
+    return isinstance(answer, str) and bool(answer.strip())
+
+
 def _present_answer(
     cursor: TurnCursor, nested_run: bool, extension_state: ExtensionState
 ) -> None:
@@ -350,16 +358,11 @@ def _present_answer(
     the last thing drawn and as `last_output`. A blocking or replacing
     extension does return the continuation, so that one is presented.
     """
-    if nested_run:
-        return
-    if extension_state.answer_captured and not extension_state.return_extended:
+    if not _can_present_answer(cursor, nested_run, extension_state):
         return
     presenter = current_answer_presenter.get()
-    if presenter is None:
-        return
-    answer = cursor.output
-    if isinstance(answer, str) and answer.strip():
-        presenter(answer)
+    if presenter is not None:
+        presenter(cursor.output)
 
 
 def _has_queued_message() -> bool:
@@ -375,12 +378,15 @@ def _has_queued_message() -> bool:
     return ui.input.has_queued_message()
 
 
-def _create_stop_payload(cursor: TurnCursor, nested_run: bool) -> dict[str, object]:
+def _create_stop_payload(
+    cursor: TurnCursor, nested_run: bool, *, answer_presented: bool = False
+) -> dict[str, object]:
     return {
         # The answer as a reader that is not the screen gets it: a structured
         # reply is the `final_result` call it was sent as, a text turn its
         # text. The rendered quote and rule belong to the screen alone.
         "output": cursor.answer or cursor.output,
+        "answer_presented": answer_presented,
         # The voice turn's fields; absent on a plain text turn.
         "spoken": cursor.spoken,
         "emotion": cursor.emotion,

@@ -6,8 +6,10 @@ import json
 from typing import TYPE_CHECKING
 
 from zrb.config.config import CFG
+from zrb.llm.capabilities.hook.builtin.memory_cue import cue_guard_step_batch
 from zrb.llm.capabilities.hook.contracts.types import HookEvent
 from zrb.llm.capabilities.hook.manager import get_run_hook_manager
+from zrb.llm.contracts.shared.agent_state import get_current_turn_id
 from zrb.llm.contracts.shared.agent_tool_result import tool_return
 from zrb.llm.engine.agent.run.hook_result_extractor import (
     extract_post_tool_decision,
@@ -29,16 +31,17 @@ async def fire_pre_tool_use(
     """
     if getattr(ctx, "tool_call_approved", False):
         return tool_args
-    results = await get_run_hook_manager().execute_hooks(
-        HookEvent.PRE_TOOL_USE,
-        {
-            "tool": name,
-            "args": tool_args,
-            "call_id": getattr(ctx, "tool_call_id", None),
-        },
-        tool_name=name,
-        tool_input=tool_args,
-    )
+    with cue_guard_step_batch(_step_batch_id(ctx)):
+        results = await get_run_hook_manager().execute_hooks(
+            HookEvent.PRE_TOOL_USE,
+            {
+                "tool": name,
+                "args": tool_args,
+                "call_id": getattr(ctx, "tool_call_id", None),
+            },
+            tool_name=name,
+            tool_input=tool_args,
+        )
     decision = extract_pre_tool_decision(results)
     if decision.deny:
         return tool_return(
@@ -119,6 +122,15 @@ def append_tool_context(result: object, extra: str) -> "ToolReturn":
             metadata=result.metadata,
         )
     return tool_return(_merge_content(result, extra))
+
+
+def _step_batch_id(ctx: "RunContext[None]") -> str:
+    """Identify the current model-response step for parallel execution-time calls."""
+    run_step = getattr(ctx, "run_step", None)
+    if not isinstance(run_step, int) or isinstance(run_step, bool):
+        return ""
+    run_key = get_current_turn_id() or str(getattr(ctx, "run_id", "") or "")
+    return f"step:{run_key}:{run_step}"
 
 
 def _create_tool_response_payload(result: object) -> dict[str, object]:

@@ -97,11 +97,19 @@ class LLMTaskHistory:
             history_manager.update(conversation_name, new_history)
             history_manager.save(conversation_name)
             return
-        new_history = close_dangling_tool_calls(new_history, reason=f"Error: {error}")
+        new_history = list(
+            close_dangling_tool_calls(new_history, reason=f"Error: {error}")
+        )
 
         error_msg = f"[SYSTEM] Error occurred: {str(error)}"
         new_history.append(ModelRequest(parts=[UserPromptPart(content=error_msg)]))
-        if partial_run is not None and partial_run.completed_tools:
+        # Only append the prose recap when `latest_history` was not captured;
+        # otherwise `zrb_history` already contains the completed tool calls.
+        if (
+            partial_run is not None
+            and partial_run.completed_tools
+            and partial_run.latest_history is None
+        ):
             summary = partial_run.create_summary()
             new_history.append(ModelRequest(parts=[UserPromptPart(content=summary)]))
         history_manager.update(conversation_name, new_history)

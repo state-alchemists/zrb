@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 from zrb.config.config import CFG
 from zrb.llm.contracts.shared.ambient_state import current_reply_emotion
 from zrb.llm.contracts.util.spoken_reply import (
+    OUTPUT_TOOL_NAME,
     SpokenReply,
     describe_output_call,
     render_spoken_reply,
@@ -18,19 +19,14 @@ from zrb.llm.engine.agent.run.history_utils import (
     is_empty_completion,
     merge_consecutive_messages,
 )
-from zrb.llm.engine.agent.run.structured_output import (
-    flatten_output_tool_calls,
-)
+from zrb.llm.engine.agent.run.structured_output import flatten_output_tool_calls
 from zrb.llm.engine.agent.run.turn_cursor import TurnCursor
 
 if TYPE_CHECKING:
 
     from pydantic_ai import Agent
 
-    from zrb.llm.engine.agent.run.typing_aliases import (
-        History,
-        PromptMessage,
-    )
+    from zrb.llm.engine.agent.run.typing_aliases import History, PromptMessage
 
     # What a run hands back: the model's output (typed by the agent's own
     # `output_type`, so unknowable here) and the history it produced.
@@ -162,13 +158,42 @@ def _prepare_opening_turn(
     return current_history, current_message, merged_opening
 
 
-def _is_empty_turn_output(cursor: TurnCursor) -> bool:
+_ROUND_TOOL_PART_KINDS = frozenset(
+    {"tool-call", "tool-return", "builtin-tool-call", "builtin-tool-return"}
+)
+
+
+def _is_empty_turn_output(
+    cursor: TurnCursor,
+    *,
+    after_block: bool = False,
+    has_prior_answer: bool = False,
+) -> bool:
     """Whether *cursor* produced a blank prose completion worth regenerating.
 
     A structured `final_result` call sets `cursor.answer`, so an explicit empty
     voice reply is accepted rather than retried as a blank provider completion.
+    A continuation round after a blocking Stop hook that executed a tool call
+    or follows an earlier non-empty answer is accepted too: a delta-only nudge
+    asks the model to settle the gap and stop without repeating its reply.
     """
-    return not cursor.answer and is_empty_completion(cursor.output)
+    if cursor.answer or not is_empty_completion(cursor.output):
+        return False
+    if after_block and (has_prior_answer or _has_round_tool_calls(cursor)):
+        return False
+    return True
+
+
+def _has_round_tool_calls(cursor: TurnCursor) -> bool:
+    """Whether the current round executed at least one non-output tool call."""
+    for message in cursor.run_history[cursor.round_baseline :]:
+        for part in getattr(message, "parts", None) or ():
+            if (
+                getattr(part, "part_kind", None) in _ROUND_TOOL_PART_KINDS
+                and getattr(part, "tool_name", None) != OUTPUT_TOOL_NAME
+            ):
+                return True
+    return False
 
 
 def _extract_merged_opening(

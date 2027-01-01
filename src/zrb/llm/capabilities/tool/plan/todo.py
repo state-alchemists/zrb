@@ -123,7 +123,7 @@ async def write_todos(
     # removes exists nowhere else once it lands.
     before = _snapshot_tasks(todo_manager.get_todos(session_name))
     try:
-        result = todo_manager.write_todos(
+        result, assigned_ids = todo_manager.write_todos_with_assigned(
             session_name, cast("list[TodoInput]", todos), replace
         )
     except OSError as e:
@@ -133,7 +133,7 @@ async def write_todos(
         result, change_description=f"📋 Todo list {verb} ({len(todos)} items)"
     )
     report = _format_write_result(session_name, result)
-    assigned = _assigned_ids_note(result)
+    assigned = _assigned_ids_note(result, assigned_ids)
     if assigned:
         report = "\n".join((report, assigned))
     dropped = _dropped_tasks(before, result, _written_ids(todos))
@@ -328,14 +328,23 @@ def _dropped_tasks(
     for.
     """
     survivors = list(after.get("todos", []))
-    dropped: list[TodoEntry] = []
+    unmatched: list[TodoEntry] = []
+    # Pass 1: exact surviving IDs first, so an earlier auto-id entry cannot
+    # claim a later entry's exact-ID survivor by matching its words.
     for todo in before:
         auto = _is_auto_id(todo)
         if (not auto or todo["id"] in written) and _take_matching(
             survivors, _carries_id(todo)
         ):
             continue
-        if (auto or not written) and _take_matching(survivors, _same_words(todo)):
+        unmatched.append(todo)
+    # Pass 2: words for remaining auto-id entries (or any entry when the write
+    # supplied no IDs at all).
+    dropped: list[TodoEntry] = []
+    for todo in unmatched:
+        if (_is_auto_id(todo) or not written) and _take_matching(
+            survivors, _same_words(todo)
+        ):
             continue
         dropped.append(todo)
     return dropped
@@ -343,7 +352,11 @@ def _dropped_tasks(
 
 def _written_ids(todos: list[dict[str, object]]) -> set[str]:
     """The ids the caller supplied on this write, as the store keys them."""
-    return {str(todo["id"]) for todo in todos if todo.get("id")}
+    return {
+        str(raw_id)
+        for todo in todos
+        if (raw_id := todo.get("id")) is not None and str(raw_id) != ""
+    }
 
 
 def _carries_id(todo: TodoEntry) -> Callable[[TodoEntry], bool]:
@@ -386,14 +399,18 @@ def _task_text(content: str) -> str:
     return " ".join(content.split()).casefold()
 
 
-def _assigned_ids_note(document: TodoDocument) -> str:
+def _assigned_ids_note(document: TodoDocument, assigned_ids: set[str]) -> str:
     """Name the ids this write picked, so the next write can send them back.
 
     A number the store picks is a position, and a `replace` recycles it: the
     first task of two different writes is `1` in both. So the write says which
     ids it used while the model can still connect them to the tasks it meant.
     """
-    assigned = [todo for todo in document.get("todos", []) if todo.get("auto_id")]
+    if not assigned_ids:
+        return ""
+    assigned = [
+        todo for todo in document.get("todos", []) if todo["id"] in assigned_ids
+    ]
     if not assigned:
         return ""
     lines = [

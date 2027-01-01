@@ -408,3 +408,56 @@ class TestHandleRunError:
         assert "connection reset" in closing.parts[0].content
         assert isinstance(saved[-1], ModelRequest)
         assert "Error occurred" in saved[-1].parts[0].content
+
+    def test_skips_partial_summary_when_latest_history_already_records_tools(self):
+        """When `latest_history` captured the live tool calls, do not append a
+        duplicate prose recap on top of `zrb_history`."""
+        from pydantic_ai.messages import (
+            ModelRequest,
+            ModelResponse,
+            ToolCallPart,
+            ToolReturnPart,
+            UserPromptPart,
+        )
+
+        from zrb.llm.engine.agent.run.partial_run import PartialRunAccumulator
+
+        live = [
+            ModelRequest(parts=[UserPromptPart(content="user msg")]),
+            ModelResponse(
+                parts=[ToolCallPart(tool_name="search", args="{}", tool_call_id="c1")]
+            ),
+            ModelRequest(
+                parts=[
+                    ToolReturnPart(
+                        tool_name="search", content="Found foo.py", tool_call_id="c1"
+                    )
+                ]
+            ),
+        ]
+        partial_run = PartialRunAccumulator()
+        partial_run.latest_history = live
+        partial_run.completed_tools.append(("search", "{}", "Found foo.py"))
+
+        error = ValueError("API error")
+        error.zrb_history = list(live)
+
+        history_manager = MagicMock()
+        task = LLMTask(name="test-task")
+        task.handle_run_error(
+            MagicMock(), history_manager, "test-convo", error, partial_run=partial_run
+        )
+
+        saved = history_manager.update.call_args[0][1]
+        # 3 live messages + error notice only; no duplicate prose summary.
+        assert len(saved) == 4
+        assert "Error occurred" in saved[-1].parts[0].content
+        assert not any(
+            isinstance(msg, ModelRequest)
+            and any(
+                isinstance(part, UserPromptPart)
+                and "PREVIOUS ATTEMPT" in str(part.content)
+                for part in msg.parts
+            )
+            for msg in saved
+        )

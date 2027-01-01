@@ -34,11 +34,15 @@ _BM25_B = 0.5
 _MIN_IDF = 0.35
 
 _COMPOUND_RE = re.compile(r"[^\W_]+(?:[-/_][^\W_]+)*", re.UNICODE)
-_CAMEL_RE = re.compile(r"[A-Z]+(?=[A-Z][a-z]|\b)|[A-Z]?[a-z]+|[0-9]+|[^\x00-\x7f]+")
 _CJK_RE = re.compile(r"[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af]{2,}")
 _ASCII_RUN_RE = re.compile(r"[A-Za-z0-9]+")
-_CUE_TOKEN_RE = re.compile(r"[^\s,;:!?()\[\]\"'`]+", re.UNICODE)
-_CUE_TRIM = ".,;:!?()[]\"'`"
+_CUE_TOKEN_RE = re.compile(r"[^\s,;!?()\[\]\"'`]+", re.UNICODE)
+_CUE_TRAIL_TRIM = ".,;:!?()[]\"'`"
+_CUE_LEAD_TRIM = ",;:!?()[]\"'`"
+_CUE_SPLIT_RE = re.compile(r"[=@|&<>${}]")
+_DOTFILE_RE = re.compile(r"^\.\w", re.UNICODE)
+_MAX_PATH_SPAN = 5
+_MAX_PATH_PARTS = 32
 
 
 def tokenize(text: str) -> list[str]:
@@ -92,19 +96,28 @@ def extract_ngrams(tokens: Iterable[str]) -> set[str]:
     return grams
 
 
+def is_cjk_bigram(gram: str) -> bool:
+    """Whether *gram* is a 2-character CJK bigram."""
+    return len(gram) == _MIN_CJK_RUN and _CJK_RE.fullmatch(gram) is not None
+
+
+def min_ngram_overlap(grams: set[str]) -> int:
+    """Minimum overlapping grams required to count as a fuzzy match.
+
+    Latin 4-grams require at least 2 overlapping grams to reject weak suffix
+    coincidences. A 2-character CJK word produces exactly 1 CJK bigram, so a
+    single-bigram CJK set allows an overlap of 1.
+    """
+    if len(grams) == 1 and is_cjk_bigram(next(iter(grams))):
+        return 1
+    return 2
+
+
 def extract_cue_candidates(text: str) -> set[str]:
     """Normalized exact identifiers and path segments from *text*."""
     candidates: set[str] = set()
     for raw in _CUE_TOKEN_RE.findall(text):
-        cleaned = raw.strip(_CUE_TRIM).lower()
-        if not cleaned:
-            continue
-        if len(cleaned) >= _MIN_TOKEN_CHARS:
-            candidates.add(cleaned)
-            if "/" in cleaned:
-                _add_path_segments(cleaned, candidates)
-        elif cleaned.isalnum():
-            candidates.add(cleaned)
+        _add_cue_token(raw, candidates)
     candidates.update(distinct_tokens(text))
     return candidates
 
@@ -136,6 +149,7 @@ class IndexedFact:
     tag_len: int
     body_tf: Counter[str] | None = None
     body_len: int = 0
+    subject_word_ngrams: tuple[frozenset[str], ...] = ()
 
 
 class FactIndex:
@@ -209,7 +223,15 @@ class FactIndex:
             self.df[tok] += 1
 
         ngram_sources = list(subject_unique) + [c.lower() for c in fact.cues]
-        for gram in extract_ngrams(ngram_sources):
+        word_ngrams: list[frozenset[str]] = []
+        seen_grams: set[str] = set()
+        for source in dict.fromkeys(ngram_sources):
+            grams = extract_ngrams((source,))
+            if not grams:
+                continue
+            word_ngrams.append(frozenset(grams))
+            seen_grams.update(grams)
+        for gram in seen_grams:
             self.ngram_postings[gram].append(idx)
 
         return IndexedFact(
@@ -223,6 +245,7 @@ class FactIndex:
             tag_len=tag_len,
             body_tf=body_tf,
             body_len=body_len,
+            subject_word_ngrams=tuple(word_ngrams),
         )
 
     def candidate_indices(
@@ -249,24 +272,39 @@ class FactIndex:
         return candidates, ngram_scores
 
     def _score_token_ngrams(self, q_tokens: Sequence[str]) -> dict[int, float]:
-        """Per-token guarded 4-gram overlap so one inflected query word still
-        matches while weak suffix coincidences (e.g. `production`/`protection`)
-        are rejected."""
+        """Per-token, per-word guarded 4-gram/CJK-bigram overlap.
+
+        Scores against the best single subject word per doc (preventing
+        cross-word 4-gram pooling) and skips tokens that already matched the
+        doc's subject verbatim so bounded fuzzy overlap never outscores exact
+        short-term matches.
+        """
         scores: dict[int, float] = {}
         for tok in q_tokens:
-            tok_grams = extract_ngrams((tok,))
-            if not tok_grams:
-                continue
-            counts: Counter[int] = Counter()
-            for gram in tok_grams:
-                for idx in self.ngram_postings.get(gram, ()):
-                    counts[idx] += 1
-            tok_len = len(tok_grams)
-            for idx, overlap in counts.items():
-                ratio = overlap / tok_len
-                if overlap >= 2 and ratio >= MIN_NGRAM_RATIO:
-                    scores[idx] = scores.get(idx, 0.0) + ratio * min(overlap, 6)
+            self._score_one_token_ngrams(tok, scores)
         return scores
+
+    def _score_one_token_ngrams(self, tok: str, scores: dict[int, float]) -> None:
+        tok_grams = extract_ngrams((tok,))
+        if not tok_grams:
+            return
+        exact_docs = set(self.subject_postings.get(tok, ()))
+        counts: Counter[int] = Counter()
+        for gram in tok_grams:
+            for idx in self.ngram_postings.get(gram, ()):
+                if idx not in exact_docs:
+                    counts[idx] += 1
+        required = min_ngram_overlap(tok_grams)
+        tok_len = len(tok_grams)
+        for idx, pooled in counts.items():
+            if pooled < required:
+                continue
+            best = best_word_ngram_overlap(
+                tok_grams, self.docs[idx].subject_word_ngrams
+            )
+            ratio = best / tok_len
+            if best >= required and ratio >= MIN_NGRAM_RATIO:
+                scores[idx] = scores.get(idx, 0.0) + ratio
 
 
 class FactIndexCache:
@@ -326,18 +364,85 @@ def _append_compound_tokens(raw: str, out: list[str]) -> None:
         _append_camel_parts(raw, out)
 
 
+def best_word_ngram_overlap(
+    tok_grams: set[str], word_ngrams: Sequence[frozenset[str]]
+) -> int:
+    """Largest n-gram intersection between *tok_grams* and any single word's n-grams."""
+    return max((len(tok_grams & grams) for grams in word_ngrams), default=0)
+
+
 def _append_camel_parts(raw: str, out: list[str]) -> None:
     if not (any(ch.isupper() for ch in raw) and any(ch.islower() for ch in raw)):
         return
     raw_low = raw.lower()
-    for piece in _CAMEL_RE.findall(raw):
+    for piece in _split_camel_pieces(raw):
         low = piece.lower()
         if len(low) >= _MIN_TOKEN_CHARS and low != raw_low:
             out.append(low)
 
 
+def _split_camel_pieces(raw: str) -> list[str]:
+    """Split *raw* on Unicode case transitions and letter/digit boundaries."""
+    pieces: list[str] = []
+    start = 0
+    length = len(raw)
+    for idx in range(1, length):
+        prev = raw[idx - 1]
+        curr = raw[idx]
+        nxt = raw[idx + 1] if idx + 1 < length else ""
+        if (
+            (prev.islower() and curr.isupper())
+            or (prev.isupper() and curr.isupper() and nxt.islower())
+            or (prev.isdigit() != curr.isdigit())
+        ):
+            pieces.append(raw[start:idx])
+            start = idx
+    pieces.append(raw[start:])
+    return pieces
+
+
+def _add_cue_token(raw: str, out: set[str]) -> None:
+    _add_cue_piece(raw, out)
+    parts = _CUE_SPLIT_RE.split(raw) if _CUE_SPLIT_RE.search(raw) else [raw]
+    for part in parts:
+        _add_cue_piece(part, out)
+        if ":" in part:
+            for sub in part.split(":"):
+                _add_cue_piece(sub, out)
+
+
+def _add_cue_piece(raw: str, out: set[str]) -> None:
+    cleaned = _clean_cue_piece(raw)
+    if not cleaned:
+        return
+    if len(cleaned) >= _MIN_TOKEN_CHARS or cleaned.isalnum():
+        out.add(cleaned)
+    if "/" in cleaned:
+        _add_path_segments(cleaned, out)
+
+
+def _clean_cue_piece(raw: str) -> str:
+    cleaned = raw.rstrip(_CUE_TRAIL_TRIM).lstrip(_CUE_LEAD_TRIM).lower()
+    if not cleaned:
+        return ""
+    if cleaned.startswith(".") and not _DOTFILE_RE.match(cleaned):
+        cleaned = cleaned.lstrip(".")
+    return cleaned
+
+
 def _add_path_segments(cleaned: str, out: set[str]) -> None:
-    parts = [part for part in cleaned.split("/") if len(part) >= _MIN_TOKEN_CHARS]
-    out.update(parts)
-    for idx in range(len(parts) - 1):
-        out.add(f"{parts[idx]}/{parts[idx + 1]}")
+    parts = [part for part in cleaned.split("/") if part and part != "."]
+    if not parts:
+        return
+    if len(parts) > _MAX_PATH_PARTS:
+        parts = parts[-_MAX_PATH_PARTS:]
+    for part in parts:
+        if len(part) >= _MIN_TOKEN_CHARS or part.isalnum():
+            out.add(part)
+    count = len(parts)
+    for start in range(count):
+        if start < count - 1:
+            out.add("/".join(parts[start:]))
+        max_end = min(count, start + _MAX_PATH_SPAN)
+        for end in range(start + 2, max_end + 1):
+            out.add("/".join(parts[start:end]))

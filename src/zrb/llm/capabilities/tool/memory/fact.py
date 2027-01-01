@@ -12,13 +12,17 @@ from collections.abc import Callable
 from typing import TypeVar
 
 from zrb.config.config import CFG
-from zrb.llm.capabilities.tool.memory.common import run_locked_write
+from zrb.llm.capabilities.tool.memory.common import (
+    run_locked_write,
+    single_line_field_error,
+)
 from zrb.llm.contracts.memory import render, store
 from zrb.llm.contracts.memory.model import (
     GLOBAL_SCOPE,
     KIND_FACT,
     KIND_LEARNING,
     KIND_LOOP,
+    LINE_BREAKS,
     STATUS_ACTIVE,
     Fact,
     body_error,
@@ -28,9 +32,11 @@ from zrb.llm.contracts.memory.model import (
     id_error,
     injection_reason,
     is_date_shaped,
+    is_expired,
     normalize_names,
     normalize_scope,
     normalize_when,
+    parse_iso_date,
     scope_error,
     until_error,
     when_error,
@@ -67,9 +73,12 @@ def write_fact(
         claim_error(claim),
         body_error(body, kind or KIND_FACT),
         evidence_error(evidence),
-        scope_error(scope) if scope is not None else None,
+        scope_error(normalize_scope(scope)) if scope is not None else None,
         when_error(when),
         until_error(until),
+        _tags_error(tags),
+        single_line_field_error("applies_when", applies_when),
+        single_line_field_error("source", source),
     ):
         if problem:
             return f"{problem} [SYSTEM SUGGESTION]: nothing was written."
@@ -145,11 +154,15 @@ def _write_fact_locked(
         return f"{problem} [SYSTEM SUGGESTION]: nothing was written."
     fact.updated = store.now()
     active = _collect_active_facts(fact)
-    occupied = (fact.pin or fact.kind == KIND_LOOP) and injection_reason(
-        fact.claim
-    ) is None
-    limit = CFG.LLM_MEMORY_CORE_MAX_CHARS
     today_day = store.today()
+    today_date = parse_iso_date(today_day)
+    expired = today_date is not None and is_expired(fact.until, today_date)
+    occupied = (
+        (fact.pin or fact.kind == KIND_LOOP)
+        and not expired
+        and injection_reason(fact.claim) is None
+    )
+    limit = CFG.LLM_MEMORY_CORE_MAX_CHARS
     active_scope = resolve_active_scope()
     target_scope = (
         active_scope if is_scope_inherited(fact.scope, active_scope) else fact.scope
@@ -172,7 +185,7 @@ def _write_fact_locked(
     )
     store.save_fact(fact)
     store.git_commit(f"remember: {fact.id}")
-    return _describe_write(fact, projected_len, active_scope)
+    return _describe_write(fact, projected_len, active_scope, today_day)
 
 
 def _merge_fact(
@@ -260,6 +273,18 @@ def _resolve_evidence(
     return base_evidence if evidence is None else evidence.strip()
 
 
+def _tags_error(tags: list[str] | None) -> str | None:
+    if tags is None:
+        return None
+    for tag in tags:
+        if any(mark in tag for mark in LINE_BREAKS):
+            return (
+                f"The tag {tag!r} wraps. Tags are written on one frontmatter "
+                "line and cannot hold a line break."
+            )
+    return None
+
+
 def _clean_tags(tags: list[str]) -> tuple[str, ...]:
     return tuple(tag.strip() for tag in tags if tag)
 
@@ -307,20 +332,25 @@ def _core_overflow_refusal(
 
 
 def _describe_write(
-    fact: Fact, core_chars: int, active_scope: str = GLOBAL_SCOPE
+    fact: Fact,
+    core_chars: int,
+    active_scope: str = GLOBAL_SCOPE,
+    today_day: str = "",
 ) -> str:
     """The reply: where the claim landed, and whether the core will carry it.
 
     A claim the block reads as an instruction is stored and left out of it, so
     saying "in the core" of that one would promise a line the next turn never
-    sees. Likewise, a pinned claim or loop written for a scope not inherited by
-    the current session is stored for that scope rather than placed in the
-    current session's core.
+    sees. Likewise, an expired claim or a pinned claim/loop written for a scope
+    not inherited by the current session is not placed in the current core.
     """
+    today_date = parse_iso_date(today_day) if today_day else None
     if injection_reason(fact.claim) is not None:
         where = "reachable by search, withheld from the core"
     elif fact.pin or fact.kind == KIND_LOOP:
-        if is_scope_inherited(fact.scope, active_scope):
+        if today_date is not None and is_expired(fact.until, today_date):
+            where = f"expired as of {fact.until}, not in the core"
+        elif is_scope_inherited(fact.scope, active_scope):
             where = "in the core"
         else:
             where = (

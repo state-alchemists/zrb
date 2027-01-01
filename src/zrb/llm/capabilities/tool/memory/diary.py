@@ -8,7 +8,10 @@ the one write that can lose another writer's paragraph.
 
 from __future__ import annotations
 
-from zrb.llm.capabilities.tool.memory.common import run_locked_write
+from zrb.llm.capabilities.tool.memory.common import (
+    run_locked_write,
+    single_line_field_error,
+)
 from zrb.llm.contracts.memory import paths, store
 from zrb.llm.contracts.memory.model import (
     GLOBAL_SCOPE,
@@ -49,7 +52,8 @@ def write_diary(
         claim_error(claim) if claim is not None else None,
         body_error(body, KIND_DIARY),
         handover_error(handover),
-        scope_error(scope) if scope is not None else None,
+        scope_error(normalize_scope(scope)) if scope is not None else None,
+        single_line_field_error("source", source),
     ):
         if problem:
             return f"{problem} [SYSTEM SUGGESTION]: nothing was written."

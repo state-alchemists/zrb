@@ -6,6 +6,11 @@ only the streamed entry would leave the other unpaced, which is the same
 undercount this wrapper exists to remove.
 """
 
+import asyncio
+import contextvars
+import logging
+from contextlib import asynccontextmanager
+
 import pytest
 from pydantic_ai.messages import ModelRequest, UserPromptPart
 from pydantic_ai.models import ModelRequestParameters
@@ -81,3 +86,74 @@ def test_a_print_function_that_takes_no_end_still_gets_the_notice():
     notify("")
 
     assert printed == ["Rate Limit reached"]
+
+
+class _FakeStreamModel(TestModel):
+    """A TestModel whose `request_stream` records enter/exit and optional retry log."""
+
+    def __init__(self, *, log_retry: bool = False, suppress_exc: bool = False):
+        super().__init__()
+        self.log_retry = log_retry
+        self.suppress_exc = suppress_exc
+        self.entered = False
+        self.exited_with: list[type[BaseException] | None] = []
+
+    @asynccontextmanager
+    async def request_stream(
+        self, messages, model_settings, model_request_parameters, run_context=None
+    ):
+        if self.log_retry:
+            logger = logging.getLogger("openai").getChild("_base_client")
+            logger.debug("Encountered an HTTP status error: %i", 408)
+            logger.info("Retrying request in %f seconds (retry %i of %s)", 0.5, 1, 2)
+        self.entered = True
+        try:
+            async with super().request_stream(
+                messages, model_settings, model_request_parameters, run_context
+            ) as stream:
+                yield stream
+        except BaseException as exc:
+            self.exited_with.append(type(exc))
+            if not self.suppress_exc:
+                raise
+        else:
+            self.exited_with.append(None)
+
+
+@pytest.mark.asyncio
+async def test_closing_request_stream_from_another_context_does_not_raise():
+    """Closing the async generator from another `contextvars.Context` must not
+    raise `ValueError` from a `ContextVar` held across `yield`."""
+    wrapped = _FakeStreamModel(log_retry=True)
+    lines: list[str] = []
+    model = PacedModel(wrapped, RecordingLimiter(), lines.append)
+
+    cm = model.request_stream(MESSAGES, None, ModelRequestParameters())
+    ctx_open = contextvars.copy_context()
+    ctx_close = contextvars.copy_context()
+
+    await asyncio.create_task(cm.__aenter__(), context=ctx_open)
+    assert wrapped.entered is True
+    assert len(lines) == 1 and "HTTP 408" in lines[0]
+
+    # Closing in a completely different Context must succeed cleanly.
+    await asyncio.create_task(cm.__aexit__(None, None, None), context=ctx_close)
+    assert wrapped.exited_with == [None]
+
+
+@pytest.mark.asyncio
+async def test_request_stream_forwards_exceptions_to_wrapped_aexit():
+    wrapped = _FakeStreamModel(suppress_exc=False)
+    model = PacedModel(wrapped, RecordingLimiter(), lambda *_: None)
+
+    with pytest.raises(RuntimeError, match="boom"):
+        async with model.request_stream(MESSAGES, None, ModelRequestParameters()):
+            raise RuntimeError("boom")
+
+    assert wrapped.exited_with == [RuntimeError]
+
+    suppressing = _FakeStreamModel(suppress_exc=True)
+    suppress_model = PacedModel(suppressing, RecordingLimiter(), lambda *_: None)
+    async with suppress_model.request_stream(MESSAGES, None, ModelRequestParameters()):
+        raise RuntimeError("swallowed")
+    assert suppressing.exited_with == [RuntimeError]

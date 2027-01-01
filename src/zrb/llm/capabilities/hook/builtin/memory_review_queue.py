@@ -188,10 +188,12 @@ class PendingQueue:
         return retry
 
     def release_unstarted(self, turns: list[PendingTurn]) -> None:
-        """Release *turns* that were claimed but never reviewed, refunding their attempt."""
+        """Release *turns* claimed by this process that were never reviewed,
+        refunding their attempt idempotently."""
         held = {turn.id for turn in turns}
+        mine = _process_claim()
         for turn in self.turns:
-            if turn.id in held:
+            if turn.id in held and turn.claim == mine:
                 turn.claim = None
                 turn.attempts = max(0, turn.attempts - 1)
 
@@ -267,8 +269,7 @@ def list_pending_keys() -> list[str]:
 
 def _read_receipt(stem: str) -> PendingQueue:
     path = _receipt_file(stem)
-    if not os.path.exists(path):
-        _convert_legacy_pending_file(stem)
+    _convert_legacy_pending_file(stem)
     if not os.path.exists(path):
         return PendingQueue(key=stem)
     text = store.read_document_strict(path)
@@ -415,11 +416,9 @@ def _migrate_legacy_pending_queues() -> None:
 
 
 def _convert_legacy_pending_file(stem: str) -> None:
-    """Convert one `.state/pending/<stem>.json` into `journal/sessions/<stem>.md`."""
+    """Convert or merge `.state/pending/<stem>.json` into `journal/sessions/<stem>.md`."""
     legacy_path = os.path.join(_legacy_pending_dir(), f"{stem}.json")
     if not os.path.isfile(legacy_path):
-        return
-    if os.path.exists(_receipt_file(stem)):
         return
     payload = _read_legacy_json(legacy_path)
     if payload is None:
@@ -428,11 +427,26 @@ def _convert_legacy_pending_file(stem: str) -> None:
     if not sections:
         _remove_silent(legacy_path)
         return
-    day = sections[-1].date or ""
-    receipt = SessionReceipt(
+    receipt_path = _receipt_file(stem)
+    receipt = _merge_or_create_legacy_receipt(stem, receipt_path, payload, sections)
+    if receipt is None:
+        return
+    store.write_document(receipt_path, receipt.to_markdown())
+    _remove_silent(legacy_path)
+
+
+def _merge_or_create_legacy_receipt(
+    stem: str,
+    receipt_path: str,
+    payload: dict[str, object],
+    sections: list[TurnSection],
+) -> SessionReceipt | None:
+    if os.path.exists(receipt_path):
+        return _merge_legacy_into_existing(receipt_path, payload, sections)
+    return SessionReceipt(
         id=stem,
         session=stem,
-        date=day,
+        date=sections[-1].date or "",
         status=STATUS_PENDING,
         waiting=len(sections),
         owner=_str_or_empty(payload.get("owner")),
@@ -440,9 +454,42 @@ def _convert_legacy_pending_file(stem: str) -> None:
         cwd=_str_or_empty(payload.get("cwd")),
         turns=sections,
     )
-    store.write_document(_receipt_file(stem), receipt.to_markdown())
-    store.git_commit(f"receipt: migrate {stem}")
-    _remove_silent(legacy_path)
+
+
+def _merge_legacy_into_existing(
+    receipt_path: str,
+    payload: dict[str, object],
+    sections: list[TurnSection],
+) -> SessionReceipt | None:
+    text = store.read_document_strict(receipt_path)
+    existing = SessionReceipt.from_markdown(text) if text is not None else None
+    if existing is None:
+        return None
+    merged_turns = _merge_turn_sections(sections, existing.turns)
+    waiting = sum(1 for section in merged_turns if section.status == STATUS_PENDING)
+    return SessionReceipt(
+        id=existing.id,
+        session=existing.session,
+        date=existing.date or sections[-1].date,
+        status=STATUS_PENDING if waiting else STATUS_CONSOLIDATED,
+        waiting=waiting,
+        owner=existing.owner or _str_or_empty(payload.get("owner")),
+        name=existing.name or _str_or_empty(payload.get("name")),
+        cwd=existing.cwd or _str_or_empty(payload.get("cwd")),
+        turns=merged_turns,
+    )
+
+
+def _merge_turn_sections(
+    legacy_sections: list[TurnSection], existing_turns: list[TurnSection]
+) -> list[TurnSection]:
+    existing_ids = {section.id for section in existing_turns if section.id}
+    fresh = [
+        section
+        for section in legacy_sections
+        if not section.id or section.id not in existing_ids
+    ]
+    return [*fresh, *existing_turns]
 
 
 def _read_legacy_json(path: str) -> dict[str, object] | None:

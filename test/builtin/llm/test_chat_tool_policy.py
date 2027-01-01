@@ -182,6 +182,29 @@ class TestApproveIfPathInsideNotesOutsideMemory:
         )
         assert result is True
 
+    def test_rollback_memory_v1_dir_is_not_approved_when_active_store_is_v2(
+        self, tmp_path, monkeypatch
+    ):
+        monkeypatch.setattr(
+            "zrb.builtin.llm.chat_tool_policy.CFG",
+            type(
+                "CFG",
+                (),
+                {
+                    "LLM_NOTES_DIR": str(tmp_path),
+                    "LLM_MEMORY_DIR": str(tmp_path / "memory-v2"),
+                },
+            )(),
+        )
+        v1_fact = str(tmp_path / "memory-v1" / "facts" / "x.md")
+        assert is_path_inside_notes_outside_memory({"path": v1_fact}) is False
+        assert (
+            approve_if_mv_inside_notes_dir(
+                {"src": v1_fact, "dst": str(tmp_path / "other.md")}
+            )
+            is False
+        )
+
 
 class TestApproveIfMvInsideNotesDir:
 

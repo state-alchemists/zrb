@@ -97,22 +97,26 @@ async def _stop(
     turn_id=None,
     queued_message=False,
     last_request="recorded",
+    answer_presented=None,
 ):
+    payload = {
+        "output": output,
+        "turn": [] if turn is None else turn,
+        "changed_paths": list(changed_paths),
+        "wrote_files": bool(changed_paths),
+        "run_scope": run_scope,
+        "nested_run": nested_run,
+        "turn_id": turn_id,
+        "queued_message": queued_message,
+        "last_request": (
+            turn_snapshot() if last_request == "recorded" else last_request
+        ),
+    }
+    if answer_presented is not None:
+        payload["answer_presented"] = answer_presented
     return await manager.execute_hooks(
         HookEvent.STOP,
-        {
-            "output": output,
-            "turn": [] if turn is None else turn,
-            "changed_paths": list(changed_paths),
-            "wrote_files": bool(changed_paths),
-            "run_scope": run_scope,
-            "nested_run": nested_run,
-            "turn_id": turn_id,
-            "queued_message": queued_message,
-            "last_request": (
-                turn_snapshot() if last_request == "recorded" else last_request
-            ),
-        },
+        payload,
         stop_hook_active=stop_hook_active,
     )
 

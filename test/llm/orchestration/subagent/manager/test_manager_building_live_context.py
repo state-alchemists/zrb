@@ -119,3 +119,46 @@ def test_a_sub_agent_live_context_arrives_without_a_git_directory(
     assert block.startswith("- Time: ")
     assert "- Git: " not in block
     assert "Staging SSH is port 2222." not in block
+
+
+def test_render_live_context_without_memory_respects_cwd_and_preserves_parent_state(
+    tmp_path, monkeypatch
+):
+    """Sub-agent live context honors explicit `cwd` and never clobbers parent ContextVars."""
+    from zrb.context.context import Context
+    from zrb.context.shared_context import SharedContext
+    from zrb.llm.capabilities.prompt.live_context.context import (
+        render_live_context_without_memory,
+    )
+    from zrb.llm.contracts.shared.ambient_state import (
+        get_current_tool_session,
+        get_interactive_mode,
+        set_current_tool_session,
+        set_interactive_mode,
+    )
+
+    repo_path = tmp_path / "repo"
+    repo_path.mkdir()
+    repo_dir = _repo(repo_path)
+    plain_dir = tmp_path / "plain"
+    plain_dir.mkdir()
+    monkeypatch.chdir(plain_dir)
+
+    prev_session = get_current_tool_session()
+    prev_interactive = get_interactive_mode()
+    set_current_tool_session("parent-session")
+    set_interactive_mode(False)
+    try:
+        sub_ctx = Context(
+            SharedContext(input={"session": "sub-session", "interactive": True}),
+            "sub",
+            0,
+            "",
+        )
+        block = render_live_context_without_memory(sub_ctx, cwd=str(repo_dir))
+        assert "- Git: " in block
+        assert get_current_tool_session() == "parent-session"
+        assert get_interactive_mode() is False
+    finally:
+        set_current_tool_session(prev_session)
+        set_interactive_mode(prev_interactive)

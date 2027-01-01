@@ -44,13 +44,17 @@ def migrate_notes(ctx: AnyContext) -> str:
     ):
         report = migrate_v1_to_v2(v1_dir, dry_run=dry_run)
         verb = "would write" if dry_run else "wrote"
+        skipped = ""
+        if report.skipped_files:
+            listed = ", ".join(report.skipped_files)
+            skipped = f"\nSkipped {len(report.skipped_files)} file(s): {listed}"
         return (
             f"Memory v2 store: {paths.memory_dir()}\n"
             f"{verb} {report.facts_migrated} facts, {report.loops_migrated} loops, "
             f"{report.retired_migrated} retired, {report.days_migrated} days, "
             f"{report.weeks_migrated} weeks, {report.sessions_migrated} session "
             f"receipts and {report.logs_archived} archived logs "
-            f"from {v1_dir}\n"
+            f"from {v1_dir}{skipped}\n"
             "memory-v1 was not modified."
         )
 

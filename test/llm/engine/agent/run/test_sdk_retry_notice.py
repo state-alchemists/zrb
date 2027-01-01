@@ -6,6 +6,7 @@ installed SDK, so a change to what it logs fails here rather than going quiet.
 """
 
 import logging
+from concurrent.futures import ThreadPoolExecutor
 
 import httpx2
 import pytest
@@ -151,3 +152,35 @@ def test_an_older_sdk_timeout_message_still_names_the_timeout():
         logger.debug("Encountered a timeout exception: %s", "ReadTimeout")
         logger.info("Retrying request in %f seconds (retry %i of %s)", 0.5, 1, 2)
     assert "(ReadTimeout)" in lines[0]
+
+
+@pytest.mark.asyncio
+async def test_a_failing_print_fn_does_not_abort_sdk_retries():
+    """A closed UI stream raising in print_fn must never break the SDK's retry loop."""
+
+    def broken_print(_line: str) -> None:
+        raise OSError("stream closed")
+
+    with watch_sdk_retries(broken_print):
+        await _ask(_client_answering(408))
+
+
+def test_concurrent_threads_share_sdk_logger_leases_safely():
+    logger = logging.getLogger("openai").getChild("_base_client")
+    before = logger.level
+    filters_before = len(logger.filters)
+
+    def worker(index: int) -> list[str]:
+        lines: list[str] = []
+        for _ in range(10):
+            with watch_sdk_retries(lines.append):
+                logger.debug("Encountered an HTTP status error: %i", 500 + index)
+                logger.info("Retrying request in %f seconds", 0.5)
+        return lines
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        results = list(pool.map(worker, range(8)))
+
+    assert all(len(lines) == 10 for lines in results)
+    assert logger.level == before
+    assert len(logger.filters) <= filters_before + 1

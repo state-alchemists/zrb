@@ -61,6 +61,37 @@ def test_a_receipt_round_trips_through_its_page():
     assert SessionReceipt.from_markdown(receipt.to_markdown()) == receipt
 
 
+def test_turn_section_round_trips_partial_and_empty_timestamps():
+    """Undated, date-only, start-only, and end-only sections never lose fields."""
+    turns = [
+        TurnSection(date="", start="", end="", user="undated turn"),
+        TurnSection(date="2026-05-01", start="", end="", user="date only"),
+        TurnSection(date="2026-05-01", start="09:15", end="", user="start only"),
+        TurnSection(date="2026-05-01", start="", end="14:05", user="end only"),
+        TurnSection(date="", start="", end="14:05", user="clock end only"),
+    ]
+    receipt = SessionReceipt(id="edge", session="edge", turns=turns)
+
+    parsed = SessionReceipt.from_markdown(receipt.to_markdown())
+    assert parsed == receipt
+    assert parsed is not None
+    assert [t.date for t in parsed.turns] == [
+        "",
+        "2026-05-01",
+        "2026-05-01",
+        "2026-05-01",
+        "",
+    ]
+    assert [t.start for t in parsed.turns] == ["", "", "09:15", "", ""]
+    assert [t.end for t in parsed.turns] == ["", "", "", "14:05", "14:05"]
+
+    # Legacy bare `##` heading also parses without dropping the turn.
+    legacy = TurnSection.from_markdown(
+        "##\n- user: legacy undated\n- status: pending\n"
+    )
+    assert legacy == TurnSection(user="legacy undated")
+
+
 def test_a_receipt_naming_no_conversation_is_not_one():
     assert SessionReceipt.from_markdown("---\nid: abc\n---\nbody\n") is None
 

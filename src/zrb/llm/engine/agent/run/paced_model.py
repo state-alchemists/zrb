@@ -21,6 +21,7 @@ Imported only by a run that has a model to pace: it loads pydantic-ai.
 
 from __future__ import annotations
 
+import sys
 from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
 
@@ -80,11 +81,20 @@ class PacedModel(WrapperModel):
         """Pace a streamed request; this is the entry a run with a stream handler takes."""
         await self._pace(messages)
         # The SDK retries while the stream opens, before its first event.
+        # Exit `watch_sdk_retries` before yielding so closing or cancelling the
+        # generator from another `contextvars.Context` never raises ValueError.
+        stream_cm = super().request_stream(
+            messages, model_settings, model_request_parameters, run_context
+        )
         with watch_sdk_retries(self._print_fn):
-            async with super().request_stream(
-                messages, model_settings, model_request_parameters, run_context
-            ) as response_stream:
-                yield response_stream
+            response_stream = await stream_cm.__aenter__()
+        try:
+            yield response_stream
+        except BaseException:
+            if not await stream_cm.__aexit__(*sys.exc_info()):
+                raise
+        else:
+            await stream_cm.__aexit__(None, None, None)
 
     async def _pace(self, messages: list[ModelMessage]) -> None:
         """Wait until one more request fits the budget, and record it."""

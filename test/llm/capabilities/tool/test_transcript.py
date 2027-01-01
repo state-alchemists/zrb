@@ -58,3 +58,16 @@ def test_the_tool_says_when_nothing_matched_and_where_it_looked(tmp_path, monkey
 
     assert "No exchange in 0 transcript(s)" in answer
     assert "verbatim/" in answer
+
+
+def test_search_transcript_registers_under_its_advertised_name():
+    """`SearchTranscript` resolves by its PascalCase name just like every other tool."""
+    import zrb.llm.engine.agent.tool_seed  # noqa: F401 — installs the built-in seed
+    from zrb.llm.contracts.shared.tool_registry import tool_registry
+    from zrb.llm.contracts.shared.tool_resolver import resolve_tools_by_name
+
+    assert search_transcript.__name__ == "SearchTranscript"
+    registry = tool_registry.tools_by_name()
+    assert "SearchTranscript" in registry
+    resolved = resolve_tools_by_name(["SearchTranscript"], registry)
+    assert len(resolved) == 1
