@@ -12,7 +12,7 @@ from zrb.config.config import CFG
 from zrb.llm.capabilities.hook.builtin.memory_week import year_note_request
 from zrb.llm.capabilities.prompt.memory_context import render_memory_block
 from zrb.llm.capabilities.tool.memory import remember
-from zrb.llm.contracts.memory import migrate_v2, paths, render, store
+from zrb.llm.contracts.memory import migrate_v2, paths, render, retention, store
 from zrb.llm.contracts.memory.model import (
     KIND_LEARNING,
     Diary,
@@ -149,8 +149,8 @@ def test_lossless_v1_to_v2_migration_and_dry_run(tmp_path, monkeypatch):
     archived = paths.archive_path("2024-01-01-v1-log")
     assert os.path.isfile(archived)
     assert not os.path.exists(paths.session_path("2024-01-01-v1-log"))
-    assert store.prune_receipts(days=1) == []
-    assert store.prune_logs() == []
+    assert retention.prune_receipts(days=1) == []
+    assert retention.prune_logs() == []
     assert os.path.isfile(archived)
     assert (v1 / "facts" / "run-black.md").read_text(encoding="utf-8") == v1_before
 

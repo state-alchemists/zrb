@@ -14,9 +14,7 @@ document or the new one and never half of either.
 from __future__ import annotations
 
 import copy
-import json
 import os
-import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -25,6 +23,7 @@ from datetime import date, datetime, timedelta
 from zrb.config.config import CFG
 from zrb.llm.contracts.memory import paths
 from zrb.llm.contracts.memory.audit_trail import git_commit  # noqa: F401
+from zrb.llm.contracts.memory.fact_cache import FactCache
 from zrb.llm.contracts.memory.model import (
     Diary,
     Fact,
@@ -37,7 +36,6 @@ from zrb.llm.contracts.memory.model import (
     week_span,
     year_error,
 )
-from zrb.llm.contracts.memory.receipt import SessionReceipt
 from zrb.llm.contracts.memory.scope import (
     GLOBAL_SCOPE,
     extract_log_line_scope,
@@ -46,7 +44,7 @@ from zrb.llm.contracts.memory.scope import (
     resolve_active_scope,
 )
 from zrb.util.contextvar_scope import scoped
-from zrb.util.file_lock import FileLockTimeout, hold_file_lock
+from zrb.util.file_lock import hold_file_lock
 from zrb.util.owner_only import makedirs_owner_only, write_text_owner_only
 
 # The handover a first turn reads is the newest one, but only while it is recent:
@@ -207,7 +205,7 @@ def load_facts(
 ) -> list[Fact]:
     """Every fact, ordered by id, so a rendered core is the same bytes twice.
 
-    Each is a copy of the parse `_FactCache` keeps, so a caller that edits one
+    Each is a copy of the parse `FactCache` keeps, so a caller that edits one
     edits its own. Callers that only read frontmatter (such as per-prompt recall)
     pass ``include_bodies=False`` so cold reads can be served from the disposable
     ``.state/entries-meta.json`` cache without opening every file's body.
@@ -224,7 +222,9 @@ def load_facts_snapshot(
     """``(facts_dir, version, facts)`` for callers that cache derived indexes."""
     directory = paths.facts_dir()
     try:
-        version, parsed = _fact_cache.read(directory, include_bodies=include_bodies)
+        version, parsed = _fact_cache.read(
+            directory, parse=_parse_fact_file, include_bodies=include_bodies
+        )
     except OSError:
         return directory, 0, []
     # Shallow is whole: every field is a string, a bool or a tuple.
@@ -249,287 +249,6 @@ def load_scoped_facts(
     ]
 
 
-# What identifies one version of a fact file: a replace gives it a new inode, an
-# edit in place a new modification time or size.
-_FileStamp = tuple[int, int, int]
-_META_CACHE_FILENAME = "entries-meta.json"
-_META_CACHE_SCHEMA = 2
-_meta_cache_write_lock = threading.Lock()
-
-
-class _FactCache:
-    """The parsed facts of one directory, re-read only where a file changed.
-
-    A turn reads the whole store three or four times (the recall hook twice, the
-    memory block once more), and a store of thousands of notes takes most of a
-    second to read and parse each time. A `stat` per file is what tells a changed
-    note from an unchanged one, so a note written by another session, or edited
-    by hand, is read again on the next call and an unchanged one never is.
-
-    Frontmatter metadata is also persisted to the disposable, gitignored
-    ``.state/entries-meta.json`` cache so a fresh process can answer subject-only
-    reads (`include_bodies=False`) without opening unchanged files.
-
-    Only the last directory is kept: a process reads one store, and a test that
-    points at another one replaces it rather than growing beside it.
-    """
-
-    def __init__(self) -> None:
-        self._directory = ""
-        self._version = 0
-        # name -> (stamp, parsed Fact or None, has_body)
-        self._entries: dict[str, tuple[_FileStamp, Fact | None, bool]] = {}
-        self._lock = threading.Lock()
-
-    def read(
-        self, directory: str, *, include_bodies: bool = True
-    ) -> tuple[int, list[Fact]]:
-        """``(version, facts)`` in *directory*, ordered by id, or `OSError`."""
-        files = _scan_fact_files(directory)
-        with self._lock:
-            is_same_dir = self._directory == directory
-            known = self._entries if is_same_dir else {}
-        if not is_same_dir:
-            known = _read_meta_cache(directory)
-        entries, dirty = _refresh_entries(files, known, include_bodies=include_bodies)
-        with self._lock:
-            if self._directory == directory:
-                merged = _merge_cache_entries(self._entries, entries)
-                changed = dirty or _has_entry_set_changed(self._entries, merged)
-            else:
-                merged = entries
-                changed = True
-            if changed:
-                self._version += 1
-            self._directory, self._entries = directory, merged
-            version = self._version
-        if dirty or _has_entry_set_changed(known, merged):
-            _write_meta_cache(directory, merged)
-        facts = [fact for _, fact, _ in merged.values() if fact is not None]
-        facts.sort(key=lambda item: item.id)
-        return version, facts
-
-
-def _merge_cache_entries(
-    current: dict[str, tuple[_FileStamp, Fact | None, bool]],
-    incoming: dict[str, tuple[_FileStamp, Fact | None, bool]],
-) -> dict[str, tuple[_FileStamp, Fact | None, bool]]:
-    """Keep already-loaded bodies when a bodyless refresh sees the same stamp."""
-    merged: dict[str, tuple[_FileStamp, Fact | None, bool]] = {}
-    for name, item in incoming.items():
-        stamp, _fact, has_body = item
-        existing = current.get(name)
-        if (
-            not has_body
-            and existing is not None
-            and existing[0] == stamp
-            and existing[2]
-        ):
-            merged[name] = existing
-        else:
-            merged[name] = item
-    return merged
-
-
-def _scan_fact_files(directory: str) -> list[os.DirEntry[str]]:
-    with os.scandir(directory) as scan:
-        return [
-            entry
-            for entry in scan
-            if entry.name.endswith(".md") and not entry.name.startswith(".")
-        ]
-
-
-def _has_entry_set_changed(
-    known: dict[str, tuple[_FileStamp, Fact | None, bool]],
-    entries: dict[str, tuple[_FileStamp, Fact | None, bool]],
-) -> bool:
-    return len(entries) != len(known) or set(entries) != set(known)
-
-
-def _refresh_entries(
-    files: list[os.DirEntry[str]],
-    known: dict[str, tuple[_FileStamp, Fact | None, bool]],
-    *,
-    include_bodies: bool,
-) -> tuple[dict[str, tuple[_FileStamp, Fact | None, bool]], bool]:
-    entries: dict[str, tuple[_FileStamp, Fact | None, bool]] = {}
-    dirty = False
-    for entry in files:
-        stamp = _stamp(entry)
-        if stamp is None:
-            continue
-        cached = known.get(entry.name)
-        if (
-            cached is not None
-            and cached[0] == stamp
-            and (not include_bodies or cached[2])
-        ):
-            entries[entry.name] = cached
-            continue
-        # `_parse_fact_file` always parses the full document including `body`.
-        entries[entry.name] = (stamp, _parse_fact_file(entry.path, entry.name), True)
-        dirty = True
-    return entries, dirty
-
-
-def _meta_cache_path(facts_directory: str) -> str:
-    store_root = os.path.dirname(facts_directory)
-    return os.path.join(store_root, paths.STATE_DIR, _META_CACHE_FILENAME)
-
-
-def _read_meta_cache(
-    facts_directory: str,
-) -> dict[str, tuple[_FileStamp, Fact | None, bool]]:
-    """Read disposable frontmatter cache, returning empty dict on any error."""
-    path = _meta_cache_path(facts_directory)
-    try:
-        with open(path, encoding="utf-8") as f:
-            payload = json.load(f)
-    except (OSError, ValueError):
-        return {}
-    if not isinstance(payload, dict) or payload.get("schema") != _META_CACHE_SCHEMA:
-        return {}
-    raw_entries = payload.get("entries")
-    if not isinstance(raw_entries, dict):
-        return {}
-    loaded: dict[str, tuple[_FileStamp, Fact | None, bool]] = {}
-    for name, item in raw_entries.items():
-        parsed = _decode_meta_entry(item)
-        if parsed is not None:
-            loaded[str(name)] = parsed
-    return loaded
-
-
-def _decode_meta_entry(
-    item: object,
-) -> tuple[_FileStamp, Fact | None, bool] | None:
-    if not isinstance(item, dict):
-        return None
-    stamp = _decode_stamp(item.get("stamp"))
-    if stamp is None:
-        return None
-    fields = item.get("fact")
-    if fields is None:
-        return (stamp, None, False)
-    fact = _decode_fact_fields(fields)
-    return (stamp, fact, False) if fact is not None else None
-
-
-def _decode_stamp(raw: object) -> _FileStamp | None:
-    if not isinstance(raw, list) or len(raw) != 3:
-        return None
-    if not all(isinstance(v, int) and not isinstance(v, bool) for v in raw):
-        return None
-    return (raw[0], raw[1], raw[2])
-
-
-def _decode_fact_fields(fields: object) -> Fact | None:
-    if not isinstance(fields, dict):
-        return None
-    fact_id = fields.get("id")
-    claim = fields.get("claim")
-    if not isinstance(fact_id, str) or not isinstance(claim, str):
-        return None
-    fact_id, claim = fact_id.strip(), claim.strip()
-    if not fact_id or not claim or id_error(fact_id) is not None:
-        return None
-    tags = _decode_str_tuple(fields.get("tags", ()))
-    cues = _decode_str_tuple(fields.get("cues", ()))
-    when = _decode_str_tuple(fields.get("when", ()))
-    if tags is None or cues is None or when is None:
-        return None
-    return Fact(
-        id=fact_id,
-        claim=claim,
-        kind=str(fields.get("kind", "fact")),
-        scope=normalize_scope(str(fields.get("scope", GLOBAL_SCOPE))),
-        status=str(fields.get("status", "active")),
-        pin=bool(fields.get("pin", False)),
-        tags=tags,
-        cues=cues,
-        closed_set=bool(fields.get("closed_set", False)),
-        applies_when=str(fields.get("applies_when", "")),
-        when=when,
-        until=str(fields.get("until", "")),
-        evidence=str(fields.get("evidence", "")),
-        source=str(fields.get("source", "")),
-        updated=str(fields.get("updated", "")),
-        reason=str(fields.get("reason", "")),
-        retired_on=str(fields.get("retired_on", "")),
-        retired_by=str(fields.get("retired_by", "")),
-        body="",
-    )
-
-
-def _decode_str_tuple(raw: object) -> tuple[str, ...] | None:
-    if not isinstance(raw, (list, tuple)):
-        return None
-    return tuple(str(item) for item in raw)
-
-
-def _write_meta_cache(
-    facts_directory: str,
-    entries: dict[str, tuple[_FileStamp, Fact | None, bool]],
-) -> None:
-    """Persist frontmatter metadata to `.state/entries-meta.json` (best-effort)."""
-    serialized: dict[str, object] = {}
-    for name, (stamp, fact, _has_body) in entries.items():
-        if fact is None:
-            serialized[name] = {"stamp": list(stamp), "fact": None}
-            continue
-        serialized[name] = {
-            "stamp": list(stamp),
-            "fact": {
-                "id": fact.id,
-                "claim": fact.claim,
-                "kind": fact.kind,
-                "scope": normalize_scope(fact.scope),
-                "status": fact.status,
-                "pin": fact.pin,
-                "tags": list(fact.tags),
-                "cues": list(fact.cues),
-                "closed_set": fact.closed_set,
-                "applies_when": fact.applies_when,
-                "when": list(fact.when),
-                "until": fact.until,
-                "evidence": fact.evidence,
-                "source": fact.source,
-                "updated": fact.updated,
-                "reason": fact.reason,
-                "retired_on": fact.retired_on,
-                "retired_by": fact.retired_by,
-            },
-        }
-    path = _meta_cache_path(facts_directory)
-    payload = json.dumps({"schema": _META_CACHE_SCHEMA, "entries": serialized})
-    temporary = os.path.join(
-        os.path.dirname(path),
-        f".{_META_CACHE_FILENAME}.{os.getpid()}.{threading.get_ident()}.tmp",
-    )
-    with _meta_cache_write_lock:
-        try:
-            makedirs_owner_only(os.path.dirname(path))
-            write_text_owner_only(temporary, payload)
-            os.replace(temporary, path)
-        except OSError:
-            # Disposable cache: failing to persist never affects correctness.
-            try:
-                if os.path.exists(temporary):
-                    os.remove(temporary)
-            except OSError:
-                pass
-
-
-def _stamp(entry: os.DirEntry[str]) -> _FileStamp | None:
-    """The file's identity and version, or ``None`` when it vanished meanwhile."""
-    try:
-        status = entry.stat()
-    except OSError:
-        return None
-    return (status.st_ino, status.st_mtime_ns, status.st_size)
-
-
 def _parse_fact_file(path: str, name: str) -> Fact | None:
     """The fact *path* holds, or ``None`` when it is not one this store wrote."""
     fact = Fact.from_markdown(read_document(path))
@@ -544,7 +263,7 @@ def _parse_fact_file(path: str, name: str) -> Fact | None:
     return fact
 
 
-_fact_cache = _FactCache()
+_fact_cache = FactCache()
 
 
 def load_diary(day: str, include_retired: bool = True) -> Diary | None:
@@ -837,91 +556,6 @@ def recent_log_lines(
         if len(lines) >= limit:
             break
     return lines[-limit:]
-
-
-def prune_logs() -> list[str]:
-    """Delete log days past `LLM_MEMORY_LOG_RETENTION_DAYS`; return what went.
-
-    Only `log/` is pruned. The diary is what the log was for, so a store that
-    kept only the diary is still a store with a past.
-    """
-    days = CFG.LLM_MEMORY_LOG_RETENTION_DAYS
-    if days <= 0:
-        return []
-    oldest = date.today() - timedelta(days=days)
-    removed: list[str] = []
-    directory = paths.log_dir()
-    try:
-        names = sorted(os.listdir(directory))
-    except OSError:
-        return removed
-    for name in names:
-        if not name.endswith(".md"):
-            continue
-        when = _as_date(name.removesuffix(".md"))
-        if when is None or when >= oldest:
-            continue
-        try:
-            os.remove(os.path.join(directory, name))
-        except OSError:
-            continue
-        removed.append(name)
-    return removed
-
-
-def prune_receipts(days: int | None = None) -> list[str]:
-    """Delete consolidated session receipts older than *days*; return what went.
-
-    *days* defaults to `LLM_MEMORY_RECEIPT_RETENTION_DAYS`, and 0 keeps every
-    receipt. Only `journal/sessions/` is pruned, and only a page whose frontmatter
-    says `status: consolidated`: a receipt with a turn still waiting for a review
-    is the only copy of that turn, so age never removes it. A page that cannot be
-    read is left alone — its state is unknown, and the queue refuses it too.
-    """
-    if days is None:
-        days = CFG.LLM_MEMORY_RECEIPT_RETENTION_DAYS
-    if days <= 0:
-        return []
-    oldest = date.today() - timedelta(days=days)
-    removed: list[str] = []
-    directory = paths.sessions_dir()
-    if not os.path.isdir(directory):
-        return removed
-    try:
-        with locked():
-            removed = _prune_receipts_locked(directory, oldest)
-    except (FileLockTimeout, OSError):
-        return []
-    return removed
-
-
-def _prune_receipts_locked(directory: str, oldest: date) -> list[str]:
-    try:
-        names = sorted(os.listdir(directory))
-    except OSError:
-        return []
-    removed: list[str] = []
-    for name in names:
-        if not name.endswith(".md"):
-            continue
-        path = os.path.join(directory, name)
-        if not _is_prunable_receipt(path, oldest):
-            continue
-        try:
-            os.remove(path)
-        except OSError:
-            continue
-        removed.append(name)
-    return removed
-
-
-def _is_prunable_receipt(path: str, oldest: date) -> bool:
-    text = read_document_strict(path)
-    receipt = SessionReceipt.from_markdown(text) if text is not None else None
-    if receipt is None or receipt.is_pending:
-        return False
-    when = _as_date(receipt.date)
-    return when is not None and when < oldest
 
 
 def _as_date(value: str | None) -> date | None:

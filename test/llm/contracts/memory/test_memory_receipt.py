@@ -9,7 +9,7 @@ from zrb.llm.capabilities.hook.builtin.memory_review_queue import (
     PendingTurn,
     open_queue,
 )
-from zrb.llm.contracts.memory import paths, store
+from zrb.llm.contracts.memory import paths, retention, store
 from zrb.llm.contracts.memory.receipt import (
     MAX_RECEIPT_LINE_CHARS,
     STATUS_CONSOLIDATED,
@@ -127,7 +127,7 @@ def test_pruning_spares_a_receipt_whose_turn_still_waits():
     pending = _write(_receipt(STATUS_PENDING, day=old))
     consolidated = _write(_receipt(STATUS_CONSOLIDATED, day=old), key="another")
 
-    removed = store.prune_receipts(3)
+    removed = retention.prune_receipts(3)
 
     assert os.path.exists(pending)
     assert not os.path.exists(consolidated)
@@ -137,7 +137,7 @@ def test_pruning_spares_a_receipt_whose_turn_still_waits():
 def test_pruning_honours_zero_days_as_keep_everything():
     consolidated = _write(_receipt(STATUS_CONSOLIDATED, day="2026-01-01"))
 
-    assert store.prune_receipts(0) == []
+    assert retention.prune_receipts(0) == []
     assert os.path.exists(consolidated)
 
 
@@ -145,7 +145,7 @@ def test_pruning_reads_the_configured_days_when_none_is_given(monkeypatch):
     consolidated = _write(_receipt(STATUS_CONSOLIDATED, day="2026-01-01"))
     monkeypatch.setattr(CFG, "LLM_MEMORY_RECEIPT_RETENTION_DAYS", 3, raising=False)
 
-    assert store.prune_receipts() == [os.path.basename(consolidated)]
+    assert retention.prune_receipts() == [os.path.basename(consolidated)]
 
 
 def test_session_receipts_are_gitignored_and_secrets_are_redacted(
@@ -222,4 +222,4 @@ def test_prune_receipts_returns_empty_when_lock_times_out(monkeypatch):
         yield  # pragma: no cover
 
     monkeypatch.setattr(store, "locked", _contended_lock)
-    assert store.prune_receipts(days=3) == []
+    assert retention.prune_receipts(days=3) == []

@@ -24,7 +24,7 @@ from being paid for on every start for good.
 A reviewed turn leaves the waiting set but stays on the page, marked with its own
 `status`, and a page with nothing waiting is written back as `status:
 consolidated`: the receipt is then a record of the session, deleted only by
-`store.prune_receipts` once it is old enough. `pending` is the state a receipt is
+`retention.prune_receipts` once it is old enough. `pending` is the state a receipt is
 never pruned in. The state is per section and not per page because a review takes
 a batch: one turn's claim, or one turn's spent attempt, is not its neighbour's.
 """
