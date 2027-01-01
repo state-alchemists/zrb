@@ -27,16 +27,16 @@ GLOBAL_SCOPE = "*"
 MAX_SCOPE_CHARS = 128
 SCOPE_MARKER_FILE = ".zrb-scope"
 
-_SEGMENT_RE = re.compile(r"^[a-z0-9]+(?:[-_][a-z0-9]+)*$")
+_SEGMENT_RE = re.compile(r"^[a-z0-9]+(?:[-_.][a-z0-9]+)*$")
 
 
 def normalize_scope(raw: str | None) -> str:
     """Normalize *raw* into a canonical scope string (``*`` when empty)."""
     text = (raw or "").strip().lower()
-    if not text or text in (GLOBAL_SCOPE, "global", "project:*"):
-        return GLOBAL_SCOPE
     if text.startswith("project:"):
         text = text[len("project:") :].strip()
+    if not text or text in (GLOBAL_SCOPE, "global"):
+        return GLOBAL_SCOPE
     parts = [
         part.strip() for part in text.replace("\\", "/").split("/") if part.strip()
     ]
@@ -58,7 +58,7 @@ def scope_error(scope: str) -> str | None:
         if not _SEGMENT_RE.match(segment):
             return (
                 f"scope segment {segment!r} must be lowercase letters, digits, "
-                "hyphens or underscores (e.g. 'bsim/umg/a-special-umg')."
+                "hyphens, underscores or dots (e.g. 'bsim/umg/a-special-umg')."
             )
     return None
 
@@ -122,7 +122,8 @@ def extract_git_remote_scope(remote_url: str) -> str | None:
         path = parts[1] if len(parts) == 2 else ""
     else:
         return None
-    if path.endswith(".git"):
+    path = path.rstrip("/")
+    if path.lower().endswith(".git"):
         path = path[:-4]
     candidate = normalize_scope(path)
     if candidate == GLOBAL_SCOPE or scope_error(candidate) is not None:
@@ -140,14 +141,15 @@ def resolve_active_scope(
 
     Precedence: explicit override (or ``CFG.LLM_MEMORY_SCOPE``) ->
     ``.zrb-scope`` walking upward -> configured workspace root relative path ->
-    git ``origin`` remote path -> repository/directory basename -> ``*``.
+    git ``origin`` remote path -> home directory relative path ->
+    repository/directory basename -> ``*``.
     """
     chosen = explicit_scope if explicit_scope is not None else CFG.LLM_MEMORY_SCOPE
     if chosen and chosen.strip():
         norm = normalize_scope(chosen)
         if scope_error(norm) is None:
             return norm
-    directory = _resolve_home_relative(get_effective_cwd(cwd))
+    directory = os.path.abspath(os.path.expanduser(get_effective_cwd(cwd)))
     roots = (
         tuple(_resolve_home_relative(item) for item in workspace_roots)
         if workspace_roots is not None
@@ -205,7 +207,7 @@ def _scope_from_marker(directory: str) -> str | None:
         marker = os.path.join(current, SCOPE_MARKER_FILE)
         if os.path.isfile(marker):
             first = _read_first_line(marker)
-            if first is not None:
+            if first:
                 norm = normalize_scope(first)
                 if scope_error(norm) is None:
                     return norm

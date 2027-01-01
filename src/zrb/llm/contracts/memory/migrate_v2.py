@@ -18,11 +18,13 @@ Invariants:
 from __future__ import annotations
 
 import os
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from zrb.config.config import CFG
 from zrb.llm.contracts.memory import paths, store
 from zrb.llm.contracts.memory.model import (
+    GLOBAL_SCOPE,
     KIND_FACT,
     KIND_LEARNING,
     KIND_LOOP,
@@ -33,6 +35,8 @@ from zrb.llm.contracts.memory.model import (
     date_error,
     format_stamp,
     id_error,
+    normalize_scope,
+    normalize_when,
     split_document,
     week_error,
 )
@@ -91,7 +95,17 @@ def _migrate_v1_to_v2_locked(
         f"{report.loops_migrated} loops, {report.days_migrated} days, "
         f"{report.weeks_migrated} weeks)"
     )
+    if _is_default_v2_layout(src) and not report.skipped_files:
+        paths.mark_v2_converted()
     return report
+
+
+def _is_default_v2_layout(src: str) -> bool:
+    return (
+        paths.is_store_within_notes()
+        and os.path.abspath(src) == os.path.abspath(paths.v1_memory_dir())
+        and os.path.abspath(paths.memory_dir()) != os.path.abspath(src)
+    )
 
 
 def convert_v1_if_needed() -> None:
@@ -114,8 +128,6 @@ def convert_v1_if_needed_locked() -> None:
             "`.version-v2` unset so the next startup retries.",
             len(report.skipped_files),
         )
-        return
-    paths.mark_v2_converted()
 
 
 def _write_v2_artifacts(
@@ -125,30 +137,56 @@ def _write_v2_artifacts(
     sessions: list[tuple[str, str]],
     archived_logs: list[tuple[str, str]],
 ) -> None:
-    existing_facts = {f.id for f in store.load_facts(include_retired=True)}
+    _write_v2_facts(facts)
+    _write_v2_days(days)
+    _write_v2_weeks(weeks)
+    _write_v2_documents(sessions, paths.session_path)
+    _write_v2_documents(archived_logs, paths.archive_path)
+
+
+def _write_v2_facts(facts: list[Fact]) -> None:
+    written = {f.id for f in store.load_facts(include_retired=True)}
     for fact in facts:
-        if fact.id not in existing_facts:
+        if fact.id not in written:
             store.save_fact(fact)
+            written.add(fact.id)
+
+
+def _write_v2_days(days: list[Diary]) -> None:
+    written: set[str] = set()
     for day in days:
-        if store.load_diary(day.id, include_retired=True) is None:
+        if (
+            day.id not in written
+            and store.load_diary(day.id, include_retired=True) is None
+        ):
             store.save_diary(day)
+            written.add(day.id)
+
+
+def _write_v2_weeks(weeks: list[WeekNote]) -> None:
+    written: set[str] = set()
     for week in weeks:
-        if store.load_week(week.id) is None:
+        if week.id not in written and store.load_week(week.id) is None:
             store.save_week(week)
-    for session_id, markdown in sessions:
-        target = paths.session_path(session_id)
-        if not os.path.exists(target):
+            written.add(week.id)
+
+
+def _write_v2_documents(
+    documents: list[tuple[str, str]], path_for: Callable[[str], str]
+) -> None:
+    written: set[str] = set()
+    for doc_id, markdown in documents:
+        target = path_for(doc_id)
+        if doc_id not in written and not os.path.exists(target):
             store.write_document(target, markdown)
-    for archive_id, markdown in archived_logs:
-        target = paths.archive_path(archive_id)
-        if not os.path.exists(target):
-            store.write_document(target, markdown)
+            written.add(doc_id)
 
 
 def _collect_v1_facts(src: str, report: V2MigrationReport) -> list[Fact]:
     directory = os.path.join(src, "facts")
     if not os.path.isdir(directory):
         return []
+    seen = {f.id for f in store.load_facts(include_retired=True)}
     found: list[Fact] = []
     for name in sorted(os.listdir(directory)):
         if not name.endswith(".md") or name.startswith("."):
@@ -157,6 +195,9 @@ def _collect_v1_facts(src: str, report: V2MigrationReport) -> list[Fact]:
         if fact is None:
             report.skipped_files.append(f"facts/{name}")
             continue
+        if fact.id in seen:
+            continue
+        seen.add(fact.id)
         found.append(fact)
         _count_migrated_fact(fact, report)
     return found
@@ -167,9 +208,10 @@ def _parse_v1_fact(path: str, name: str) -> Fact | None:
     if text is None:
         return None
     front, body = split_document(text)
-    fact_id = front.get("id", name.removesuffix(".md")).strip()
+    stem = name.removesuffix(".md")
+    fact_id = front.get("id", stem).strip()
     claim = front.get("claim", "").strip()
-    if not fact_id or not claim or id_error(fact_id) is not None:
+    if not fact_id or not claim or id_error(fact_id) is not None or fact_id != stem:
         return None
     raw_kind = front.get("kind", KIND_FACT).strip().lower()
     if raw_kind in (KIND_LOOP, KIND_LEARNING):
@@ -180,12 +222,15 @@ def _parse_v1_fact(path: str, name: str) -> Fact | None:
         id=fact_id,
         claim=claim,
         kind=kind,
+        scope=normalize_scope(front.get("scope", GLOBAL_SCOPE)),
         status=front.get("status", STATUS_ACTIVE).strip() or STATUS_ACTIVE,
         pin=front.get("pin", "").strip().lower() == "true",
         tags=tuple(_split_csv(front.get("tags", ""))),
         cues=tuple(_split_csv(front.get("cues", ""))),
         closed_set=front.get("closed_set", "").strip().lower() == "true",
         applies_when=front.get("applies_when", "").strip(),
+        when=normalize_when(front.get("when", "")),
+        until=front.get("until", "").strip(),
         evidence=front.get("evidence", "").strip() if kind == KIND_LEARNING else "",
         source=front.get("source", "migrated").strip() or "migrated",
         updated=front.get("updated", format_stamp()).strip(),
@@ -210,15 +255,23 @@ def _collect_v1_days(src: str, report: V2MigrationReport) -> list[Diary]:
     directory = os.path.join(src, "diary")
     if not os.path.isdir(directory):
         return []
+    seen: set[str] = set()
     found: list[Diary] = []
     for name in sorted(os.listdir(directory)):
         if not name.endswith(".md") or name.startswith("."):
             continue
+        stem = name.removesuffix(".md")
         text = store.read_document_strict(os.path.join(directory, name))
         entry = Diary.from_markdown(text) if text is not None else None
-        if entry is None or date_error(entry.id) is not None:
+        if entry is None or entry.id != stem or date_error(entry.id) is not None:
             report.skipped_files.append(f"diary/{name}")
             continue
+        if (
+            entry.id in seen
+            or store.load_diary(entry.id, include_retired=True) is not None
+        ):
+            continue
+        seen.add(entry.id)
         found.append(entry)
         report.days_migrated += 1
     return found
@@ -228,15 +281,20 @@ def _collect_v1_weeks(src: str, report: V2MigrationReport) -> list[WeekNote]:
     directory = os.path.join(src, "week")
     if not os.path.isdir(directory):
         return []
+    seen: set[str] = set()
     found: list[WeekNote] = []
     for name in sorted(os.listdir(directory)):
         if not name.endswith(".md") or name.startswith("."):
             continue
+        stem = name.removesuffix(".md")
         text = store.read_document_strict(os.path.join(directory, name))
         note = WeekNote.from_markdown(text) if text is not None else None
-        if note is None or week_error(note.id) is not None:
+        if note is None or note.id != stem or week_error(note.id) is not None:
             report.skipped_files.append(f"week/{name}")
             continue
+        if note.id in seen or store.load_week(note.id) is not None:
+            continue
+        seen.add(note.id)
         found.append(note)
         report.weeks_migrated += 1
     return found
@@ -246,6 +304,7 @@ def _collect_v1_sessions(src: str, report: V2MigrationReport) -> list[tuple[str,
     directory = os.path.join(src, paths.JOURNAL_DIR, paths.SESSIONS_DIR)
     if not os.path.isdir(directory):
         return []
+    seen: set[str] = set()
     found: list[tuple[str, str]] = []
     for name in sorted(os.listdir(directory)):
         if not name.endswith(".md") or name.startswith("."):
@@ -255,6 +314,9 @@ def _collect_v1_sessions(src: str, report: V2MigrationReport) -> list[tuple[str,
             report.skipped_files.append(f"journal/sessions/{name}")
             continue
         session_id = name.removesuffix(".md")
+        if session_id in seen or os.path.exists(paths.session_path(session_id)):
+            continue
+        seen.add(session_id)
         found.append((session_id, text))
         report.sessions_migrated += 1
     return found
@@ -264,6 +326,7 @@ def _collect_v1_logs(src: str, report: V2MigrationReport) -> list[tuple[str, str
     directory = os.path.join(src, "log")
     if not os.path.isdir(directory):
         return []
+    seen: set[str] = set()
     archived: list[tuple[str, str]] = []
     for name in sorted(os.listdir(directory)):
         if not name.endswith(".md") or name.startswith("."):
@@ -277,6 +340,9 @@ def _collect_v1_logs(src: str, report: V2MigrationReport) -> list[tuple[str, str
             continue
         day_id = name.removesuffix(".md")
         archive_id = f"{day_id}-v1-log"
+        if archive_id in seen or os.path.exists(paths.archive_path(archive_id)):
+            continue
+        seen.add(archive_id)
         doc = (
             "---\n"
             f"id: {archive_id}\n"

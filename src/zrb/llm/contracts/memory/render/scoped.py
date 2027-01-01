@@ -142,21 +142,15 @@ def _project_two_tiers(
             include_scheduled=False,
         )
         return _with_scheduled_section(base, all_inherited, cap, today)
-    # Reserve 2 characters for the `\n\n` separator between the two tiers and
-    # pass the actual scoped headings into `render_core_view` so the combined
-    # projection can never exceed `cap`.
-    global_cap, project_cap = _split_two_tier_cap(cap)
-    g_view = render_core_view(
-        global_facts, global_cap, today, global_offset, include_scheduled=False
-    )
-    p_view = render_core_view(
+    g_view, p_view = _render_balanced_tiers(
+        global_facts,
         project_facts,
-        project_cap,
+        cap,
         today,
+        always_h,
+        loops_h,
+        global_offset,
         project_offset,
-        always_heading=always_h,
-        loops_heading=loops_h,
-        include_scheduled=False,
     )
     parts = [text for text in (g_view.text, p_view.text) if text.strip()]
     scheduled_shown, scheduled_hidden = append_scheduled_section(
@@ -172,7 +166,62 @@ def _project_two_tiers(
         cap=cap,
         scheduled_shown=scheduled_shown,
         scheduled_hidden=scheduled_hidden,
+        is_pin_starved=g_view.is_pin_starved or p_view.is_pin_starved,
     )
+
+
+def _has_tier_overflow(view: CoreView) -> bool:
+    return view.pins_cut > 0 or bool(view.hidden)
+
+
+def _render_balanced_tiers(
+    global_facts: Sequence[Fact],
+    project_facts: Sequence[Fact],
+    cap: int,
+    today: str,
+    always_h: str,
+    loops_h: str,
+    global_offset: int,
+    project_offset: int,
+) -> tuple[CoreView, CoreView]:
+    # Reserve 2 characters for the `\n\n` separator between the two tiers and
+    # pass the actual scoped headings into `render_core_view` so the combined
+    # projection can never exceed `cap`. When one tier finishes under its half,
+    # lend its unused budget to the other tier if the other tier overflowed.
+    global_cap, project_cap = _split_two_tier_cap(cap)
+    g_view = render_core_view(
+        global_facts, global_cap, today, global_offset, include_scheduled=False
+    )
+    p_view = render_core_view(
+        project_facts,
+        project_cap,
+        today,
+        project_offset,
+        always_heading=always_h,
+        loops_heading=loops_h,
+        include_scheduled=False,
+    )
+    p_slack = max(0, project_cap - len(p_view.text))
+    g_slack = max(0, global_cap - len(g_view.text))
+    if _has_tier_overflow(g_view) and not _has_tier_overflow(p_view) and p_slack > 0:
+        g_view = render_core_view(
+            global_facts,
+            global_cap + p_slack,
+            today,
+            global_offset,
+            include_scheduled=False,
+        )
+    elif _has_tier_overflow(p_view) and not _has_tier_overflow(g_view) and g_slack > 0:
+        p_view = render_core_view(
+            project_facts,
+            project_cap + g_slack,
+            today,
+            project_offset,
+            always_heading=always_h,
+            loops_heading=loops_h,
+            include_scheduled=False,
+        )
+    return g_view, p_view
 
 
 def _with_scheduled_section(
@@ -192,4 +241,5 @@ def _with_scheduled_section(
         cap=base.cap,
         scheduled_shown=scheduled_shown,
         scheduled_hidden=scheduled_hidden,
+        is_pin_starved=base.is_pin_starved,
     )

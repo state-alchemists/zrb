@@ -65,13 +65,14 @@ def test_scope_normalization_inheritance_and_resolution(tmp_path, monkeypatch):
     )
     assert resolve_active_scope(str(proj)) == "bsim/umg"
 
-    # Relative workspace roots and project dirs resolve relative to home (~)
-    # unless an absolute path is given.
+    # Relative workspace roots resolve relative to home (~), while relative cwd
+    # resolves against the current working directory.
     fake_home = tmp_path / "home"
     home_proj = fake_home / "work" / "acme" / "api"
     home_proj.mkdir(parents=True)
     monkeypatch.setenv("HOME", str(fake_home))
     monkeypatch.setenv("USERPROFILE", str(fake_home))
+    monkeypatch.chdir(fake_home)
     monkeypatch.setattr(CFG, "LLM_MEMORY_WORKSPACE_ROOTS", "work", raising=False)
     assert resolve_active_scope("work/acme/api") == "acme/api"
     monkeypatch.setattr(CFG, "LLM_MEMORY_WORKSPACE_ROOTS", "", raising=False)

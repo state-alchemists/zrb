@@ -52,6 +52,9 @@ _RECEIPT_FIELDS = (
 )
 
 _SECTION = "## "
+_SECTION_EMPTY = "##"
+_UNDATED_HEADING = "(undated)"
+_ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _BULLET = "- "
 _EN_DASH = "\u2013"
 _BULLETS = ("user", "agent", "tools")
@@ -232,8 +235,10 @@ class TurnSection:
         """``YYYY-MM-DD HH:MM–HH:MM``, or whichever halves the turn was given."""
         if self.start and self.end:
             span = f"{self.start}{_EN_DASH}{self.end}"
+        elif self.end:
+            span = f"{_EN_DASH}{self.end}"
         else:
-            span = self.start or self.end
+            span = self.start
         return f"{self.date} {span}".strip()
 
     def to_content(self) -> str:
@@ -243,7 +248,8 @@ class TurnSection:
         claim or attempt count changed is still the same turn, so its name and its
         text must not move with its state.
         """
-        lines = [f"{_SECTION}{self.heading}"]
+        head = self.heading or _UNDATED_HEADING
+        lines = [f"{_SECTION}{head}"]
         lines.extend(
             f"{_BULLET}{name}: {getattr(self, name)}"
             for name in _BULLETS
@@ -267,9 +273,10 @@ class TurnSection:
     def from_markdown(cls, text: str) -> "TurnSection | None":
         """The section *text* holds, or `None` when it is not one."""
         lines = [line.strip() for line in text.strip().splitlines() if line.strip()]
-        if not lines or not lines[0].startswith(_SECTION):
+        if not lines or not _is_section_line(lines[0]):
             return None
-        day, span = _split_heading(lines[0][len(_SECTION) :].strip())
+        raw_head = lines[0][len(_SECTION_EMPTY) :].strip()
+        day, span = _split_heading(raw_head)
         start, _, end = span.partition(_EN_DASH)
         section = cls(date=day, start=start.strip(), end=end.strip())
         for line in lines[1:]:
@@ -278,6 +285,10 @@ class TurnSection:
             name, _, value = line[len(_BULLET) :].partition(":")
             _apply_section_bullet(section, name.strip(), value.strip())
         return section
+
+
+def _is_section_line(line: str) -> bool:
+    return line == _SECTION_EMPTY or line.startswith(_SECTION)
 
 
 def _apply_section_bullet(section: TurnSection, name: str, value: str) -> None:
@@ -296,12 +307,16 @@ def _apply_section_bullet(section: TurnSection, name: str, value: str) -> None:
 def _split_heading(head: str) -> tuple[str, str]:
     """``YYYY-MM-DD HH:MM–HH:MM`` as its day and its span.
 
-    A heading without a space carries no day: the clocks are `HH:MM`, so the first
-    space is the boundary, and a page written before sections kept their own day
-    still reads.
+    Handles empty or ``(undated)`` headings, date-only headings
+    (``YYYY-MM-DD``), clock-only headings (``HH:MM–HH:MM`` or ``–HH:MM``), and
+    full headings.
     """
+    if not head or head == _UNDATED_HEADING:
+        return "", ""
     day, _, span = head.partition(" ")
     if not span:
+        if _ISO_DATE_RE.match(head):
+            return head, ""
         return "", head
     return day, span
 
@@ -396,7 +411,7 @@ def _split_sections(body: str) -> list[TurnSection]:
     """The turn sections *body* holds, in file order."""
     chunks: list[list[str]] = []
     for line in body.splitlines():
-        if line.startswith(_SECTION):
+        if _is_section_line(line.strip()):
             chunks.append([line])
         elif chunks:
             chunks[-1].append(line)

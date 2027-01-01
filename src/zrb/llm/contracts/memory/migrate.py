@@ -40,12 +40,8 @@ from zrb.config.config import CFG
 from zrb.llm.contracts.memory import paths, render, store
 from zrb.llm.contracts.memory.migrate_journal import migrate_handovers, migrate_log
 from zrb.llm.contracts.memory.migrate_notes import NOTE_CATEGORIES, migrate_category
-from zrb.llm.contracts.memory.model import (
-    KIND_FACT,
-    KIND_LOOP,
-    is_expired,
-    parse_iso_date,
-)
+from zrb.llm.contracts.memory.model import KIND_FACT
+from zrb.llm.contracts.memory.render.fact import is_open_loop, is_pinned_fact
 
 
 def migrate(journal_dir: str | None = None, dry_run: bool = False) -> dict[str, int]:
@@ -154,17 +150,14 @@ def _fit_core() -> tuple[int, int]:
     unpinned = 0
     converted = 0
     today_day = store.today()
-    today_date = parse_iso_date(today_day)
     while True:
         facts = store.load_facts()
         if len(render.render_widest_core(facts, as_of_day=today_day)) <= cap:
             return unpinned, converted
-        live = [
-            fact
-            for fact in facts
-            if not (today_date is not None and is_expired(fact.until, today_date))
-        ]
-        pinned = sorted((fact for fact in live if fact.pin), key=lambda f: f.id)
+        pinned = sorted(
+            (fact for fact in facts if is_pinned_fact(fact, today_day)),
+            key=lambda f: f.id,
+        )
         if pinned:
             victim = pinned[-1]
             victim.pin = False
@@ -172,12 +165,14 @@ def _fit_core() -> tuple[int, int]:
             unpinned += 1
             continue
         loops = sorted(
-            (fact for fact in live if fact.kind == KIND_LOOP), key=lambda f: f.id
+            (fact for fact in facts if is_open_loop(fact, today_day)),
+            key=lambda f: f.id,
         )
         if not loops:
             return unpinned, converted
         victim = loops[-1]
         victim.kind = KIND_FACT
+        victim.pin = False
         store.save_fact(victim)
         converted += 1
 

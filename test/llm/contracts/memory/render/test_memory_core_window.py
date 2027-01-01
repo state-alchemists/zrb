@@ -187,3 +187,77 @@ def test_widest_core_filters_real_expiry_while_reserving_live_loop_age():
     assert not is_core_fact(expired_loop, TODAY)
     assert is_core_fact(live_loop, TODAY)
     assert not is_core_fact(plain, TODAY)
+
+
+def test_tiny_cap_does_not_emit_orphaned_always_heading():
+    """When cap cannot fit even the first pin, emit no bare `## Always` heading."""
+    view = render_core_view([_pin("belief-one")], cap=15, today=TODAY)
+
+    assert view.pins == ()
+    assert view.pins_cut == 1
+    assert view.text == ""
+    assert view.is_pin_starved is True
+    assert "Unpin a claim to make room" in render_window_note(view)
+
+
+def test_two_tier_projection_lends_unused_budget_and_propagates_pin_starvation():
+    from zrb.llm.contracts.memory.render import render_scoped_core_view
+
+    # Global pins need ~160 chars while project uses only ~45 chars under cap=240:
+    # lending unused project budget prevents unnecessarily cutting global pins in half.
+    global_pins = [
+        Fact(
+            id=f"g-pin-{idx}",
+            claim=f"Global standing invariant number {idx}.",
+            pin=True,
+            scope="*",
+            updated=NOW,
+        )
+        for idx in range(3)
+    ]
+    small_project_pin = Fact(
+        id="p-pin",
+        claim="Short rule.",
+        pin=True,
+        scope="work/acme",
+        updated=NOW,
+    )
+    lent = render_scoped_core_view(
+        [*global_pins, small_project_pin],
+        cap=240,
+        today=TODAY,
+        active_scope="work/acme",
+    )
+    assert len(lent.text) <= 240
+    assert lent.pins_cut == 0
+    assert len(lent.pins) == 4
+
+    # When both tiers compete and one tier is pin-starved, render_window_note
+    # reports pin starvation rather than promising starved loops will rotate back.
+    project_pins = [
+        Fact(
+            id=f"p-pin-{idx}",
+            claim=f"Project standing invariant number {idx}.",
+            pin=True,
+            scope="work/acme",
+            updated=NOW,
+        )
+        for idx in range(3)
+    ]
+    global_loop = Fact(
+        id="g-starved-loop",
+        claim="Starved global loop.",
+        kind=KIND_LOOP,
+        scope="*",
+        updated=NOW,
+    )
+    starved = render_scoped_core_view(
+        [*global_pins, global_loop, *project_pins],
+        cap=220,
+        today=TODAY,
+        active_scope="work/acme",
+    )
+    assert starved.is_pin_starved is True
+    note = render_window_note(starved)
+    assert "Unpin a claim to make room" in note
+    assert "return in a later window" not in note

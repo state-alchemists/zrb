@@ -168,3 +168,19 @@ def test_a_cue_carrying_a_line_break_renders_on_one_line() -> None:
     line = core_line(fact) or ""
     assert "\n" not in line
     assert "alpha, beta" in line
+
+
+def test_delta_includes_closed_set_members() -> None:
+    from zrb.llm.contracts.memory.delta import plan_delta
+
+    fact = Fact(
+        id="special-dirs",
+        claim="Three directories are special.",
+        pin=True,
+        cues=("alpha", "beta", "gamma"),
+        closed_set=True,
+        updated="2026-12-28T10:00:00",
+    )
+    plan = plan_delta([fact], known=[])
+    assert "exact set [3]: alpha, beta, gamma — others are NOT included" in plan.text
+    assert "[special-dirs]" in plan.text

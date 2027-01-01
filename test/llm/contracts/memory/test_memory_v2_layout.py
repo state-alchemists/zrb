@@ -322,3 +322,95 @@ def test_lock_timeout_on_prepare_does_not_let_v2_write_shadow_v1(tmp_path, monke
     assert updated.pin is True
     assert updated.tags == ("staging",)
     assert store.load_fact("other-v1") is not None
+
+
+def test_v2_second_startup_does_not_run_legacy_fit_core(tmp_path, monkeypatch):
+    """After lossless v1->v2 migration, Startup 2 must not fall back to legacy migrate."""
+    notes = tmp_path / "llm-notes"
+    v1 = notes / "memory-v1"
+    v2 = notes / "memory-v2"
+    (v1 / "facts").mkdir(parents=True)
+    for idx in range(3):
+        (v1 / "facts" / f"pin-{idx}.md").write_text(
+            f"---\nid: pin-{idx}\nkind: fact\nclaim: Long pinned claim number {idx}.\n"
+            "status: active\npin: true\nupdated: 2026-12-20T10:00:00\n---\n",
+            encoding="utf-8",
+        )
+    monkeypatch.setattr(CFG, "LLM_NOTES_DIR", str(notes), raising=False)
+    monkeypatch.setattr(CFG, "LLM_MEMORY_DIR", str(v2), raising=False)
+    monkeypatch.setattr(CFG, "LLM_MEMORY_GIT_ENABLED", False, raising=False)
+    monkeypatch.setattr(CFG, "LLM_MEMORY_CORE_MAX_CHARS", 60, raising=False)
+
+    paths.prepare()
+    assert paths.is_v2_converted()
+    assert not paths.should_convert()
+
+    # Startup 2 must keep every migrated pin untouched.
+    paths.prepare()
+    for idx in range(3):
+        fact = store.load_fact(f"pin-{idx}")
+        assert fact is not None and fact.pin is True
+
+
+def test_v2_migration_preserves_fields_checks_stems_and_counts_accurately(
+    tmp_path, monkeypatch
+):
+    notes = tmp_path / "llm-notes"
+    v1 = notes / "memory-v1"
+    v2 = notes / "memory-v2"
+    for sub in ("facts", "diary", "week"):
+        (v1 / sub).mkdir(parents=True)
+    (v1 / "facts" / "scoped-sched.md").write_text(
+        "---\nid: scoped-sched\nkind: fact\nclaim: Monday deploy check.\n"
+        "scope: project:Work/Acme\nwhen: Monday, *-12\nuntil: 2027-06-01\n"
+        "status: active\nupdated: 2026-12-20T10:00:00\n---\n",
+        encoding="utf-8",
+    )
+    (v1 / "facts" / "mismatch.md").write_text(
+        "---\nid: different-id\nkind: fact\nclaim: Mismatched stem.\n"
+        "status: active\nupdated: 2026-12-20T10:00:00\n---\n",
+        encoding="utf-8",
+    )
+    (v1 / "diary" / "2026-12-20.md").write_text(
+        "---\nid: 2026-12-21\nkind: diary\nclaim: Wrong day stem.\n"
+        "status: active\nupdated: 2026-12-20T18:00:00\n---\n",
+        encoding="utf-8",
+    )
+    (v1 / "week" / "2026-W51.md").write_text(
+        "---\nid: 2026-W52\nkind: week\nclaim: Wrong week stem.\n"
+        "status: active\nupdated: 2026-12-21T09:00:00\n---\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(CFG, "LLM_NOTES_DIR", str(notes), raising=False)
+    monkeypatch.setattr(CFG, "LLM_MEMORY_DIR", str(v2), raising=False)
+    monkeypatch.setattr(CFG, "LLM_MEMORY_GIT_ENABLED", False, raising=False)
+
+    first = migrate_v2.migrate_v1_to_v2(str(v1), dry_run=False)
+    assert first.facts_migrated == 1
+    assert first.days_migrated == 0
+    assert first.weeks_migrated == 0
+    assert sorted(first.skipped_files) == [
+        "diary/2026-12-20.md",
+        "facts/mismatch.md",
+        "week/2026-W51.md",
+    ]
+    assert not paths.is_v2_converted()
+    fact = store.load_fact("scoped-sched")
+    assert fact is not None
+    assert fact.scope == "work/acme"
+    assert fact.when == ("mon", "*-12")
+    assert fact.until == "2027-06-01"
+
+    # Re-run and dry-run after migration report zero newly migrated entries.
+    rerun_dry = migrate_v2.migrate_v1_to_v2(str(v1), dry_run=True)
+    assert rerun_dry.facts_migrated == 0
+    rerun = migrate_v2.migrate_v1_to_v2(str(v1), dry_run=False)
+    assert rerun.facts_migrated == 0
+
+    # Once mismatched files are fixed, explicit default-layout migration marks v2 converted.
+    (v1 / "facts" / "mismatch.md").unlink()
+    (v1 / "diary" / "2026-12-20.md").unlink()
+    (v1 / "week" / "2026-W51.md").unlink()
+    clean = migrate_v2.migrate_v1_to_v2(str(v1), dry_run=False)
+    assert clean.skipped_files == []
+    assert paths.is_v2_converted()

@@ -70,3 +70,45 @@ def test_another_store_directory_is_not_served_from_the_first(
     monkeypatch.setattr(CFG, "LLM_MEMORY_DIR", str(tmp_path / "other"), raising=False)
     paths.ensure_store()
     assert store.load_facts() == []
+
+
+def test_bodyless_refresh_preserves_loaded_bodies_under_concurrency(store_dir):
+    """Concurrent body/bodyless reads never race on meta cache or drop bodies."""
+    import threading
+
+    for idx in range(5):
+        store.save_fact(
+            Fact(
+                id=f"fact-{idx}",
+                claim=f"Claim {idx}.",
+                body=f"Evidence body for fact {idx}.",
+            )
+        )
+
+    # Warm cache with full bodies, then hammer with concurrent body/bodyless reads.
+    initial = {f.id: f.body for f in store.load_facts(include_bodies=True)}
+    assert initial["fact-0"] == "Evidence body for fact 0."
+
+    errors: list[Exception] = []
+
+    def reader(include_bodies: bool) -> None:
+        try:
+            for _ in range(15):
+                loaded = store.load_facts(include_bodies=include_bodies)
+                if include_bodies:
+                    for fact in loaded:
+                        assert fact.body == initial[fact.id]
+        except Exception as exc:
+            errors.append(exc)
+
+    threads = [
+        threading.Thread(target=reader, args=(idx % 2 == 0,)) for idx in range(6)
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(10)
+
+    assert errors == []
+    after = {f.id: f.body for f in store.load_facts(include_bodies=True)}
+    assert after == initial

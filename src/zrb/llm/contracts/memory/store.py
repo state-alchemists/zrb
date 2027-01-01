@@ -254,6 +254,7 @@ def load_scoped_facts(
 _FileStamp = tuple[int, int, int]
 _META_CACHE_FILENAME = "entries-meta.json"
 _META_CACHE_SCHEMA = 2
+_meta_cache_write_lock = threading.Lock()
 
 
 class _FactCache:
@@ -291,17 +292,43 @@ class _FactCache:
         if not is_same_dir:
             known = _read_meta_cache(directory)
         entries, dirty = _refresh_entries(files, known, include_bodies=include_bodies)
-        changed = _is_cache_changed(is_same_dir, dirty, known, entries)
         with self._lock:
+            if self._directory == directory:
+                merged = _merge_cache_entries(self._entries, entries)
+                changed = dirty or _has_entry_set_changed(self._entries, merged)
+            else:
+                merged = entries
+                changed = True
             if changed:
                 self._version += 1
-            self._directory, self._entries = directory, entries
+            self._directory, self._entries = directory, merged
             version = self._version
-        if dirty or _has_entry_set_changed(known, entries):
-            _write_meta_cache(directory, entries)
-        facts = [fact for _, fact, _ in entries.values() if fact is not None]
+        if dirty or _has_entry_set_changed(known, merged):
+            _write_meta_cache(directory, merged)
+        facts = [fact for _, fact, _ in merged.values() if fact is not None]
         facts.sort(key=lambda item: item.id)
         return version, facts
+
+
+def _merge_cache_entries(
+    current: dict[str, tuple[_FileStamp, Fact | None, bool]],
+    incoming: dict[str, tuple[_FileStamp, Fact | None, bool]],
+) -> dict[str, tuple[_FileStamp, Fact | None, bool]]:
+    """Keep already-loaded bodies when a bodyless refresh sees the same stamp."""
+    merged: dict[str, tuple[_FileStamp, Fact | None, bool]] = {}
+    for name, item in incoming.items():
+        stamp, _fact, has_body = item
+        existing = current.get(name)
+        if (
+            not has_body
+            and existing is not None
+            and existing[0] == stamp
+            and existing[2]
+        ):
+            merged[name] = existing
+        else:
+            merged[name] = item
+    return merged
 
 
 def _scan_fact_files(directory: str) -> list[os.DirEntry[str]]:
@@ -318,17 +345,6 @@ def _has_entry_set_changed(
     entries: dict[str, tuple[_FileStamp, Fact | None, bool]],
 ) -> bool:
     return len(entries) != len(known) or set(entries) != set(known)
-
-
-def _is_cache_changed(
-    is_same_dir: bool,
-    dirty: bool,
-    known: dict[str, tuple[_FileStamp, Fact | None, bool]],
-    entries: dict[str, tuple[_FileStamp, Fact | None, bool]],
-) -> bool:
-    if not is_same_dir or dirty:
-        return True
-    return _has_entry_set_changed(known, entries)
 
 
 def _refresh_entries(
@@ -486,19 +502,23 @@ def _write_meta_cache(
             },
         }
     path = _meta_cache_path(facts_directory)
-    try:
-        makedirs_owner_only(os.path.dirname(path))
-        temporary = os.path.join(
-            os.path.dirname(path), f".{_META_CACHE_FILENAME}.{os.getpid()}.tmp"
-        )
-        write_text_owner_only(
-            temporary,
-            json.dumps({"schema": _META_CACHE_SCHEMA, "entries": serialized}),
-        )
-        os.replace(temporary, path)
-    except OSError:
-        # Disposable cache: failing to persist never affects correctness.
-        pass
+    payload = json.dumps({"schema": _META_CACHE_SCHEMA, "entries": serialized})
+    temporary = os.path.join(
+        os.path.dirname(path),
+        f".{_META_CACHE_FILENAME}.{os.getpid()}.{threading.get_ident()}.tmp",
+    )
+    with _meta_cache_write_lock:
+        try:
+            makedirs_owner_only(os.path.dirname(path))
+            write_text_owner_only(temporary, payload)
+            os.replace(temporary, path)
+        except OSError:
+            # Disposable cache: failing to persist never affects correctness.
+            try:
+                if os.path.exists(temporary):
+                    os.remove(temporary)
+            except OSError:
+                pass
 
 
 def _stamp(entry: os.DirEntry[str]) -> _FileStamp | None:
@@ -697,16 +717,29 @@ def latest_handover(today_day: str | None = None) -> Diary | None:
 def latest_scoped_handover(
     today_day: str | None = None, active_scope: str = GLOBAL_SCOPE
 ) -> tuple[Diary | None, str, str]:
-    """Return ``(diary, matched_scope, text)`` for *active_scope*, within a week."""
+    """Return ``(diary, matched_scope, text)`` for *active_scope*, within a week.
+
+    When running in a project scope (``active_scope != '*'``), prefers the most
+    recent inherited non-global handover within the window before falling back
+    to a global handover.
+    """
     current = _as_date(today_day) or date.today()
     oldest = current - timedelta(days=_HANDOVER_MAX_AGE_DAYS)
+    scope = normalize_scope(active_scope)
+    global_fallback: tuple[Diary, str, str] | None = None
     for day, entry in load_diaries().items():
         when = _as_date(day)
         if when is None or when < oldest or when > current:
             continue
-        matched_scope, text = entry.handover_for_scope(active_scope)
-        if text:
+        matched_scope, text = entry.handover_for_scope(scope)
+        if not text:
+            continue
+        if scope == GLOBAL_SCOPE or matched_scope != GLOBAL_SCOPE:
             return entry, matched_scope, text
+        if global_fallback is None:
+            global_fallback = (entry, matched_scope, text)
+    if global_fallback is not None:
+        return global_fallback
     return None, "", ""
 
 

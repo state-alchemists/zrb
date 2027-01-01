@@ -163,6 +163,8 @@ def _is_token_matching(
         return start is not None and end is not None and start <= today <= end
     if token in (iso, ym):
         return True
-    return "*" in token and (
-        fnmatch.fnmatchcase(iso, token) or fnmatch.fnmatchcase(ym, token)
-    )
+    if "*" not in token:
+        return False
+    if token.count("-") == 1:
+        return fnmatch.fnmatchcase(ym, token)
+    return token.count("-") == 2 and fnmatch.fnmatchcase(iso, token)
