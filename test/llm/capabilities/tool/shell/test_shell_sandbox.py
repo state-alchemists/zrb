@@ -142,3 +142,54 @@ async def test_private_pid_namespace_hides_background_pids(monkeypatch):
 
     assert "started" in result
     assert "Background PIDs: (none)" in result
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX wrapper creates a temp PID file")
+@pytest.mark.asyncio
+async def test_foreground_launch_cancellation_cleans_up_temp_pid_file(monkeypatch):
+    """Cancelling while off-thread launch prep runs still removes its temp file."""
+    import asyncio
+    import threading
+
+    entered = threading.Event()
+    release = threading.Event()
+    created_files: list[str] = []
+    real_prepare = run_mod.prepare_command
+
+    def _spy_prepare(*args, **kwargs):
+        wrapper, temp_file = real_prepare(*args, **kwargs)
+        if temp_file:
+            created_files.append(temp_file)
+        return wrapper, temp_file
+
+    def _blocking_wrap(argv, policy, skip=False):
+        entered.set()
+        release.wait(timeout=5)
+        return list(argv), None
+
+    monkeypatch.setattr(run_mod, "prepare_command", _spy_prepare)
+    monkeypatch.setattr(
+        "zrb.llm.capabilities.sandbox.create_sandboxed_argv", _blocking_wrap
+    )
+
+    task = asyncio.create_task(run_shell_command("echo hi", shell="bash"))
+    try:
+        for _ in range(500):
+            if entered.is_set():
+                break
+            await asyncio.sleep(0.01)
+        assert entered.is_set()
+        assert len(created_files) == 1
+        assert os.path.exists(created_files[0])
+
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+    finally:
+        release.set()
+
+    for _ in range(200):
+        if not os.path.exists(created_files[0]):
+            break
+        await asyncio.sleep(0.01)
+    assert not os.path.exists(created_files[0])

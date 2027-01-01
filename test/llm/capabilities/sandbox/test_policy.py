@@ -171,7 +171,9 @@ def test_auto_writable_roots_include_go_mod_cache_and_darwin_library_caches(
     """Go module cache joins everywhere; ~/Library/Caches joins on Darwin only."""
     home = tmp_path / "home"
     home.mkdir()
+    # `expanduser` reads HOME on POSIX and USERPROFILE on Windows.
     monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
 
     monkeypatch.setattr(
         "zrb.llm.capabilities.sandbox.policy.platform.system", lambda: "Linux"
