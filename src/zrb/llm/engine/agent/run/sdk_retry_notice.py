@@ -20,7 +20,7 @@ from __future__ import annotations
 import logging
 import threading
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from contextvars import ContextVar
 from dataclasses import dataclass
 
@@ -41,10 +41,18 @@ _RETRY_PREFIX = "Retrying request"
 
 @dataclass
 class _RetryWatch:
-    """One request's print function and the reason its last attempt failed."""
+    """One request's print function and the reason its last attempt failed.
+
+    ``active`` is what makes the watch safe to hold across a yielded stream: the
+    block that opened it may end in a different ``contextvars.Context`` than the
+    one it started in, and a context variable cannot be reset across contexts. A
+    finished watch marks itself done instead, and every context that still holds
+    it ignores it.
+    """
 
     print_fn: Callable[..., object]
     reason: str = ""
+    active: bool = True
 
 
 _current_watch: ContextVar[_RetryWatch | None] = ContextVar(
@@ -87,7 +95,10 @@ class _SdkLoggerLease:
 
     def should_pass_on(self, record: logging.LogRecord) -> bool:
         watch = _current_watch.get()
-        if watch is not None:
+        # A watch finished in another context could not reset this one's token.
+        # It marked itself done instead, and every context ignores it from there,
+        # so a stale reference can never attribute a later retry to a closed run.
+        if watch is not None and watch.active:
             read_sdk_record(watch, record)
         with self._lock:
             if self._holders == 0:
@@ -164,10 +175,16 @@ def watch_sdk_retries(print_fn: Callable[..., object]) -> Iterator[None]:
     leases = _get_leases()
     for lease in leases:
         lease.acquire()
-    token = _current_watch.set(_RetryWatch(print_fn))
+    watch = _RetryWatch(print_fn)
+    token = _current_watch.set(watch)
     try:
         yield
     finally:
-        _current_watch.reset(token)
+        # The block may end in another context than it started in — a stream
+        # closed from elsewhere cannot reset this one's token. Marking the watch
+        # done is what any context can do; the reference left behind is inert.
+        watch.active = False
+        with suppress(ValueError):
+            _current_watch.reset(token)
         for lease in leases:
             lease.release()

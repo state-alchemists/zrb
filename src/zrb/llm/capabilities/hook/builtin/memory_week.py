@@ -161,7 +161,15 @@ def create_week_note_hook() -> "HookCallable":
         # Run week and year summaries concurrently with independent timeout
         # budgets so a slow week summary on New Year's week never starves the
         # year note (and vice versa).
-        await asyncio.gather(_run_week_note(), _run_year_note(), return_exceptions=True)
+        results = await asyncio.gather(
+            _run_week_note(), _run_year_note(), return_exceptions=True
+        )
+        # One summary failing must not fail the turn — and must not pass for a
+        # summary either, so each failure is said out loud instead of returned
+        # over as success.
+        for name, result in zip(("week", "year"), results):
+            if isinstance(result, BaseException):
+                CFG.LOGGER.warning(f"memory-week: the {name} note failed: {result!r}")
         return HookResult()
 
     return week_note

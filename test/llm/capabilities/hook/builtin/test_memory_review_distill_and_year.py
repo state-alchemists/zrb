@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
@@ -376,3 +377,18 @@ async def test_cancelled_batch_claim_refunds_attempts_and_does_not_blame_unstart
         # Batch 2 ("second") never started: attempt refunded to 0.
         assert by_text["second"].attempts == 0
         assert all(t.claim is None for t in queue.turns)
+
+
+def test_a_failing_year_note_is_reported_rather_than_swallowed(monkeypatch, caplog):
+    """One summary raising must not pass for a summary."""
+
+    def _boom(*args, **kwargs):
+        raise OSError("provider is down")
+
+    monkeypatch.setattr(memory_week, "week_note_request", lambda *a, **k: None)
+    monkeypatch.setattr(memory_week, "year_note_request", _boom)
+
+    with caplog.at_level(logging.WARNING):
+        asyncio.run(memory_week.create_week_note_hook()(SimpleNamespace()))
+
+    assert "the year note failed" in caplog.text
