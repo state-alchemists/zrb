@@ -124,26 +124,43 @@ def test_get_status_bar_text_shows_queued_messages():
     assert "2 queued" in text
 
 
-def test_the_status_bar_shows_a_sandbox_that_was_on_before_the_session(monkeypatch):
-    """The line reads the switch, so starting sandboxed is not a silent state.
+def _info_bar_text(ui) -> str:
+    """The info bar's fragments, joined the way prompt_toolkit shows them."""
+    from prompt_toolkit.formatted_text import to_formatted_text
+
+    return "".join(
+        text for _style, text, *_ in to_formatted_text(ui.get_info_bar_text())
+    )
+
+
+def _status_bar_text(ui) -> str:
+    return "".join(fragment[1] for fragment in ui.get_status_bar_text())
+
+
+def test_the_info_bar_shows_a_sandbox_that_was_on_before_the_session(monkeypatch):
+    """The bar reads the switch, so starting sandboxed is not a silent state.
 
     A badge written only when `/sandbox` runs would leave a session that began
     with `LLM_SANDBOX_ENABLED=true` looking unsandboxed while the gate
-    enforces the opposite.
+    enforces the opposite. The info bar carries it; the status bar below the
+    transcript no longer repeats it, since the same answer twice on one screen
+    is the switch saying nothing.
     """
     ui = MockOutputUI()
 
     monkeypatch.setattr(CFG, "LLM_SANDBOX_ENABLED", False)
-    assert "sandboxed" not in "".join(f[1] for f in ui.get_status_bar_text())
+    assert "Sandbox: Off" in _info_bar_text(ui)
+    assert "sandboxed" not in _status_bar_text(ui)
 
     monkeypatch.setattr(CFG, "LLM_SANDBOX_ENABLED", True)
-    assert "🐚 sandboxed" in "".join(f[1] for f in ui.get_status_bar_text())
+    assert "Sandbox: On" in _info_bar_text(ui)
+    assert "sandboxed" not in _status_bar_text(ui)
 
     ui.set_thinking(True)
-    assert "🐚 sandboxed" in "".join(f[1] for f in ui.get_status_bar_text())
+    assert "Sandbox: On" in _info_bar_text(ui)
 
 
-def test_the_status_bar_shows_this_session_switch_while_it_idles(monkeypatch):
+def test_the_info_bar_shows_this_session_switch_while_it_idles(monkeypatch):
     """The bar asks the session it draws for, not whatever run is ambient.
 
     Between turns no run is bound, so an ambient lookup would fall back to the
@@ -154,13 +171,13 @@ def test_the_status_bar_shows_this_session_switch_while_it_idles(monkeypatch):
     monkeypatch.setattr(CFG, "LLM_SANDBOX_ENABLED", False)
 
     ui.sandbox_override = True
-    assert "🐚 sandboxed" in "".join(f[1] for f in ui.get_status_bar_text())
+    assert "Sandbox: On" in _info_bar_text(ui)
 
     ui.sandbox_override = False
-    assert "sandboxed" not in "".join(f[1] for f in ui.get_status_bar_text())
+    assert "Sandbox: Off" in _info_bar_text(ui)
 
 
-def test_the_status_bar_shows_the_policy_the_run_was_given(monkeypatch):
+def test_the_info_bar_shows_the_policy_the_run_was_given(monkeypatch):
     """What a run was handed wins, in both directions and over the config.
 
     A task's `sandbox=` reaches the gate as `deps`, a value the task drawing
@@ -172,11 +189,11 @@ def test_the_status_bar_shows_the_policy_the_run_was_given(monkeypatch):
 
     monkeypatch.setattr(CFG, "LLM_SANDBOX_ENABLED", False)
     ui.sandbox_run_policy = True
-    assert "🐚 sandboxed" in "".join(f[1] for f in ui.get_status_bar_text())
+    assert "Sandbox: On" in _info_bar_text(ui)
 
     monkeypatch.setattr(CFG, "LLM_SANDBOX_ENABLED", True)
     ui.sandbox_run_policy = False
-    assert "sandboxed" not in "".join(f[1] for f in ui.get_status_bar_text())
+    assert "Sandbox: Off" in _info_bar_text(ui)
 
 
 def test_output_field_width_prefers_the_running_application():
