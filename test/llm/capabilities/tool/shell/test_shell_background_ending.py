@@ -50,10 +50,16 @@ async def test_a_child_that_outlives_the_shell_still_records_the_exit_code():
     exit code back: the handle goes on saying "running" long after the shell has
     gone, a monitor waits out its whole allowance for an ending that already
     happened, and the session is never told.
-    """
-    handle = await _start_bg("sleep 5 & echo SPAWNED", "leaves a child")
 
-    result = await create_monitor_process_tool()(handle, wait=2)
+    The sandbox is off here: under Linux bwrap's private PID namespace the
+    holder intentionally keeps the process running until its backgrounded child
+    finishes, whereas this test exercises the unwrapped launcher where the shell
+    exits first while its child still holds the pipes open.
+    """
+    with sandbox_policy(SandboxPolicy(enabled=False)):
+        handle = await _start_bg("sleep 5 & echo SPAWNED", "leaves a child")
+
+        result = await create_monitor_process_tool()(handle, wait=2)
 
     assert "exited (code 0)" in result
     assert "SPAWNED" in result
@@ -76,8 +82,11 @@ async def test_a_child_that_outlives_the_shell_can_still_be_killed():
     in it, and the handle stays registered with its readers for the life of the
     process.
 
-    The sandbox is off here: under a private PID namespace the child dies with
-    the shell that led it, so there is no surviving child to kill.
+    The sandbox is off here: under Linux bwrap's private PID namespace the
+    holder intentionally keeps the process running until its backgrounded child
+    finishes, so the shell does not exit before the child does; this test
+    exercises the unwrapped launcher where the shell exits first while its child
+    still holds the pipes.
     """
     registry = get_shell_background_registry()
     with sandbox_policy(SandboxPolicy(enabled=False)):

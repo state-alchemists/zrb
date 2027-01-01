@@ -287,7 +287,7 @@ def _format_sandbox_line() -> str | None:
             "- Sandbox: files contained, shell commands unproven — Write, Edit, RM "
             f"and MV may only touch {roots}. No shell command has run under the "
             "wrap on this machine yet, so treat a shell command as reaching the "
-            "machine directly until one reports otherwise."
+            "machine directly until a shell launch verifies the wrap."
         )
     return (
         "- Sandbox: files contained, shell commands not — Write, Edit, RM and MV "

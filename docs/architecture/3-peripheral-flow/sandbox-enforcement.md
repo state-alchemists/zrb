@@ -4,7 +4,7 @@
 
 > **Tier 3 · Peripheral flow** · Code: `src/zrb/llm/capabilities/sandbox/` · Read first: [Tool Call & Approval](tool-call-approval.md)
 
-The sandbox limits which files a tool call can touch, even after the call was approved. The file tools are contained by default; wrapping spawned commands is not. When it is on, an approved but prompt-injected command still cannot write outside the project or read `~/.ssh`-style secrets. The one idea to take away: approval controls *intent*, the sandbox controls *reach*, and one policy drives two different enforcement layers.
+The sandbox limits which files a tool call can touch, even after the call was approved. Both the file tools and spawned commands are contained by default under one switch (`LLM_SANDBOX_ENABLED`). When it is on, an approved but prompt-injected command still cannot write outside the project or read `~/.ssh`-style secrets. The one idea to take away: approval controls *intent*, the sandbox controls *reach*, and one policy drives two different enforcement layers.
 
 ## Table of Contents
 
@@ -66,12 +66,12 @@ flowchart TD
 
 | Part | Where | What it is responsible for |
 | --- | --- | --- |
-| `SandboxPolicy` | `src/zrb/llm/capabilities/sandbox/policy.py` | The frozen policy: on or off, writable paths, deny-read paths, OS mode, fallback, whether escape is allowed |
-| `resolved_writable_roots`, `resolved_deny_read_roots` | `src/zrb/llm/capabilities/sandbox/policy.py` | Turning the policy into real paths. Without an explicit writable list, the automatic roots are the working directory and `LLM_WORKTREE_DIR`; the temp directory is writable either way |
+| `SandboxPolicy` | `src/zrb/llm/capabilities/sandbox/policy.py` | The frozen policy: on or off, writable paths, deny-read paths, fallback, whether escape is allowed, optional read allow-list |
+| `resolved_writable_roots`, `resolved_workspace_roots`, `resolved_deny_read_roots` | `src/zrb/llm/capabilities/sandbox/policy.py` | Turning the policy into real paths. Without an explicit writable list, the automatic writable roots are the working directory, `LLM_WORKTREE_DIR`, `LLM_NOTES_DIR` and the package caches (`resolved_workspace_roots` omits caches and never creates directories, for read-only hooks); the temp directory is writable either way |
 | `get_effective_sandbox_policy` | `src/zrb/llm/capabilities/sandbox/state.py` | The policy in force: the one bound for this run, else the session's own `/sandbox` switch, else built from `CFG.LLM_SANDBOX_*` |
 | `sandbox_gate` | `src/zrb/llm/engine/agent/gates.py` | The Python layer: picks the path arguments of a call and checks them |
 | `check_read`, `check_write`, `is_read_within`, `is_write_within` | `src/zrb/llm/capabilities/sandbox/fs_policy.py` | Comparing a real path against the roots: case-folded spellings, confirmed by device and inode, with the read and write directions erring in opposite ways |
-| `create_sandboxed_argv` | `src/zrb/llm/capabilities/sandbox/os_sandbox.py` | The OS layer: prefixes a subprocess argv with the platform wrapper, or applies the fallback |
+| `create_sandboxed_argv`, `probe_shell_sandbox` | `src/zrb/llm/capabilities/sandbox/os_sandbox.py` | The OS layer: prefixes a subprocess argv with the platform wrapper or applies the fallback, and probes trusted system binaries once on Turn 1 (pinned per conversation) so the system prompt prefix stays byte-stable |
 | `create_bwrap_argv` | `src/zrb/llm/capabilities/sandbox/bwrap.py` | Linux bubblewrap arguments |
 | `create_sbpl` | `src/zrb/llm/capabilities/sandbox/seatbelt.py` | The macOS Seatbelt profile |
 
@@ -113,15 +113,15 @@ sequenceDiagram
     O-->>S: wrapped argv, note
 ```
 
-macOS unshares neither the network nor the process IDs. Linux keeps the network but gives the sandbox its own PID namespace, so the mounted `/proc` lists only sandbox processes and `/proc/<pid>/root` cannot reach another process's mount namespace; the process-group kill and timeout still works because the parent signals the host PID and process group it spawned. Because the namespace's processes die with its init, a background start runs behind a POSIX `sh` holder that waits for the command's children before exiting, so the handle outlives the shell that started it; its PIDs are still not host PIDs, so `Shell(background=True)` reports none of them and does not signal them.
+macOS unshares neither the network nor the process IDs, and probes `sandbox-exec` once per path (`is_seatbelt_usable`) so a nested macOS sandbox falls back cleanly instead of crashing every command. Linux keeps the network but gives the sandbox its own PID namespace, so the mounted `/proc` lists only sandbox processes and `/proc/<pid>/root` cannot reach another process's mount namespace; the process-group kill and timeout still works because the parent signals the host PID and process group it spawned. Because the namespace's processes die with its init, a background start runs behind a POSIX `sh` holder that waits for the command and then polls `/proc` until every non-zombie descendant in the namespace has exited, so backgrounded and detached children outlive the shell that started them; its PIDs are still not host PIDs, so `Shell(background=True)` reports none of them and does not signal them.
 
 ### Variations
 
 | Case | Where it is decided | What is different |
 | --- | --- | --- |
 | Linux with `bwrap` | `create_bwrap_argv` | Read-only root, then writable binds, then credential masks last so they win |
-| macOS | `create_sbpl` | `sandbox-exec` with a last-match-wins profile. Set-uid binaries such as `ps` and `sudo` cannot run inside it |
-| Windows, or Linux without `bwrap` | `create_sandboxed_argv` | The `fallback` setting: `warn` runs with a visible warning, `deny` refuses with `format_sandbox_denied_message` |
+| macOS | `create_sbpl`, `is_seatbelt_usable` | `sandbox-exec` with a last-match-wins profile, probed once so nested macOS sandboxes take the fallback. Set-uid binaries such as `ps` and `sudo` cannot run inside it |
+| Windows, Linux without usable `bwrap`, or macOS inside a nested sandbox | `create_sandboxed_argv` | The `fallback` setting: `warn` runs with a visible warning (once per session), `deny` refuses with `format_sandbox_denied_message` |
 | `dangerously_skip_sandbox` | `create_sandboxed_argv`, `sandbox_gate` | Shell tools only. Runs unwrapped with a note in the output. No tool policy auto-approves it, but yolo or an `allow` rule will |
 | Worktree tools | `src/zrb/llm/capabilities/tool/delegate/worktree.py` | Pass their own `git` argv through the same wrapper, no shell string involved |
 | Background shell | `src/zrb/llm/capabilities/tool/shell/background/registry.py` | Same wrapper as `Shell`, applied when the process starts |

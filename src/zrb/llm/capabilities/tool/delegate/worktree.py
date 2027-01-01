@@ -5,6 +5,7 @@ repository becomes a copy of the repo that every search then has to skip; resumi
 continues work in an existing linked one. Every git call runs under the sandbox policy.
 """
 
+import asyncio
 import hashlib
 import os
 from datetime import datetime
@@ -470,7 +471,9 @@ async def _run_git(
     The writable boundary is the sandbox policy's, never the model-chosen
     `cwd`. Raises `SandboxUnavailableError` in fallback="deny" mode.
     """
-    sandboxed_argv, note = create_sandboxed_argv(argv, get_effective_sandbox_policy())
+    sandboxed_argv, note = await asyncio.to_thread(
+        create_sandboxed_argv, argv, get_effective_sandbox_policy()
+    )
     proc = await start_process(sandboxed_argv, cwd)
     stdout, stderr = await proc.communicate()
     return proc.returncode, stdout, stderr, note

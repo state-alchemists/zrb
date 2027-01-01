@@ -67,7 +67,7 @@ class TestSystemContext:
             with sandbox_policy(SandboxPolicy(enabled=True)):
                 system_context(ctx, "test", lambda c, p: received.append(p) or "ok")
 
-        assert "Sandbox" not in received[0]
+        assert "- Sandbox:" not in received[0]
 
     def test_system_context_says_shell_commands_are_unproven_before_any_run(self):
         "A mechanism nothing has tried yet is not proof: the line says so."
@@ -83,6 +83,7 @@ class TestSystemContext:
 
         line = received[0]
         assert "files contained, shell commands unproven" in line
+        assert "until a shell launch verifies the wrap" in line
         assert "Sandbox: none" not in line
 
     def test_system_context_says_files_are_contained_and_shell_commands_are_not(self):

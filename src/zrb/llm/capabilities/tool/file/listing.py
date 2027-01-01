@@ -13,7 +13,11 @@ from pydantic import Field
 
 from zrb.config.config import CFG
 from zrb.llm.capabilities.permission import Capability, tag
-from zrb.llm.capabilities.sandbox import is_read_allowed_now
+from zrb.llm.capabilities.sandbox import (
+    get_effective_sandbox_policy,
+    is_read_allowed,
+    is_read_allowed_now,
+)
 from zrb.llm.capabilities.tool.file.glob_walk import (  # noqa: F401
     MAX_GLOB_ENTRIES,
     walk_glob_matches,
@@ -89,13 +93,21 @@ def list_files(
     )
     if gitignore:
         sorted_files = without_gitignored(abs_path, sorted_files)
+    # After the gitignore pass: each check resolves symlinks against every
+    # deny-read root, so it is only worth paying for an entry the result keeps.
+    sorted_files, denied_count = _filter_readable_files(abs_path, sorted_files)
     if summary:
-        return {
+        result: dict[str, object] = {
             "path": abs_path,
             "total_files": len(sorted_files),
             "directories": _summarize_by_top_level(sorted_files),
         }
-    return _listing_result(abs_path, sorted_files)
+    else:
+        result = _listing_result(abs_path, sorted_files)
+    warning = _join_glob_warnings(None, denied_count)
+    if warning:
+        result["warning"] = warning
+    return result
 
 
 @requires_purpose
@@ -153,6 +165,21 @@ def glob_files(
     if warning:
         result["warning"] = warning
     return result
+
+
+def _filter_readable_files(abs_path: str, files: list[str]) -> tuple[list[str], int]:
+    """Drop entries resolving into sandbox deny-read roots (including symlinks)."""
+    policy = get_effective_sandbox_policy()
+    if not policy.enabled:
+        return files, 0
+    allowed: list[str] = []
+    denied_count = 0
+    for rel in files:
+        if is_read_allowed(os.path.join(abs_path, rel), policy):
+            allowed.append(rel)
+        else:
+            denied_count += 1
+    return allowed, denied_count
 
 
 def _resolve_excludes(exclude_patterns: list[str] | None) -> list[str]:

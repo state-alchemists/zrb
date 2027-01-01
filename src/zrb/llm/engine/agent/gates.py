@@ -54,7 +54,12 @@ if TYPE_CHECKING:
 
 # Tools whose `pattern` argument is a path fragment (unlike Grep's regex) and
 # must be read-checked against deny-read roots.
-_GLOB_ARG_TOOLS = frozenset({"Glob"})
+_GLOB_ARG_TOOLS = frozenset({"Glob", "glob_files"})
+# Read tools whose `path` argument defaults to `"."` when omitted, so an
+# argument-less call must still be judged against the active working directory.
+_DEFAULT_CWD_READ_TOOLS = frozenset(
+    {"LS", "Glob", "Grep", "list_files", "glob_files", "search_files"}
+)
 
 
 def permission_gate(
@@ -120,6 +125,16 @@ def sandbox_gate(
     return None
 
 
+def _read_path_targets(tool_name: str, args: dict[str, object]) -> list[str]:
+    """Explicit string path arguments, plus implicit ``"."`` for cwd-default readers."""
+    values = [
+        value for key in PATH_ARG_KEYS if isinstance((value := args.get(key)), str)
+    ]
+    if not values and tool_name in _DEFAULT_CWD_READ_TOOLS:
+        return ["."]
+    return values
+
+
 def _read_argument_error(
     tool_name: str, args: dict[str, object], policy: SandboxPolicy
 ) -> str | None:
@@ -133,29 +148,26 @@ def _read_argument_error(
     directory a reader sweeps, so a `pattern` is not asked it — a pattern names
     files to match.
     """
-    for key in PATH_ARG_KEYS:
-        value = args.get(key)
-        if isinstance(value, str):
-            target = resolve_worktree_path(value)
-            error = check_read(target, policy)
-            if error is not None:
-                return error
+    targets = _read_path_targets(tool_name, args)
+    for value in targets:
+        target = resolve_worktree_path(value)
+        error = check_read(target, policy)
+        if error is not None:
+            return error
     if tool_name in _GLOB_ARG_TOOLS:
         error = _glob_pattern_error(args, policy)
         if error is not None:
             return error
-    for key in PATH_ARG_KEYS:
-        value = args.get(key)
-        if isinstance(value, str):
-            target = resolve_worktree_path(value)
-            contained_root = contains_denied_read_root(target, policy)
-            if contained_root is not None:
-                note = "" if target == value else f" (resolved to '{target}')"
-                return (
-                    f"'{value}'{note} contains the protected directory "
-                    f"'{contained_root}', which a recursive read would open "
-                    "before any per-file check; pass a narrower path"
-                )
+    for value in targets:
+        target = resolve_worktree_path(value)
+        contained_root = contains_denied_read_root(target, policy)
+        if contained_root is not None:
+            note = "" if target == value else f" (resolved to '{target}')"
+            return (
+                f"'{value}'{note} contains the protected directory "
+                f"'{contained_root}', which a recursive read would open "
+                "before any per-file check; pass a narrower path"
+            )
     return None
 
 

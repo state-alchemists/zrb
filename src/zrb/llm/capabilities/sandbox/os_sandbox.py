@@ -8,33 +8,60 @@ unsandboxed with a visible warning, ``"deny"`` raises
 
 from __future__ import annotations
 
+import os
 import platform
 import shutil
 import subprocess
+import threading
+from collections import OrderedDict
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 
 from zrb.config.config import CFG
 from zrb.llm.capabilities.permission.observability import record_policy_decision
 from zrb.llm.capabilities.sandbox.bwrap import create_bwrap_argv
 from zrb.llm.capabilities.sandbox.policy import SandboxPolicy
 from zrb.llm.capabilities.sandbox.seatbelt import create_sbpl
+from zrb.llm.contracts.shared.agent_state import get_current_agent_run_scope
 from zrb.llm.contracts.shared.ambient_state import get_current_chat_session_id
+from zrb.util.contextvar_scope import scoped
 
 ESCAPE_NOTE = "[NOTE] executed outside the sandbox (dangerously_skip_sandbox=true)"
 
-# Reasons already reported to this session. A machine with no OS mechanism says
-# so once per session instead of prefixing every command's output with the same
-# line; the system prompt states the same fact on every turn, for the model, and
-# a new session hears it again.
-# Which reasons this session has already been warned about. Deliberately bounded:
-# a different session replaces both, so a long-running server remembers the
-# current conversation rather than every session id it has ever served.
-_WARNED_SESSION: str | None = None
-_WARNED_REASONS: set[str] = set()
+# Maximum distinct sessions remembered for once-per-session fallback warnings
+# and per-conversation pinned containment states. Bounded LRU so concurrent
+# sessions do not evict each other while a long-running server stays bounded.
+_MAX_WARNED_SESSIONS = 64
+_WARNED_SESSIONS: OrderedDict[str, set[str]] = OrderedDict()
+_PINNED_CONTAINMENT: OrderedDict[str, tuple[bool, str]] = OrderedDict()
 
-# Whether each bwrap path could start a sandbox here. Keyed by path, filled once
-# per process: the answer depends on the kernel and the container, not on the
-# command about to run.
+# Per-turn pinned containment state bound around system-prompt rendering so a
+# conversation's system prompt stays byte-identical across turns (preserving
+# prompt prefix caching).
+_pinned_shell_containment: ContextVar[str | None] = ContextVar(
+    "_pinned_shell_containment", default=None
+)
+
+# Trusted system directories eligible for Turn-1 auto-probing before any tool
+# call is approved. Binaries resolved from cwd, home, temp, or arbitrary PATH
+# entries are never executed during prompt setup.
+_TRUSTED_SANDBOX_DIRS: tuple[str, ...] = (
+    "/usr/bin",
+    "/bin",
+    "/usr/sbin",
+    "/sbin",
+    "/usr/local/bin",
+    "/opt/homebrew/bin",
+)
+
+# Whether each platform binary could start a sandbox here. Keyed by path, filled
+# once per process: the answer depends on the host/container environment, not on
+# the command about to run.
 _BWRAP_USABLE: dict[str, bool] = {}
+_SEATBELT_USABLE: dict[str, bool] = {}
+
+_STATE_LOCK = threading.Lock()
 
 
 def forget_fallback_warnings() -> None:
@@ -44,13 +71,35 @@ def forget_fallback_warnings() -> None:
     "once per session" would otherwise hide the note from every case after the
     first.
     """
-    global _WARNED_SESSION, _WARNED_REASONS
-    _WARNED_SESSION, _WARNED_REASONS = None, set()
+    with _STATE_LOCK:
+        _WARNED_SESSIONS.clear()
 
 
 def forget_bwrap_capability() -> None:
     """Probe bwrap again on the next question, for a process whose environment changed."""
-    _BWRAP_USABLE.clear()
+    with _STATE_LOCK:
+        _BWRAP_USABLE.clear()
+
+
+def forget_seatbelt_capability() -> None:
+    """Probe sandbox-exec again on the next question, for a changed environment."""
+    with _STATE_LOCK:
+        _SEATBELT_USABLE.clear()
+
+
+def forget_sandbox_capability() -> None:
+    """Probe all OS sandbox mechanisms again and clear pinned prompt states."""
+    with _STATE_LOCK:
+        _BWRAP_USABLE.clear()
+        _SEATBELT_USABLE.clear()
+        _PINNED_CONTAINMENT.clear()
+
+
+@contextmanager
+def pinned_shell_containment(state: str | None) -> Iterator[None]:
+    """Bind a conversation's pinned containment state around prompt rendering."""
+    with scoped(_pinned_shell_containment, state):
+        yield
 
 
 class SandboxUnavailableError(Exception):
@@ -131,28 +180,115 @@ def is_shell_sandbox_available(policy: SandboxPolicy) -> bool:
 def shell_containment_state(policy: SandboxPolicy) -> str:
     """How much the shell wrap is known to contain, without executing anything.
 
-    ``"contained"`` once a launch proved the mechanism works here,
+    ``"contained"`` once a probe or launch proved the mechanism works here,
     ``"uncontained"`` when there is no mechanism or a probe said it cannot
-    start one, and ``"unverified"`` when a mechanism is present and no launch
-    has tried it yet.
+    start one, and ``"unverified"`` when a mechanism is present and no probe
+    or launch has tried it yet.
 
-    The prompt asks this every turn, so it reads only what earlier launches
-    left in :data:`_BWRAP_USABLE`. It never calls :func:`is_bwrap_usable`:
-    executing whatever PATH resolves while rendering the prompt would run an
-    unvetted binary before any tool call was approved.
+    Reads only the pinned per-conversation state (if bound around prompt
+    rendering) or what earlier probes/launches left in :data:`_BWRAP_USABLE` /
+    :data:`_SEATBELT_USABLE`. Never executes a binary itself.
+    """
+    if not policy.enabled:
+        return "uncontained"
+    pinned = _pinned_shell_containment.get()
+    if pinned is not None:
+        return pinned
+    return _unpinned_shell_containment_state(policy)
+
+
+def _unpinned_shell_containment_state(policy: SandboxPolicy) -> str:
+    if not policy.enabled:
+        return "uncontained"
+    system = platform.system()
+    if system == "Darwin":
+        return _containment_from_cache(shutil.which("sandbox-exec"), _SEATBELT_USABLE)
+    if system == "Linux":
+        return _containment_from_cache(shutil.which("bwrap"), _BWRAP_USABLE)
+    return "uncontained"
+
+
+def _is_trusted_system_binary(binary: str) -> bool:
+    """Whether *binary* resolves to a regular file in a trusted system directory.
+
+    Prevents Turn-1 prompt setup from ever executing a repo-local, home-dir, or
+    temp-dir binary injected onto ``$PATH``: only a file whose real parent is one
+    of :data:`_TRUSTED_SANDBOX_DIRS` qualifies. The process cwd and ``$HOME`` are
+    deliberately not consulted — a container that starts in ``/`` or sets
+    ``HOME=/`` would otherwise make every system binary untrusted.
+    """
+    real = os.path.realpath(binary)
+    if not os.path.isfile(real):
+        return False
+    parent = os.path.dirname(real)
+    trusted_dirs = {
+        os.path.realpath(d) for d in _TRUSTED_SANDBOX_DIRS if os.path.isdir(d)
+    }
+    return parent in trusted_dirs
+
+
+def probe_shell_sandbox(policy: SandboxPolicy) -> str:
+    """Probe a trusted system OS sandbox binary once per process and return its state.
+
+    Safe to run asynchronously before Turn-1 prompt rendering so the system
+    prompt already reflects the verified ``"contained"`` / ``"uncontained"``
+    status on Turn 1 without breaking prompt prefix caching on Turn 2. Untrusted
+    custom ``$PATH`` binaries are never executed here and stay ``"unverified"``
+    until an approved tool launch runs them.
     """
     if not policy.enabled:
         return "uncontained"
     system = platform.system()
     if system == "Darwin":
-        # `sandbox-exec` ships with the system and needs no proof to be used.
-        return "contained" if shutil.which("sandbox-exec") else "uncontained"
-    if system != "Linux":
+        binary = shutil.which("sandbox-exec")
+        if binary is not None and _is_trusted_system_binary(binary):
+            is_seatbelt_usable(binary)
+    elif system == "Linux":
+        binary = shutil.which("bwrap")
+        if binary is not None and _is_trusted_system_binary(binary):
+            is_bwrap_usable(binary)
+    return _unpinned_shell_containment_state(policy)
+
+
+def resolve_session_containment_state(session_key: str, policy: SandboxPolicy) -> str:
+    """Resolve and pin a conversation's containment state for Turn 1 and beyond.
+
+    Probes trusted system binaries on Turn 1 so Turn 1 gets the final verdict,
+    and pins that verdict for the rest of the conversation (even if a non-trusted
+    custom PATH binary later runs) so the system prompt prefix stays byte-stable.
+    An explicit toggle changing ``policy.enabled`` (e.g. ``/sandbox``) updates
+    the pinned state immediately.
+    """
+    if not policy.enabled:
+        if session_key:
+            with _STATE_LOCK:
+                _PINNED_CONTAINMENT[session_key] = (False, "uncontained")
+                _PINNED_CONTAINMENT.move_to_end(session_key)
+                while len(_PINNED_CONTAINMENT) > _MAX_WARNED_SESSIONS:
+                    _PINNED_CONTAINMENT.popitem(last=False)
         return "uncontained"
-    bwrap = shutil.which("bwrap")
-    if bwrap is None:
+    if session_key:
+        with _STATE_LOCK:
+            cached = _PINNED_CONTAINMENT.get(session_key)
+            if cached is not None and cached[0] == policy.enabled:
+                _PINNED_CONTAINMENT.move_to_end(session_key)
+                return cached[1]
+    state = probe_shell_sandbox(policy)
+    if session_key:
+        with _STATE_LOCK:
+            _PINNED_CONTAINMENT[session_key] = (policy.enabled, state)
+            _PINNED_CONTAINMENT.move_to_end(session_key)
+            while len(_PINNED_CONTAINMENT) > _MAX_WARNED_SESSIONS:
+                _PINNED_CONTAINMENT.popitem(last=False)
+    return state
+
+
+def _containment_from_cache(binary: str | None, cache: dict[str, bool]) -> str:
+    """Map an installed binary path and its cached usability verdict to a state."""
+    if binary is None:
         return "uncontained"
-    verdict = _BWRAP_USABLE.get(bwrap)
+    with _STATE_LOCK:
+        verdict = cache.get(binary)
     if verdict is None:
         return "unverified"
     return "contained" if verdict else "uncontained"
@@ -172,7 +308,8 @@ def _can_bwrap_start(bwrap: str) -> bool:
     same flags the real wrapper uses against `true`, so a machine that cannot
     sandbox takes the configured fallback instead of failing every command.
     """
-    cached = _BWRAP_USABLE.get(bwrap)
+    with _STATE_LOCK:
+        cached = _BWRAP_USABLE.get(bwrap)
     if cached is not None:
         return cached
     probe = [
@@ -190,13 +327,38 @@ def _can_bwrap_start(bwrap: str) -> bool:
         "--",
         "true",
     ]
+    usable = _can_probe_succeed(probe)
+    with _STATE_LOCK:
+        _BWRAP_USABLE[bwrap] = usable
+    return usable
+
+
+def _can_seatbelt_start(sandbox_exec: str) -> bool:
+    """Whether *sandbox_exec* can apply a Seatbelt profile here, probed once per path.
+
+    Inside a nested macOS sandbox (such as an IDE or CI Seatbelt container),
+    `sandbox-exec` is on PATH but every launch fails with exit 71
+    (`sandbox_apply: Operation not permitted`). Probing once lets the wrapper
+    take the configured fallback instead of crashing every command.
+    """
+    with _STATE_LOCK:
+        cached = _SEATBELT_USABLE.get(sandbox_exec)
+    if cached is not None:
+        return cached
+    probe = [sandbox_exec, "-p", "(version 1)(allow default)", "/usr/bin/true"]
+    usable = _can_probe_succeed(probe)
+    with _STATE_LOCK:
+        _SEATBELT_USABLE[sandbox_exec] = usable
+    return usable
+
+
+def _can_probe_succeed(probe: list[str]) -> bool:
+    """Execute a minimal probe command and return whether it succeeded."""
     try:
         done = subprocess.run(probe, capture_output=True, timeout=10)
-        usable = done.returncode == 0
+        return done.returncode == 0
     except (OSError, subprocess.SubprocessError):
-        usable = False
-    _BWRAP_USABLE[bwrap] = usable
-    return usable
+        return False
 
 
 def is_bwrap_usable(bwrap: str | None = None) -> bool:
@@ -207,6 +369,16 @@ def is_bwrap_usable(bwrap: str | None = None) -> bool:
     """
     path = bwrap if bwrap is not None else shutil.which("bwrap")
     return path is not None and _can_bwrap_start(path)
+
+
+def is_seatbelt_usable(sandbox_exec: str | None = None) -> bool:
+    """Whether this machine's sandbox-exec — or *sandbox_exec*, if given — can apply a profile.
+
+    *sandbox_exec* lets a caller that already resolved the path ask about that
+    path rather than resolving it again.
+    """
+    path = sandbox_exec if sandbox_exec is not None else shutil.which("sandbox-exec")
+    return path is not None and _can_seatbelt_start(path)
 
 
 def _wrap_for_platform(
@@ -226,6 +398,10 @@ def _wrap_with_seatbelt(
     sandbox_exec = shutil.which("sandbox-exec")
     if not sandbox_exec:
         return _fallback(plain, policy, "sandbox-exec not found")
+    if not is_seatbelt_usable(sandbox_exec):
+        return _fallback(
+            plain, policy, "sandbox-exec cannot apply a sandbox profile here"
+        )
     try:
         profile = create_sbpl(policy)
     except ValueError as e:
@@ -246,6 +422,15 @@ def _wrap_with_bwrap(
     return [*create_bwrap_argv(bwrap, policy), *plain], None
 
 
+def _warning_session_key() -> str:
+    """Identify the current conversation or sub-agent for warning deduplication."""
+    chat_id = get_current_chat_session_id()
+    run_id = get_current_agent_run_scope()
+    if chat_id and run_id:
+        return f"{chat_id}:{run_id}"
+    return chat_id or run_id or ""
+
+
 def _fallback(
     plain: list[str], policy: SandboxPolicy, reason: str
 ) -> tuple[list[str], str | None]:
@@ -258,13 +443,19 @@ def _fallback(
     record_policy_decision(
         layer="sandbox", decision="fallback", reason=reason, fallback="warn"
     )
-    global _WARNED_SESSION, _WARNED_REASONS
-    session = get_current_chat_session_id() or ""
-    if session != _WARNED_SESSION:
-        _WARNED_SESSION, _WARNED_REASONS = session, set()
-    if reason in _WARNED_REASONS:
-        return plain, None
-    _WARNED_REASONS.add(reason)
+    session = _warning_session_key()
+    with _STATE_LOCK:
+        reasons = _WARNED_SESSIONS.get(session)
+        if reasons is None:
+            reasons = set()
+            _WARNED_SESSIONS[session] = reasons
+            while len(_WARNED_SESSIONS) > _MAX_WARNED_SESSIONS:
+                _WARNED_SESSIONS.popitem(last=False)
+        else:
+            _WARNED_SESSIONS.move_to_end(session)
+        if reason in reasons:
+            return plain, None
+        reasons.add(reason)
     return plain, (
         f"[WARNING] sandbox unavailable ({reason}); "
         "the command ran WITHOUT OS-level isolation "

@@ -90,8 +90,10 @@ class _ShellBackgroundRegistry:
             command, False, resolved_shell, can_track_stages(shell_flag)
         )
         try:
-            # Raises SandboxUnavailableError in fallback="deny" mode.
-            argv, sandbox_note = create_sandboxed_shell_argv(
+            # Raises SandboxUnavailableError in fallback="deny" mode. Off-thread
+            # so a first-launch bwrap/sandbox-exec probe never stalls the loop.
+            argv, sandbox_note = await asyncio.to_thread(
+                create_sandboxed_shell_argv,
                 resolved_shell,
                 shell_flag,
                 with_shell_prelude(resolved_shell, wrapped),

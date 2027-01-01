@@ -46,7 +46,7 @@ from zrb.llm.capabilities.hook.contracts.types import (
     HookType,
     MatcherOperator,
 )
-from zrb.llm.capabilities.sandbox.policy import resolved_writable_roots
+from zrb.llm.capabilities.sandbox.policy import resolved_workspace_roots
 from zrb.llm.capabilities.sandbox.state import get_effective_sandbox_policy
 from zrb.llm.contracts.config.model_resolver import resolve_configured_small_model
 from zrb.llm.contracts.memory import store
@@ -125,10 +125,11 @@ def create_memory_reviewer_hook_config() -> HookConfig:
             # that asks is a fact that is never recorded. The tool list above is
             # the whole surface approving reaches.
             auto_approve=True,
-            # The roots a turn of this process could write, resolved when the hook
-            # is built: a check against the file the turn touched lands; a read
-            # of the rest of the machine does not.
-            read_paths=resolved_writable_roots(get_effective_sandbox_policy()),
+            # The workspace roots a turn of this process could touch (no package
+            # caches and no mkdir side effects), resolved when the hook is built:
+            # a check against the file the turn touched lands; a read of the rest
+            # of the machine does not.
+            read_paths=resolved_workspace_roots(get_effective_sandbox_policy()),
             input_note=create_reviewer_note,
         ),
         matchers=[

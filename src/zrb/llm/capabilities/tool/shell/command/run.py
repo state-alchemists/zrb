@@ -133,7 +133,9 @@ async def run_shell_command(
             command, cwd, description, shell, dangerously_skip_sandbox
         )
     try:
-        launch = _create_foreground_launch(command, shell, dangerously_skip_sandbox)
+        launch = await _prepare_foreground_launch(
+            command, shell, dangerously_skip_sandbox
+        )
     except SandboxUnavailableError as e:
         return (
             f"{format_sandbox_denied_message(e)} Use the in-process file tools "
@@ -177,6 +179,37 @@ def _resolve_shell_cwd(cwd: str) -> str:
     return get_active_worktree() or os.getcwd()
 
 
+async def _prepare_foreground_launch(
+    command: str, shell: str, dangerously_skip_sandbox: bool
+) -> _ForegroundLaunch:
+    """Build the foreground launch off-thread, cleaning up its temp file on cancel.
+
+    ``asyncio.to_thread`` cannot stop a worker thread once started: if this
+    coroutine is cancelled mid-launch, the thread may still finish and create
+    ``temp_pid_file``. Shielding the worker future lets a done-callback remove
+    any abandoned temp file (and retrieve any worker exception) once it returns.
+    """
+    launch_task = asyncio.ensure_future(
+        asyncio.to_thread(
+            _create_foreground_launch, command, shell, dangerously_skip_sandbox
+        )
+    )
+    try:
+        return await asyncio.shield(launch_task)
+    except asyncio.CancelledError:
+        launch_task.add_done_callback(_cleanup_abandoned_launch)
+        raise
+
+
+def _cleanup_abandoned_launch(
+    task: "asyncio.Future[_ForegroundLaunch]",
+) -> None:
+    """Remove any temp PID file produced by a launch whose caller was cancelled."""
+    if task.cancelled() or task.exception() is not None:
+        return
+    cleanup_temp_file(task.result().temp_pid_file)
+
+
 def _create_foreground_launch(
     command: str, shell: str, dangerously_skip_sandbox: bool
 ) -> _ForegroundLaunch:
@@ -198,7 +231,7 @@ def _create_foreground_launch(
             with_shell_prelude(resolved_shell, wrapper_command),
             dangerously_skip_sandbox,
         )
-    except SandboxUnavailableError:
+    except BaseException:
         cleanup_temp_file(temp_pid_file)
         raise
     return _ForegroundLaunch(argv, sandbox_note, temp_pid_file)

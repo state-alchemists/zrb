@@ -71,7 +71,7 @@ What the scope's fields hold, and the getter that reads each:
 
 | Variable | Type | Purpose |
 |---|---|---|
-| `current_sandbox_policy` | `SandboxPolicy \| None` | In-force filesystem-containment policy (`None` = resolve from `CFG.LLM_SANDBOX_*`, disabled unless the deployment opted in). Set by `run_agent()` from the explicit arg or inherited from a parent run; reset in its `finally` block. Consumed by the `sandbox_gate` in `agent/gates.py` (which reads the policy `run_agent()` passes as `deps`, falling back to this var) and the shell tools' OS-sandbox wrapper. |
+| `current_sandbox_policy` | `SandboxPolicy \| None` | In-force filesystem-containment policy (`None` = resolve from the session UI's `/sandbox` override, else `CFG.LLM_SANDBOX_*`, enabled by default unless turned off). Set by `run_agent()` from the explicit arg or inherited from a parent run (and bound around system-prompt rendering in `execute_llm_task_turn()`); reset in its `finally` block. Consumed by the `sandbox_gate` in `agent/gates.py` (which reads the policy `run_agent()` passes as `deps`, falling back to this var) and the shell tools' OS-sandbox wrapper. |
 
 **Layer 5 — Tool ambient state** (`src/zrb/llm/contracts/shared/ambient_state.py`). Set at several points rather than a single entry point — the worktree tools (`src/zrb/llm/capabilities/tool/delegate/worktree.py`), the per-turn live-context wiring (`src/zrb/llm/capabilities/prompt/live_context/context.py`, which sets the session name and interactive mode), and the chat session runner:
 
@@ -126,6 +126,7 @@ Seven `ContextVar`s are not in the registry, because only their own module reads
 | `_current_component` | `llm/contracts/shared/usage_log/context.py` | The usage line's component tag, bound by `usage_component()` |
 | `_current_caller` | `llm/contracts/shared/usage_log/context.py` | The usage line's caller tag, bound by `usage_caller()` |
 | `_current_conversation_wiring` | `llm/orchestration/task/chat/conversation_wiring.py` | The web conversation a shared `LLMChatTask` runs for (history store, UI factory, approval channel, hook manager), bound by `conversation_wiring_scope()` around one message and read through `get_conversation_wiring()` |
+| `_pinned_shell_containment` | `llm/capabilities/sandbox/os_sandbox.py` | The conversation's Turn-1 pinned containment state, bound by `pinned_shell_containment()` around prompt rendering so the system prompt prefix stays byte-identical across turns |
 
 ## The Scoping Pattern
 

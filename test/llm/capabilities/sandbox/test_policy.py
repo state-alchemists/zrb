@@ -14,6 +14,7 @@ from zrb.llm.capabilities.sandbox import (
     coerce_sandbox,
     resolve_sandbox_policy_from_config,
     resolved_deny_read_roots,
+    resolved_workspace_roots,
     resolved_writable_roots,
 )
 
@@ -142,17 +143,80 @@ def test_a_cache_root_this_machine_lacks_is_created_before_binding(
 ):
     """A first `npm install` has no `~/.npm`, and an absent root cannot be bound.
 
-    The directory a standard toolchain keeps its cache in is the one write this
-    function makes, because the tool would have made it itself.
+    Only `ensure_dirs=True` on an enabled policy creates it; read-only callers
+    and disabled policies leave the filesystem untouched.
     """
     absent = tmp_path / "never-used-toolchain" / "cache"
     monkeypatch.setattr(
         "zrb.llm.capabilities.sandbox.policy.DEFAULT_CACHE_ROOTS", (str(absent),)
     )
+    # Default read-only query does not create the directory.
     assert os.path.realpath(str(absent)) in resolved_writable_roots(
         SandboxPolicy(enabled=True)
     )
+    assert not absent.exists()
+    # Disabled policy never creates directories even with ensure_dirs=True.
+    resolved_writable_roots(SandboxPolicy(enabled=False), ensure_dirs=True)
+    assert not absent.exists()
+    # Enabled policy with ensure_dirs=True (used right before OS launch) creates it.
+    assert os.path.realpath(str(absent)) in resolved_writable_roots(
+        SandboxPolicy(enabled=True), ensure_dirs=True
+    )
     assert absent.is_dir()
+
+
+def test_auto_writable_roots_include_go_mod_cache_and_darwin_library_caches(
+    monkeypatch, tmp_path
+):
+    """Go module cache joins everywhere; ~/Library/Caches joins on Darwin only."""
+    home = tmp_path / "home"
+    home.mkdir()
+    # `expanduser` reads HOME on POSIX and USERPROFILE on Windows.
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+
+    monkeypatch.setattr(
+        "zrb.llm.capabilities.sandbox.policy.platform.system", lambda: "Linux"
+    )
+    linux_roots = resolved_writable_roots(SandboxPolicy(enabled=True))
+    assert os.path.realpath(str(home / "go" / "pkg" / "mod")) in linux_roots
+    assert os.path.realpath(str(home / "Library" / "Caches")) not in linux_roots
+
+    monkeypatch.setattr(
+        "zrb.llm.capabilities.sandbox.policy.platform.system", lambda: "Darwin"
+    )
+    darwin_roots = resolved_writable_roots(SandboxPolicy(enabled=True))
+    assert os.path.realpath(str(home / "go" / "pkg" / "mod")) in darwin_roots
+    assert os.path.realpath(str(home / "Library" / "Caches")) in darwin_roots
+
+
+def test_auto_writable_roots_include_notes_dir_but_explicit_list_does_not(
+    monkeypatch, tmp_path, outside_root
+):
+    """Notes dir is writable in automatic mode (matching chat auto-approvals)."""
+    notes_dir = str(outside_root / "llm-notes")
+    monkeypatch.setenv("ZRB_LLM_NOTES_DIR", notes_dir)
+    assert os.path.realpath(notes_dir) in resolved_writable_roots(
+        SandboxPolicy(enabled=True)
+    )
+    assert os.path.realpath(notes_dir) not in resolved_writable_roots(
+        SandboxPolicy(enabled=True, writable_paths=(str(tmp_path / "proj"),))
+    )
+
+
+def test_resolved_workspace_roots_excludes_caches_and_never_creates_dirs(
+    monkeypatch, tmp_path
+):
+    """Read-only hooks get cwd, worktree, and temp without caches or mkdirs."""
+    absent = tmp_path / "never-created-cache"
+    monkeypatch.setattr(
+        "zrb.llm.capabilities.sandbox.policy.DEFAULT_CACHE_ROOTS", (str(absent),)
+    )
+    roots = resolved_workspace_roots(SandboxPolicy(enabled=True))
+    assert os.path.realpath(os.getcwd()) in roots
+    assert os.path.realpath(tempfile.gettempdir()) in roots
+    assert os.path.realpath(str(absent)) not in roots
+    assert not absent.exists()
 
 
 def test_auto_writable_roots_hold_no_path_directory_and_no_app_state():

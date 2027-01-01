@@ -20,9 +20,12 @@ from pydantic import Field
 from zrb.config.config import CFG
 from zrb.llm.capabilities.permission import Capability, tag
 from zrb.llm.capabilities.sandbox import (
+    SandboxPolicy,
     get_effective_sandbox_policy,
     is_read_allowed,
     is_read_allowed_now,
+    resolve_real,
+    resolved_deny_read_roots,
 )
 from zrb.llm.capabilities.tool.file.listing import DEFAULT_EXCLUDED_PATTERNS
 from zrb.llm.capabilities.tool.file.search_match import (  # noqa: F401
@@ -175,11 +178,49 @@ class _SearchRequest:
         return _SearchTally(self.pattern, self.context_lines, self.files_only)
 
 
-def _search_with_ripgrep(request: _SearchRequest) -> dict[str, object] | None:
-    """Match with ripgrep, then extract each file's matches in Python; None on failure."""
-    if not shutil.which("rg"):
-        return None
+def _is_case_insensitive_path(path: str) -> bool:
+    """Whether *path* sits on a case-insensitive volume."""
+    swapped = path.swapcase()
+    if swapped == path:
+        return os.name == "nt"
+    try:
+        return os.stat(swapped).st_ino == os.stat(path).st_ino
+    except OSError:
+        return False
 
+
+def _escape_rg_glob(rel: str) -> str:
+    """Escape glob metacharacters in a relative path passed to ripgrep."""
+    return re.sub(r"([*?\[\]{}])", r"[\1]", rel)
+
+
+def _ripgrep_deny_globs(abs_path: str, policy: SandboxPolicy) -> list[str]:
+    """Anchored ripgrep exclusions for deny-read roots strictly under *abs_path*."""
+    if not policy.enabled or not os.path.isdir(abs_path):
+        return []
+    real_base = resolve_real(abs_path)
+    flag = "--iglob" if _is_case_insensitive_path(real_base) else "--glob"
+    globs: list[str] = []
+    for denied in resolved_deny_read_roots(policy):
+        if denied == real_base:
+            continue
+        try:
+            if os.path.commonpath([real_base, denied]) != real_base:
+                continue
+        except ValueError:
+            continue
+        rel = os.path.relpath(denied, real_base).replace(os.sep, "/")
+        escaped = _escape_rg_glob(rel)
+        globs.extend([flag, f"!/{escaped}"])
+        if os.path.isdir(denied):
+            globs.extend([flag, f"!/{escaped}/**"])
+    return globs
+
+
+def _create_ripgrep_argv(
+    request: _SearchRequest, policy: SandboxPolicy, is_dir: bool
+) -> list[str]:
+    """Assemble the ripgrep command line with case, glob, and sandbox exclusions."""
     rg_cmd = ["rg", "--files-with-matches", "--no-messages"]
     if not request.case_sensitive:
         rg_cmd.append("--ignore-case")
@@ -187,11 +228,34 @@ def _search_with_ripgrep(request: _SearchRequest) -> dict[str, object] | None:
         rg_cmd.extend(["--glob", request.file_pattern])
     for pat in request.patterns_to_exclude:
         rg_cmd.extend(["--glob", f"!{pat}"])
-    rg_cmd.extend(["--", request.pattern.pattern, request.abs_path])
+    rg_cmd.extend(_ripgrep_deny_globs(request.abs_path, policy))
+    rg_target = "." if is_dir else request.abs_path
+    rg_cmd.extend(["--", request.pattern.pattern, rg_target])
+    return rg_cmd
 
+
+def _search_with_ripgrep(request: _SearchRequest) -> dict[str, object] | None:
+    """Match with ripgrep, then extract each file's matches in Python; None on failure."""
+    if not shutil.which("rg"):
+        return None
+
+    policy = get_effective_sandbox_policy()
+    if not is_read_allowed(request.abs_path, policy):
+        tally = request.create_tally()
+        tally.denied_count += 1
+        return _create_search_output(
+            tally, request, searched_file_count=0, warning=None
+        )
+
+    is_dir = os.path.isdir(request.abs_path)
+    rg_cmd = _create_ripgrep_argv(request, policy, is_dir)
     try:
         proc = subprocess.run(
-            rg_cmd, capture_output=True, text=True, timeout=request.timeout
+            rg_cmd,
+            capture_output=True,
+            text=True,
+            timeout=request.timeout,
+            cwd=request.abs_path if is_dir else None,
         )
     except (subprocess.TimeoutExpired, OSError):
         return None
@@ -200,8 +264,12 @@ def _search_with_ripgrep(request: _SearchRequest) -> dict[str, object] | None:
 
     tally = request.create_tally()
     warning: str | None = None
-    matching_files = [f.strip() for f in proc.stdout.splitlines() if f.strip()]
-    for file_path in matching_files:
+    for raw_path in (f.strip() for f in proc.stdout.splitlines() if f.strip()):
+        file_path = (
+            os.path.normpath(os.path.join(request.abs_path, raw_path))
+            if is_dir
+            else raw_path
+        )
         # Each file is re-read and re-matched in Python, so the walk needs the
         # same deadline and budget as the os.walk fallback.
         if request.is_timed_out():
@@ -216,9 +284,34 @@ def _search_with_ripgrep(request: _SearchRequest) -> dict[str, object] | None:
     )
 
 
+def _filter_walk_dirs(
+    root: str,
+    dirs: list[str],
+    request: _SearchRequest,
+    policy: SandboxPolicy,
+) -> tuple[list[str], int]:
+    """Prune hidden, excluded, and sandbox-denied subdirectories before descending."""
+    kept: list[str] = []
+    denied = 0
+    for d in dirs:
+        if d.startswith(".") or matches_any_pattern(d, request.patterns_to_exclude):
+            continue
+        if not is_read_allowed(os.path.join(root, d), policy):
+            denied += 1
+            continue
+        kept.append(d)
+    return kept, denied
+
+
 def _search_with_os_walk(request: _SearchRequest) -> dict[str, object]:
     """Fallback search via os.walk (used when ripgrep is unavailable)."""
     tally = request.create_tally()
+    policy = get_effective_sandbox_policy()
+    if not is_read_allowed(request.abs_path, policy):
+        tally.denied_count += 1
+        return _create_search_output(
+            tally, request, searched_file_count=0, warning=None
+        )
     searched_file_count = 0
     warning: str | None = None
 
@@ -226,12 +319,8 @@ def _search_with_os_walk(request: _SearchRequest) -> dict[str, object]:
         if request.is_timed_out():
             warning = request.timeout_warning()
             break
-        dirs[:] = [
-            d
-            for d in dirs
-            if not d.startswith(".")
-            and not matches_any_pattern(d, request.patterns_to_exclude)
-        ]
+        dirs[:], denied_dirs = _filter_walk_dirs(root, dirs, request, policy)
+        tally.denied_count += denied_dirs
         for filename in files:
             if request.is_timed_out():
                 warning = request.timeout_warning()
