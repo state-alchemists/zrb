@@ -14,7 +14,7 @@ Every file under `src/zrb/` that implements a feature, grouped by layer. Paths a
 | [Emotion](#emotion) | 10 | The reply's and the prompt's emotion, fired as a hook for the face page. |
 | [Camera and screenshot](#camera-and-screenshot) | 22 | The `/photo` and `/screenshot` chat inputs and their capture backends. |
 | [Typed input](#typed-input) | 4 | A line typed on the face page's text box, delivered to the chat as a user turn. |
-| [Memory](#memory) | 55 | The persistent store behind Remember, Forget and SearchMemory, its recall and its reviewer. |
+| [Memory](#memory) | 52 | The persistent store behind Remember, Forget and SearchMemory, its recall and its reviewer. |
 | [Compaction and summarizing](#compaction-and-summarizing) | 23 | Two-tier conversation summarization, idle compaction and the verbatim archive. |
 | [History manager](#history-manager) | 18 | Conversation persistence, naming, edits and repair of stored messages. |
 | [Transcript search](#transcript-search) | 2 | Search every recorded conversation for an exchange the derived store does not hold, read from the transcript files on the call. |
@@ -27,9 +27,9 @@ Every file under `src/zrb/` that implements a feature, grouped by layer. Paths a
 | [LSP](#lsp) | 18 | Language-server clients and the tools that query them. |
 | [MCP](#mcp) | 1 | Model Context Protocol servers surfaced as agent tools; one module owns it. |
 | [Live context](#live-context) | 7 | Per-turn context blocks (git state, background work) delivered into the prompt. |
-| [Turn trace and request log](#turn-trace-and-request-log) | 12 | What a turn did and what each request looked like, kept for debugging. |
+| [Turn trace and request log](#turn-trace-and-request-log) | 9 | What a turn did and what each request looked like, kept for debugging. |
 | [Usage accounting](#usage-accounting) | 18 | Token and tool usage per model and component, logged per turn and shown by `/usage`. |
-| [Prompt composition](#prompt-composition) | 23 | The system prompt: manager, profiles, personas and the text sections it reads by name. |
+| [Prompt composition](#prompt-composition) | 25 | The system prompt: manager, profiles, personas and the text sections it reads by name. |
 | [Skills](#skills) | 47 | Skill discovery, activation and the built-in skills that ship with zrb. |
 | [Slash commands](#slash-commands) | 25 | Commands that answer without the model (`/usage`, `/goal`, `/todo`) and slash-command expansion. |
 | [Goals and finish nudge](#goals-and-finish-nudge) | 11 | The `/goal` objective, its badge and store, and the hook that nudges the agent to finish. |
@@ -269,7 +269,7 @@ A line typed on the face page's text box, delivered to the chat as a user turn.
 
 The persistent store behind Remember, Forget and SearchMemory, its recall and its reviewer.
 
-55 files.
+52 files.
 
 **builtin** (1)
 
@@ -279,7 +279,7 @@ The persistent store behind Remember, Forget and SearchMemory, its recall and it
 
 - `config/mixins/llm/memory.py`
 
-**llm/capabilities** (15)
+**llm/capabilities** (17)
 
 - `llm/capabilities/hook/builtin/memory_cue.py`
 - `llm/capabilities/hook/builtin/memory_recall.py`
@@ -289,6 +289,8 @@ The persistent store behind Remember, Forget and SearchMemory, its recall and it
 - `llm/capabilities/hook/builtin/memory_reviewer_note.py`
 - `llm/capabilities/hook/builtin/memory_week.py`
 - `llm/capabilities/prompt/memory_context.py`
+- `llm/capabilities/prompt/memory_context_rotation.py`
+- `llm/capabilities/prompt/memory_context_state.py`
 - `llm/capabilities/tool/memory/__init__.py`
 - `llm/capabilities/tool/memory/common.py`
 - `llm/capabilities/tool/memory/diary.py`
@@ -297,13 +299,10 @@ The persistent store behind Remember, Forget and SearchMemory, its recall and it
 - `llm/capabilities/tool/memory/remember.py`
 - `llm/capabilities/tool/memory/search.py`
 
-**llm/contracts** (37)
+**llm/contracts** (32)
 
 - `llm/contracts/memory/__init__.py`
 - `llm/contracts/memory/audit_trail.py`
-- `llm/contracts/memory/body_check.py`
-- `llm/contracts/memory/channel_guard.py`
-- `llm/contracts/memory/cue_check.py`
 - `llm/contracts/memory/delta.py`
 - `llm/contracts/memory/fact_cache.py`
 - `llm/contracts/memory/migrate.py`
@@ -313,7 +312,6 @@ The persistent store behind Remember, Forget and SearchMemory, its recall and it
 - `llm/contracts/memory/migrate_v2.py`
 - `llm/contracts/memory/model.py`
 - `llm/contracts/memory/paths.py`
-- `llm/contracts/memory/period_id.py`
 - `llm/contracts/memory/receipt.py`
 - `llm/contracts/memory/render/__init__.py`
 - `llm/contracts/memory/render/compose.py`
@@ -332,7 +330,6 @@ The persistent store behind Remember, Forget and SearchMemory, its recall and it
 - `llm/contracts/memory/search_index.py`
 - `llm/contracts/memory/store.py`
 - `llm/contracts/memory/validation.py`
-- `llm/contracts/memory/vocabulary.py`
 - `llm/contracts/shared/markdown/memory_reviewer.md`
 - `llm/contracts/shared/markdown/memory_week.md`
 - `llm/contracts/shared/markdown/memory_year.md`
@@ -736,9 +733,9 @@ Per-turn context blocks (git state, background work) delivered into the prompt.
 
 What a turn did and what each request looked like, kept for debugging.
 
-12 files.
+9 files.
 
-**llm/contracts** (12)
+**llm/contracts** (9)
 
 - `llm/contracts/shared/request_log/__init__.py`
 - `llm/contracts/shared/request_log/fingerprint.py`
@@ -747,9 +744,6 @@ What a turn did and what each request looked like, kept for debugging.
 - `llm/contracts/shared/request_log/store.py`
 - `llm/contracts/shared/request_shape.py`
 - `llm/contracts/shared/request_snapshot.py`
-- `llm/contracts/shared/request_snapshot_fork_reply.py`
-- `llm/contracts/shared/request_snapshot_model.py`
-- `llm/contracts/shared/request_snapshot_registry.py`
 - `llm/contracts/shared/tracked_spans.py`
 - `llm/contracts/shared/turn_trace.py`
 
@@ -787,7 +781,7 @@ Token and tool usage per model and component, logged per turn and shown by `/usa
 
 The system prompt: manager, profiles, personas and the text sections it reads by name.
 
-23 files.
+25 files.
 
 **builtin** (1)
 
@@ -797,7 +791,7 @@ The system prompt: manager, profiles, personas and the text sections it reads by
 
 - `config/mixins/llm/prompt.py`
 
-**llm/capabilities** (13)
+**llm/capabilities** (15)
 
 - `llm/capabilities/prompt/__init__.py`
 - `llm/capabilities/prompt/claude.py`
@@ -809,6 +803,8 @@ The system prompt: manager, profiles, personas and the text sections it reads by
 - `llm/capabilities/prompt/live_context/providers.py`
 - `llm/capabilities/prompt/manager.py`
 - `llm/capabilities/prompt/memory_context.py`
+- `llm/capabilities/prompt/memory_context_rotation.py`
+- `llm/capabilities/prompt/memory_context_state.py`
 - `llm/capabilities/prompt/profile.py`
 - `llm/capabilities/prompt/registry.py`
 - `llm/capabilities/prompt/system_context.py`
