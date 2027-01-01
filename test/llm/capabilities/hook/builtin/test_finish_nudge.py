@@ -470,3 +470,18 @@ def test_registering_the_gate_twice_on_one_manager_registers_it_once(monkeypatch
     register_finish_nudge_hook(manager)  # a re-scan runs every factory again
 
     assert len(manager.registry.get_hooks(HookEvent.STOP)) == 1
+
+
+@pytest.mark.asyncio
+async def test_the_nudge_adjusts_when_no_presenter_showed_the_reply(
+    gate, stop, blocked
+):
+    """Non-streaming callers have not shown round 1 yet: never claim it reached the user."""
+    with gate(report="unfinished — the parser tests were never run."):
+        manager = HookManager(search_dirs=[])
+        turn = [_asked(), _said("The parser is fixed.")]
+        results = await stop(manager, turn=turn, turn_id="t1", answer_presented=False)
+
+    reason = blocked(results)[0].reason
+    assert "already reached them" not in reason
+    assert "has not been shown" in reason

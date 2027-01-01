@@ -102,8 +102,7 @@ def _create_core_tools() -> list[ToolLike]:
         search_internet,
         open_web_page,
         # Both spend a second model call on a question `Grep` and `Read` usually
-        # answer, so they are deferred; `Read`'s truncation header names
-        # `AnalyzeFile` at the moment it helps.
+        # answer, so they are deferred.
         Tool(analyze_file, defer_loading=True),
         Tool(analyze_code, defer_loading=True),
         # Deferred: reading the conversation record is a lookup a turn reaches for

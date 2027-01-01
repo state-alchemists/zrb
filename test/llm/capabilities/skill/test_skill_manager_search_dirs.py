@@ -270,3 +270,47 @@ def test_a_home_directory_the_project_walk_passes_through_is_searched_once(tmp_p
     assert dirs.index(home_skills) < dirs.index(
         (project / ".claude" / "skills").as_posix()
     )
+
+
+def test_symlinked_home_deduplicates_against_project_walk(tmp_path):
+    """Symlinked `$HOME` and resolved `get_upward_dirs` collapse to one entry."""
+    real_home = tmp_path / "real_home"
+    _write_skill(real_home / ".claude" / "skills" / "pdf", "pdf", "from home")
+    project = real_home / "project"
+    _write_skill(project / ".claude" / "skills" / "mine", "mine", "from project")
+    home_link = tmp_path / "home_link"
+    home_link.symlink_to(real_home)
+
+    manager = SkillManager(root_dir=str(home_link / "project"))
+    with patch("zrb.llm.capabilities.skill.manager_search_dirs.CFG") as mock_cfg:
+        _mock_cfg(
+            mock_cfg, LLM_SEARCH_HOME_ENABLED=True, LLM_SEARCH_PROJECT_ENABLED=True
+        )
+        with patch(
+            "zrb.llm.capabilities.skill.manager.Path.home", return_value=home_link
+        ):
+            resolved = [Path(str(d)).resolve() for d in manager.search_dirs]
+    home_skills = (real_home / ".claude" / "skills").resolve()
+    project_skills = (project / ".claude" / "skills").resolve()
+    assert resolved.count(home_skills) == 1
+    assert resolved.index(home_skills) < resolved.index(project_skills)
+
+
+def test_explicit_extra_dir_wins_over_lower_priority_tier(tmp_path):
+    """Listing a directory in `LLM_EXTRA_SKILL_DIRS` keeps its higher-priority slot."""
+    home = tmp_path / "home"
+    project = home / "project"
+    _write_skill(home / ".claude" / "skills" / "pdf", "pdf", "from home")
+    _write_skill(project / ".claude" / "skills" / "pdf", "pdf", "from project")
+
+    manager = SkillManager(root_dir=str(project))
+    with patch("zrb.llm.capabilities.skill.manager_search_dirs.CFG") as mock_cfg:
+        _mock_cfg(
+            mock_cfg,
+            LLM_SEARCH_HOME_ENABLED=True,
+            LLM_SEARCH_PROJECT_ENABLED=True,
+            LLM_EXTRA_SKILL_DIRS=[str(home / ".claude" / "skills")],
+        )
+        with patch("zrb.llm.capabilities.skill.manager.Path.home", return_value=home):
+            skills = {skill.name: skill for skill in manager.scan()}
+    assert skills["pdf"].description == "from home"

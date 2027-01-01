@@ -121,13 +121,25 @@ class TodoManager:
         replace: bool = True,
     ) -> TodoDocument:
         """Write todos for a session and return the list with metadata."""
+        result, _ = self.write_todos_with_assigned(session_name, todos, replace)
+        return result
+
+    def write_todos_with_assigned(
+        self,
+        session_name: str,
+        todos: list[TodoInput],
+        replace: bool = True,
+    ) -> tuple[TodoDocument, set[str]]:
+        """Write todos for a session and return `(document, ids_assigned_this_write)`."""
         now = datetime.now().isoformat()
         existing = self.get_todos(session_name) if not replace else None
         existing_todos = (
-            {t["id"]: t for t in existing.get("todos", [])} if existing else {}
+            {str(t["id"]): t for t in existing.get("todos", [])} if existing else {}
         )
 
-        new_todos = self._merge_todo_entries(todos, existing_todos, replace, now)
+        new_todos, assigned_ids = self._merge_todo_entries(
+            todos, existing_todos, replace, now
+        )
         new_todos.sort(key=self._sort_key)
 
         stats = self._compute_stats(new_todos)
@@ -140,7 +152,7 @@ class TodoManager:
 
         self._todos[session_name] = result
         self.save_todos(session_name)
-        return result
+        return result, assigned_ids
 
     def get_todos(self, session_name: str) -> TodoDocument | None:
         """Get a session's todos (loading from disk if uncached), or None."""
@@ -188,24 +200,29 @@ class TodoManager:
         existing_todos: dict[str, TodoEntry],
         replace: bool,
         now: str,
-    ) -> list[TodoEntry]:
+    ) -> tuple[list[TodoEntry], set[str]]:
         new_todos: list[TodoEntry] = []
         used_ids: set[str] = set()
+        assigned_ids: set[str] = set()
         for i, todo in enumerate(todos):
-            supplied = todo.get("id") or ""
+            raw_id = todo.get("id")
+            supplied = "" if raw_id is None else str(raw_id)
             todo_id = supplied
             if not todo_id or todo_id in used_ids:
                 todo_id = self._next_auto_id(i, existing_todos, used_ids)
+            is_assigned = todo_id != supplied
+            if is_assigned:
+                assigned_ids.add(todo_id)
             used_ids.add(todo_id)
             new_todos.append(
                 self._create_todo_entry(
-                    todo, todo_id, existing_todos, replace, now, auto_id=not supplied
+                    todo, todo_id, existing_todos, replace, now, auto_id=is_assigned
                 )
             )
         if not replace and existing_todos:
             seen = {t["id"] for t in new_todos}
             new_todos.extend(t for tid, t in existing_todos.items() if tid not in seen)
-        return new_todos
+        return new_todos, assigned_ids
 
     @staticmethod
     def _compute_stats(new_todos: list[TodoEntry]) -> TodoStats:

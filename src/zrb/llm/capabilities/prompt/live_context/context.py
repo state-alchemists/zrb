@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import subprocess
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
@@ -33,6 +34,7 @@ from zrb.llm.capabilities.prompt.memory_context import (
 )
 from zrb.llm.contracts.shared.ambient_state import (
     get_active_worktree,
+    get_current_working_dir,
     get_input_provenance,
     in_working_dir,
     set_active_worktree,
@@ -95,6 +97,7 @@ def render_live_context(
         interactive_bool,
         memory_lines,
         previous_live_context,
+        session_name=session_name,
     )
 
 
@@ -125,6 +128,7 @@ async def render_live_context_async(
         interactive_bool,
         memory_lines,
         previous_live_context,
+        session_name=session_name,
     )
 
 
@@ -141,15 +145,20 @@ def render_live_context_without_memory(
     private record — every pinned claim and every open loop it carries — so it
     does not travel: a sub-agent that needs a claim asks for it by name through
     ``SearchMemory``, which its definition opts into like any other tool.
+
+    Reads session, interactivity and working directory locally without mutating
+    the parent's ambient ``ContextVar``s.
     """
-    session_name, interactive_bool, _turn_cwd = _wire_ambient_state(ctx, cwd=cwd)
-    git_lines, todos_data = _collect_git_info(_todo_manager(), session_name)
+    session_name, interactive_bool, turn_cwd = _read_ambient_state(ctx, cwd=cwd)
+    with in_working_dir(turn_cwd):
+        git_lines, todos_data = _collect_git_info(_todo_manager(), session_name)
     return _render_parts(
         git_lines,
         todos_data,
         interactive_bool,
         [],
         previous_live_context,
+        session_name=session_name,
     )
 
 
@@ -166,6 +175,25 @@ def render_carried_context(*, cwd: str | None = None) -> str:
     return render_memory_block(record=False, cwd=cwd) or ""
 
 
+def _read_ambient_state(
+    ctx: AnyContext, *, cwd: str | None = None
+) -> tuple[str, bool, str | None]:
+    """Read session, interactive-mode and working-dir from *ctx* without mutating ContextVars."""
+    turn_cwd = _resolve_turn_cwd(ctx, cwd)
+
+    try:
+        session_name = str(ctx.input.session) if hasattr(ctx, "input") else ""
+    except Exception:
+        session_name = ""
+    session_name = session_name.strip() or "default"
+
+    try:
+        interactive_bool = bool(getattr(ctx.input, "interactive", True))
+    except (AttributeError, KeyError, TypeError):
+        interactive_bool = True
+    return session_name, interactive_bool, turn_cwd
+
+
 def _wire_ambient_state(
     ctx: AnyContext, *, cwd: str | None = None
 ) -> tuple[str, bool, str | None]:
@@ -177,19 +205,8 @@ def _wire_ambient_state(
     if active_wt and not os.path.isdir(active_wt):
         set_active_worktree("")
 
-    turn_cwd = _resolve_turn_cwd(ctx, cwd)
-
-    try:
-        session_name = str(ctx.input.session) if hasattr(ctx, "input") else ""
-    except Exception:
-        session_name = ""
-    session_name = session_name.strip() or "default"
+    session_name, interactive_bool, turn_cwd = _read_ambient_state(ctx, cwd=cwd)
     set_current_tool_session(session_name)
-
-    try:
-        interactive_bool = bool(getattr(ctx.input, "interactive", True))
-    except Exception:
-        interactive_bool = True
     set_interactive_mode(interactive_bool)
     return session_name, interactive_bool, turn_cwd
 
@@ -223,18 +240,29 @@ def _collect_git_info(
     Returns (git_lines, todos_data).  *todos_data* is ``None`` when outside a
     git directory and the todo call itself failed.
     """
-    # lazy: zrb internal (heavy via transitive)
-    from zrb.llm.contracts.util.git import is_inside_git_dir
-
-    if not is_inside_git_dir():
+    bound_cwd = get_current_working_dir() or None
+    if not _is_git_working_dir(bound_cwd):
         return [], _safe_get_todos(todo_manager, session_name)
 
     git_timeout = CFG.LLM_GIT_CMD_TIMEOUT / 1000  # knob is in milliseconds
     with ThreadPoolExecutor(max_workers=4) as pool:
-        git_futures = submit_git_queries(pool, git_timeout)
+        git_futures = submit_git_queries(pool, git_timeout, cwd=bound_cwd)
         todos_future = pool.submit(_safe_get_todos, todo_manager, session_name)
         git_lines = render_git_lines(git_futures)
         return git_lines, todos_future.result()
+
+
+def _is_git_working_dir(cwd: str | None) -> bool:
+    """Whether *cwd* (or the process cwd when ``None``) is inside a git work tree."""
+    # lazy: zrb internal (heavy via transitive)
+    from zrb.llm.contracts.util.git import is_git_dir, is_inside_git_dir
+
+    if cwd is None:
+        return is_inside_git_dir()
+    try:
+        return is_git_dir(cwd)
+    except subprocess.TimeoutExpired:
+        return False
 
 
 def _safe_get_todos(todo_manager, session_name: str):
@@ -250,6 +278,8 @@ def _render_parts(
     interactive_bool: bool,
     memory_lines: list[str],
     previous_live_context: str | None = None,
+    *,
+    session_name: str = "",
 ) -> str:
     """Assemble the live-context lines (ContextVar reads stay on the caller)."""
     now = datetime.now().astimezone().strftime("%Y-%m-%d %H:%M:%S %Z (UTC%z)")
@@ -260,7 +290,7 @@ def _render_parts(
     if mode_line:
         parts.append(mode_line)
     parts.append(_format_interactive_line(interactive_bool))
-    goal = _goal_line()
+    goal = _goal_line(session_name)
     if goal:
         parts.append(goal)
     if todos_data:
@@ -315,14 +345,14 @@ def _format_interactive_line(interactive_bool: bool) -> str:
     )
 
 
-def _goal_line() -> str:
+def _goal_line(session_name: str = "") -> str:
     """The open goal as one line, or "": a store that cannot be read adds nothing."""
     try:
         # lazy: transitively heavy via internal — `tool/goal.py` imports pydantic
         # on every `import zrb`.
         from zrb.llm.capabilities.tool.goal import goal_line
 
-        return goal_line()
+        return goal_line(session_name)
     except (ImportError, KeyError, TypeError) as e:
         CFG.LOGGER.debug(f"Failed to read the open goal for live context: {e}")
         return ""

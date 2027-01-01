@@ -119,24 +119,30 @@ async def test_a_ready_wait_is_not_ended_by_an_exec_job():
 
 
 @pytest.mark.asyncio
-async def test_a_message_behind_an_exec_job_does_not_shorten_the_recheck(
+async def test_a_message_behind_an_exec_job_waits_without_polling(
     monkeypatch,
 ):
-    """A message behind an `/exec` job cannot go, so its past deadline must not
-    set the pause: the wait would spin at its floor for the whole ceiling."""
+    """A message behind an `/exec` barrier suspends on queue mutation instead
+    of busy-polling, and wakes as soon as the barrier is popped."""
     queue = MessageQueue()
-    queue.put_nowait(make_exec_entry())
+    exec_entry = make_exec_entry()
+    queue.put_nowait(exec_entry)
     entry = make_entry()
     queue.put_nowait(entry)
     entry.queued_at = time.monotonic() - 5
-    pauses: list[float] = []
+    sleeps: list[float] = []
+    real_sleep = asyncio.sleep
 
-    async def record_pause(seconds: float) -> None:
-        pauses.append(seconds)
-        raise asyncio.CancelledError
+    async def record_sleep(seconds: float) -> None:
+        sleeps.append(seconds)
 
-    monkeypatch.setattr(message_queue.asyncio, "sleep", record_pause)
-    with pytest.raises(asyncio.CancelledError):
-        await queue.wait_for_a_ready_item(grace=1.0)
+    monkeypatch.setattr(message_queue.asyncio, "sleep", record_sleep)
+    waiter = asyncio.ensure_future(queue.wait_for_a_ready_item(grace=1.0))
+    await real_sleep(0)
+    assert not waiter.done()
+    assert sleeps == []
 
-    assert pauses == [0.1]
+    # Removing the `/exec` barrier unblocks the waiter immediately.
+    queue.remove(exec_entry)
+    await asyncio.wait_for(waiter, 1)
+    assert sleeps == []

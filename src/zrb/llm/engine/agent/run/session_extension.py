@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from zrb.config.config import CFG
+from zrb.llm.engine.agent.run.history_utils import is_empty_completion
 from zrb.llm.engine.agent.run.hook_result_extractor import (
     BlockDecision,
     extract_block_decision,
@@ -48,6 +49,10 @@ class ExtensionState:
     answer_output: Any = None
     answer_history: History | None = None
     answer_captured: bool = False
+    # Last non-empty answer before a blocking Stop hook, preserved when a
+    # delta-only continuation settles a tool call and stops with empty text.
+    prior_block_output: object = None
+    has_prior_block_output: bool = False
     block_count: int = 0
     system_message_count: int = 0
 
@@ -55,6 +60,15 @@ class ExtensionState:
         self.answer_output = None
         self.answer_history = None
         self.answer_captured = False
+
+    def clear_prior_block_output(self) -> None:
+        self.prior_block_output = None
+        self.has_prior_block_output = False
+
+    def record_prior_block_output(self, output: object) -> None:
+        if output is not None and not is_empty_completion(output):
+            self.prior_block_output = output
+            self.has_prior_block_output = True
 
     def freeze_answer(self, output: object, history: History) -> None:
         self.answer_output = output
@@ -95,7 +109,7 @@ def apply_turn_end_extension(
         return ExtensionOutcome(should_continue=False)
     block = extract_block_decision(stop_results)
     if block.blocked:
-        return _extend_on_block(block, state, run_history, print_fn)
+        return _extend_on_block(block, state, result_output, run_history, print_fn)
     return _extend_on_system_message(
         stop_results, state, result_output, run_history, print_fn
     )
@@ -109,22 +123,32 @@ def resolve_extended_return(
     """Pick (output, history) to return based on the last extension.
 
     No extension returns the current pair. A replacing extension (a block or
-    `replace_response=True`) returns it too. A non-replacing extension returns
-    the pair frozen when it started, so a continuation accepted before it is
-    not discarded; a frozen `None` is a real output and is returned as such.
+    `replace_response=True`) returns it too — falling back to the pre-block
+    answer when a block continuation finished with empty text after settling
+    its work. A non-replacing extension returns the pair frozen when it
+    started, so a continuation accepted before it is not discarded; a frozen
+    `None` is a real output and is returned as such.
     """
     if not state.extended:
         return result_output, run_history
     if state.return_extended:
         CFG.LOGGER.debug("Returning extended response (replace_response=True)")
-        return result_output, run_history
+        return _effective_block_output(state, result_output), run_history
     CFG.LOGGER.debug("Returning frozen response (replace_response=False)")
     return state.answer_output, state.answer_history or []
+
+
+def _effective_block_output(state: ExtensionState, result_output: object) -> object:
+    """Keep the pre-block answer when a block continuation ended with blank text."""
+    if state.has_prior_block_output and is_empty_completion(result_output):
+        return state.prior_block_output
+    return result_output
 
 
 def _extend_on_block(
     block: BlockDecision,
     state: ExtensionState,
+    result_output: object,
     run_history: History,
     print_fn: PrintFn,
 ) -> ExtensionOutcome:
@@ -140,8 +164,10 @@ def _extend_on_block(
         message = f"{message}\n\n{block.additional_context}"
     state.extended = True
     # The continuation is what the hook forced, so it is the answer returned,
-    # and it supersedes any answer an earlier extension froze.
+    # and it supersedes any answer an earlier extension froze — while keeping
+    # the pre-block answer in reserve if the continuation finishes silently.
     state.return_extended = True
+    state.record_prior_block_output(result_output)
     state.clear_frozen_answer()
     state.block_count += 1
     print_fn(f"\n[SYSTEM] {message}\n")
@@ -179,15 +205,22 @@ def _extend_on_system_message(
     )
     CFG.LOGGER.debug(f"STOP hook replace_response={replace_response}")
     state.extended = True
+    was_returning_extended = state.return_extended
     state.return_extended = replace_response
     if replace_response:
         # `result_output` is the answer this replacement supersedes; the first
         # side-effect extension after the continuation freezes its result.
         state.clear_frozen_answer()
+        state.clear_prior_block_output()
     elif not state.answer_captured:
         # Freezes `None` too, since a nullable output can legitimately be
         # `None`. Later side-effect runs must not refresh the pair.
-        state.freeze_answer(result_output, run_history)
+        effective_output = (
+            _effective_block_output(state, result_output)
+            if was_returning_extended
+            else result_output
+        )
+        state.freeze_answer(effective_output, run_history)
     print_fn(f"\n[SYSTEM] {message}\n")
     return ExtensionOutcome(
         should_continue=True,

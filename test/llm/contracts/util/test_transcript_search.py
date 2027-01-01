@@ -285,3 +285,96 @@ def test_system_prompt_parts_are_never_returned_as_matches(tmp_path):
 
     assert result.matched == 0
     assert result.exchanges == ()
+
+
+def test_snippet_centers_around_matched_term_with_ellipses(tmp_path):
+    middle_text = ("prefix " * 50) + "needle" + (" suffix" * 50)
+    tail_text = ("leading " * 50) + "tailneedle"
+    write_transcript(
+        tmp_path,
+        "one-talk.json",
+        [prompt(middle_text, STAMP_OLD), reply(tail_text, STAMP_NEW)],
+    )
+
+    mid_res = transcript_search.search("needle", history_dir=str(tmp_path))
+    mid_snippet = mid_res.exchanges[0].snippet
+    assert "needle" in mid_snippet
+    assert mid_snippet.startswith("…") and mid_snippet.endswith("…")
+    assert len(mid_snippet) <= transcript_search.SNIPPET_CHARS
+
+    tail_res = transcript_search.search("tailneedle", history_dir=str(tmp_path))
+    tail_snippet = tail_res.exchanges[0].snippet
+    assert "tailneedle" in tail_snippet
+    assert tail_snippet.startswith("…") and not tail_snippet.endswith("…")
+    assert len(tail_snippet) <= transcript_search.SNIPPET_CHARS
+
+
+def test_multimodal_list_extracts_text_and_skips_binary_payloads(tmp_path):
+    write_transcript(
+        tmp_path,
+        "one-talk.json",
+        [
+            {
+                "kind": "request",
+                "timestamp": STAMP_NEW,
+                "parts": [
+                    {
+                        "part_kind": "user-prompt",
+                        "content": [
+                            "inspect this architecture diagram",
+                            {
+                                "kind": "binary",
+                                "media_type": "image/png",
+                                "data": "secretbase64token" * 1000,
+                            },
+                            {
+                                "kind": "image-url",
+                                "url": "data:image/png;base64,hiddenuritoken",
+                            },
+                        ],
+                    }
+                ],
+            }
+        ],
+    )
+
+    hit = transcript_search.search("diagram", history_dir=str(tmp_path))
+    assert hit.matched == 1
+    assert hit.exchanges[0].snippet == "inspect this architecture diagram"
+    assert (
+        transcript_search.search("secretbase64token", history_dir=str(tmp_path)).matched
+        == 0
+    )
+    assert (
+        transcript_search.search("hiddenuritoken", history_dir=str(tmp_path)).matched
+        == 0
+    )
+
+
+def test_whole_word_matching_is_unicode_aware(tmp_path):
+    write_transcript(tmp_path, "one-talk.json", [prompt("visiting a café is naïve")])
+
+    assert transcript_search.search("caf", history_dir=str(tmp_path)).matched == 0
+    assert transcript_search.search("na", history_dir=str(tmp_path)).matched == 0
+    assert transcript_search.search("café", history_dir=str(tmp_path)).matched == 1
+    assert transcript_search.search("naïve", history_dir=str(tmp_path)).matched == 1
+
+
+def test_mixed_timezone_and_fractional_timestamps_sort_chronologically(tmp_path):
+    write_transcript(
+        tmp_path,
+        "one-talk.json",
+        [
+            prompt("rollback earliest", "2026-01-01T10:00:00+07:00"),  # 03:00:00Z
+            prompt("rollback middle", "2026-01-01T05:00:00Z"),  # 05:00:00Z
+            prompt("rollback latest", "2026-01-01T05:00:00.500000Z"),  # 05:00:00.5Z
+        ],
+    )
+
+    result = transcript_search.search("rollback", history_dir=str(tmp_path))
+
+    assert [e.snippet for e in result.exchanges] == [
+        "rollback latest",
+        "rollback middle",
+        "rollback earliest",
+    ]

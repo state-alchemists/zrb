@@ -62,6 +62,24 @@ _BLOCK_PREFIX = (
     "were told was wrong or incomplete, and then one short correction naming "
     "what changed -- never a second version of the answer."
 )
+# Used when no live answer presenter has shown the first reply yet (non-streaming
+# or headless callers): a correction-only fragment would otherwise replace the
+# unseen reply, while an empty stop preserves the original reply automatically.
+_UNPRESENTED_BLOCK_PREFIX = (
+    "[SYSTEM FINISH-NUDGE] The system wrote this, not the user, so do not answer "
+    "or thank it. One thing below was left undone. Settle it the way it asks, "
+    "with a tool call where that settles it. Your earlier reply has not been "
+    "shown to the user yet: if nothing in it needs to change, stop with no "
+    "further text and your earlier reply will be returned; if anything changed, "
+    "write the complete updated answer."
+)
+
+
+def _block_prefix(payload: dict[str, object]) -> str:
+    """Delta-only prefix when the reply already reached the screen, else full."""
+    if payload.get("answer_presented", True):
+        return _BLOCK_PREFIX
+    return _UNPRESENTED_BLOCK_PREFIX
 
 
 def register_finish_nudge_hook(manager: "HookManager") -> None:
@@ -122,7 +140,9 @@ def create_finish_nudge_hook() -> HookCallable:
             gaps = find_turn_gaps(payload)
             if gaps:
                 _record_nudged_turn(checked, turn)
-                return HookResult.block(f"{_BLOCK_PREFIX}\n\n" + "\n".join(gaps))
+                return HookResult.block(
+                    f"{_block_prefix(payload)}\n\n" + "\n".join(gaps)
+                )
         if turn and turn in nudged:
             return HookResult()
         result = await _nudge(context, payload)
@@ -204,7 +224,7 @@ async def _nudge(context: HookContext, payload: dict[str, object]) -> HookResult
         # "nothing to report" is what every other reader of the list has to
         # learn to ignore.
         return HookResult()
-    return HookResult.block(f"{_BLOCK_PREFIX}\n\n{detail or report}")
+    return HookResult.block(f"{_block_prefix(payload)}\n\n{detail or report}")
 
 
 async def _run_judge(context: HookContext, payload: dict[str, object]) -> str | None:

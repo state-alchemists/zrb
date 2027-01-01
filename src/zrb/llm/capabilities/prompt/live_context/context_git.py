@@ -21,13 +21,15 @@ class GitFutures(NamedTuple):
     worktrees: "Future[list[str]]"
 
 
-def submit_git_queries(pool: ThreadPoolExecutor, timeout: float) -> GitFutures:
+def submit_git_queries(
+    pool: ThreadPoolExecutor, timeout: float, cwd: str | None = None
+) -> GitFutures:
     """Start the git queries on *pool*; *timeout* is in seconds."""
     return GitFutures(
-        branch=pool.submit(_run_git, ["branch", "--show-current"], timeout),
-        status=pool.submit(_run_git, ["status", "--short"], timeout),
-        log=pool.submit(_run_git, ["log", "--oneline", "-5"], timeout),
-        worktrees=pool.submit(_collect_worktree_lines, timeout),
+        branch=pool.submit(_run_git, ["branch", "--show-current"], timeout, cwd),
+        status=pool.submit(_run_git, ["status", "--short"], timeout, cwd),
+        log=pool.submit(_run_git, ["log", "--oneline", "-5"], timeout, cwd),
+        worktrees=pool.submit(_collect_worktree_lines, timeout, cwd),
     )
 
 
@@ -95,16 +97,18 @@ def render_git_delta(current: list[str], previous_block: str | None) -> list[str
     return lines or [_UNCHANGED_LINE]
 
 
-def _run_git(args: list[str], timeout: float) -> "subprocess.CompletedProcess[str]":
+def _run_git(
+    args: list[str], timeout: float, cwd: str | None = None
+) -> "subprocess.CompletedProcess[str]":
     return subprocess.run(
-        ["git", *args], capture_output=True, text=True, timeout=timeout
+        ["git", *args], cwd=cwd, capture_output=True, text=True, timeout=timeout
     )
 
 
-def _collect_worktree_lines(timeout: float) -> list[str]:
+def _collect_worktree_lines(timeout: float, cwd: str | None = None) -> list[str]:
     """Render linked worktrees from the current repository, best effort."""
     try:
-        result = _run_git(["worktree", "list", "--porcelain"], timeout)
+        result = _run_git(["worktree", "list", "--porcelain"], timeout, cwd)
     except (OSError, subprocess.SubprocessError):
         return []
     if result.returncode != 0:
@@ -112,7 +116,7 @@ def _collect_worktree_lines(timeout: float) -> list[str]:
     entries = _parse_worktree_porcelain(result.stdout)
     if not entries:
         return []
-    current = os.path.realpath(os.getcwd())
+    current = os.path.realpath(cwd or os.getcwd())
     lines = ["- Worktrees:"]
     for path, branch in entries:
         marker = ", current" if os.path.realpath(path) == current else ""

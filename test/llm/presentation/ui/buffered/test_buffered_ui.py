@@ -392,3 +392,18 @@ def test_a_name_set_on_the_buffer_wins_and_never_renames_the_parent():
 
     assert ui.conversation_session_name == "the-sub-agent"
     assert parent.conversation_session_name == "calm-gate"
+
+
+@pytest.mark.asyncio
+async def test_buffered_ui_wait_for_queued_message_ignores_parent_queue():
+    """Parent queue messages cannot be delivered into a sub-agent, so waiting
+    on `BufferedUI` must stay pending rather than waking into a spin loop."""
+    parent = MagicMock()
+    parent.input = parent.tools = parent
+    parent.wait_for_queued_message = AsyncMock(return_value=None)
+    ui = BufferedUI(parent)
+
+    with pytest.raises(asyncio.TimeoutError):
+        await asyncio.wait_for(ui.wait_for_queued_message(), timeout=0.05)
+
+    parent.wait_for_queued_message.assert_not_called()

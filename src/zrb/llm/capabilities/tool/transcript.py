@@ -50,5 +50,6 @@ def search_transcript(
     return transcript_search.format_result(transcript_search.search(query, limit=limit))
 
 
+search_transcript.__name__ = "SearchTranscript"
 # Reading the conversation record: the tool opens the transcripts and never writes.
 tag(search_transcript, Capability.READ)
