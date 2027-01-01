@@ -10,6 +10,7 @@ from __future__ import annotations
 import copy
 import json
 import logging
+from collections import deque
 from dataclasses import replace
 
 import pytest
@@ -25,12 +26,14 @@ from pydantic_ai.messages import (
 from pydantic_ai.models import ModelRequestParameters
 from pydantic_ai.models.test import TestModel
 
+from zrb.llm.contracts.shared import request_snapshot_registry
 from zrb.llm.contracts.shared.request_log import prompt_digest
 from zrb.llm.contracts.shared.request_snapshot import (
     ForkRequest,
     RecordRequest,
     RequestSnapshot,
     describe_fork_mismatch,
+    describe_history_divergence,
     find_extended_request,
     find_request_for,
     remember_request,
@@ -353,12 +356,8 @@ async def test_a_fork_of_a_moved_on_history_sends_the_prompt_that_moved_it(
 
 
 def test_a_history_that_diverged_names_where(monkeypatch):
-    from zrb.llm.contracts.shared import request_snapshot
-
-    monkeypatch.setattr(
-        request_snapshot, "_remembered", request_snapshot.deque(maxlen=8)
-    )
-    assert "no request is recorded" in request_snapshot.describe_history_divergence([])
+    monkeypatch.setattr(request_snapshot_registry, "_remembered", deque(maxlen=8))
+    assert "no request is recorded" in describe_history_divergence([])
 
 
 def _fork_lines(caplog) -> list[str]:
