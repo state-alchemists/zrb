@@ -45,7 +45,7 @@ def register_subagent_manager(manager: SubAgentManagerAPI) -> None:
 def default_sub_agent_manager() -> SubAgentManagerAPI:
     if _manager is None:
         raise RuntimeError(
-            "[SYSTEM SUGGESTION] Sub-agent manager is not registered; import "
+            "Sub-agent manager is not registered; import "
             "`zrb.llm.orchestration.subagent.manager.manager` before calling a delegation tool."
         )
     return _manager
@@ -69,7 +69,7 @@ def register_live_session_registry(registry: LiveSessionRegistryAPI) -> None:
 def get_live_session_registry() -> LiveSessionRegistryAPI:
     if _live_registry is None:
         raise RuntimeError(
-            "[SYSTEM SUGGESTION] Live sub-agent session registry is not registered; "
+            "Live sub-agent session registry is not registered; "
             "import `zrb.llm.orchestration.subagent.live_session`."
         )
     return _live_registry

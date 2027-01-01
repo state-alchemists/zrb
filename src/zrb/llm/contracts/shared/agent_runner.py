@@ -32,8 +32,8 @@ def get_agent_runner() -> AnyAgentRunner:
     """The registered engine, or a `RuntimeError` naming the missing import."""
     if _RUNNER is None:
         raise RuntimeError(
-            "[SYSTEM SUGGESTION] The agent engine is not loaded. Import "
-            "`zrb.llm.engine.agent` before calling a tool or hook that runs an agent."
+            "The agent engine is not loaded. Import `zrb.llm.engine.agent` "
+            "before calling a tool or hook that runs an agent."
         )
     return _RUNNER
 
