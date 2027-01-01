@@ -1,15 +1,8 @@
 """What the finish-nudge judge reads below the turn: the ask, notes and files."""
 
-import re
-
 from zrb.llm.capabilities.hook.builtin.finish_nudge_goal import describe_goal_for_judge
 from zrb.llm.contracts.shared.input_source import is_user_request
-
-# A user-prompt part the system wrote: zrb's own `[SYSTEM ...]` markers, and the
-# sensing plugins' `[nudge 12:00, not typed by the user]`.
-_SYSTEM_NOTE_RE = re.compile(
-    r"\s*(?:\[SYSTEM[\] ]|\[[^\]\n]*not typed by the user[^\]\n]*\])"
-)
+from zrb.llm.contracts.util.system_note import is_system_note
 
 
 def create_judge_request(payload: dict[str, object]) -> str:
@@ -98,7 +91,7 @@ def _split_last_request_texts(turn: object) -> tuple[list[str], list[str]]:
             if isinstance(part, UserPromptPart) and isinstance(part.content, str)
         ]
         if texts:
-            notes = [t for t in texts if _SYSTEM_NOTE_RE.match(t)]
+            notes = [t for t in texts if is_system_note(t)]
             return [t for t in texts if t not in notes], notes
     return [], []
 
