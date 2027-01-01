@@ -427,12 +427,12 @@ def test_replace_in_file_multiple_matches(tmp_path):
     with open(file_path) as f:
         assert f.read() == "FOO bar FOO baz"
 
-    # With count=1, replaces first only
+    # With count=1 on two matches, refuses rather than pick the first
     file_path.write_text("foo bar foo baz")
     result = _r(str(file_path), "foo", "FOO", count=1)
-    assert "Successfully updated" in result
+    assert "not applied" in result
     with open(file_path) as f:
-        assert f.read() == "FOO bar foo baz"
+        assert f.read() == "foo bar foo baz"
 
 
 def _unresolved_first_import():

@@ -201,13 +201,12 @@ class TestReplaceInFileFormatter:
             os.unlink(temp_path)
 
     @pytest.mark.asyncio
-    async def test_count_parameter(self):
-        """Test that count parameter is used."""
+    @pytest.mark.parametrize("count", [1, 2])
+    async def test_a_count_below_the_matches_shows_no_diff(self, count):
+        """`Edit` refuses this call, so no diff previews a change it never makes."""
         from zrb.llm.capabilities.tool_call.argument_formatter.replace_in_file_formatter import (
             replace_in_file_formatter,
         )
-
-        ui = MockUI()
 
         with tempfile.NamedTemporaryFile(mode="w", suffix=".txt", delete=False) as f:
             f.write("test test test")
@@ -219,22 +218,53 @@ class TestReplaceInFileFormatter:
                     "path": temp_path,
                     "old_text": "test",
                     "new_text": "demo",
-                    "count": 1,  # Replace only first occurrence
+                    "count": count,
                 }
             )
-
             with patch(
                 "zrb.llm.capabilities.tool_call.argument_formatter.replace_in_file_formatter.format_diff"
             ) as mock_diff:
-                mock_diff.return_value = "diff"
+                result = await replace_in_file_formatter(MockUI(), call, "")
+            assert result is None
+            mock_diff.assert_not_called()
+        finally:
+            os.unlink(temp_path)
 
-                with patch(
-                    "zrb.llm.capabilities.tool_call.argument_formatter.util.render_markdown"
-                ) as mock_render:
-                    mock_render.return_value = "rendered"
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("count", [-1, 3])
+    async def test_a_count_covering_every_match_diffs_them_all(self, count):
+        """Every match changes, and the diff is taken against that result."""
+        from zrb.llm.capabilities.tool_call.argument_formatter.replace_in_file_formatter import (
+            replace_in_file_formatter,
+        )
 
-                    result = await replace_in_file_formatter(ui, call, "")
-                    mock_diff.assert_called_once()
+        with tempfile.NamedTemporaryFile(mode="w", suffix=".txt", delete=False) as f:
+            f.write("test test test")
+            temp_path = f.name
+
+        try:
+            call = _call(
+                {
+                    "path": temp_path,
+                    "old_text": "test",
+                    "new_text": "demo",
+                    "count": count,
+                }
+            )
+            with (
+                patch(
+                    "zrb.llm.capabilities.tool_call.argument_formatter.replace_in_file_formatter.format_diff",
+                    return_value="diff",
+                ) as mock_diff,
+                patch(
+                    "zrb.llm.capabilities.tool_call.argument_formatter.util.render_markdown",
+                    return_value="rendered",
+                ),
+            ):
+                await replace_in_file_formatter(MockUI(), call, "")
+            mock_diff.assert_called_once_with(
+                "test test test", "demo demo demo", temp_path
+            )
         finally:
             os.unlink(temp_path)
 

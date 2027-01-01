@@ -46,8 +46,8 @@ async def replace_in_file(
         int,
         Field(
             description=(
-                "Occurrences to replace; -1 replaces EVERY one. Pass 1 unless "
-                "you confirmed old_text is unique or want a file-wide replace."
+                "Occurrences to replace; -1 replaces EVERY one. A count below "
+                "the number of matches is refused, so pass 1 for one place."
             )
         ),
     ] = -1,
@@ -60,7 +60,10 @@ async def replace_in_file(
     whether ``old_text`` only matched after ignoring whitespace (that match can
     land on a block at another indentation). If either surprises you, Read the
     file before anything else. Pass ``count=1`` unless you want every match
-    replaced.
+    replaced. A count smaller than the number of matches is refused and nothing
+    is written, because it would change only the first ones whether or not they
+    are the ones you meant: add a nearby line to ``old_text`` until it matches
+    one place.
 
     An edit that would leave the file unparsable is refused and nothing is
     written. If the result starts with `FAILED` and lists `[DIAGNOSTIC]` errors,
@@ -101,6 +104,10 @@ async def _replace_in_file_locked(
     if actual_old is None:
         return _describe_missing_match(content, old_text, path)
 
+    match_count = content.count(actual_old)
+    if 0 < count < match_count:
+        return _describe_ambiguous_match(path, content, actual_old, count)
+
     new_text, newline_note = _keep_line_break(actual_old, new_text)
     new_content = content.replace(actual_old, new_text, count)
     if _is_noop(content, new_content, actual_old, new_text):
@@ -115,7 +122,6 @@ async def _replace_in_file_locked(
         return _describe_io_failure("write", path, e)
     record_observed(abs_path, _as_universal_newlines(new_content))
 
-    match_count = content.count(actual_old)
     replacements = match_count if count < 0 else min(match_count, count)
     return compose_write_result(
         f"Successfully updated {path} ({replacements} replacement(s))"
@@ -259,6 +265,39 @@ def _describe_missing_match(content: str, old_text: str, path: str) -> str:
         f"dropping the line-number prefix through the first tab. Do not "
         f"retry with guessed text."
     )
+
+
+def _describe_ambiguous_match(
+    path: str, content: str, actual_old: str, count: int
+) -> str:
+    """Refuse a count that would change only the first of more matches.
+
+    `str.replace` takes the first *count* matches in file order, so a snippet the
+    model took for unique changes whichever copy comes first, and the result
+    still reads "1 replacement(s)". Naming the lines lets the model widen
+    `old_text` around the one it meant.
+    """
+    lines = _find_match_lines(content, actual_old)
+    shown = ", ".join(str(line) for line in lines[:10])
+    more = f" and {len(lines) - 10} more" if len(lines) > 10 else ""
+    return (
+        f"Error: this edit was not applied to {path}: old_text matches "
+        f"{len(lines)} places (lines {shown}{more}), and count={count} would "
+        f"change only the first {count}. The file is unchanged.\n"
+        "[SYSTEM SUGGESTION]: Add a line next to the place you mean to "
+        "old_text, so it matches only there. Pass count=-1 only if every "
+        "match should change."
+    )
+
+
+def _find_match_lines(content: str, needle: str) -> list[int]:
+    """The 1-based line each match of *needle* starts on, in file order."""
+    lines = []
+    start = content.find(needle)
+    while start != -1:
+        lines.append(len(_LINE_BREAK.findall(content, 0, start)) + 1)
+        start = content.find(needle, start + len(needle))
+    return lines
 
 
 def _keep_line_break(actual_old: str, new_text: str) -> tuple[str, str]:
