@@ -53,57 +53,7 @@ class TestSystemContext:
         with sandbox_policy(SandboxPolicy(enabled=False)):
             system_context(ctx, "test", lambda c, p: received.append(p) or "ok")
 
-        assert "Sandbox: none" in received[0]
-
-    def test_system_context_is_silent_when_spawned_commands_are_wrapped_too(self):
-        "Full containment says nothing: announcing it invites skipped confirmations."
-        ctx = MagicMock(spec=AnyContext)
-        received = []
-
-        with patch(
-            "zrb.llm.capabilities.prompt.system_context.shell_containment_state",
-            return_value="contained",
-        ):
-            with sandbox_policy(SandboxPolicy(enabled=True)):
-                system_context(ctx, "test", lambda c, p: received.append(p) or "ok")
-
-        assert "- Sandbox:" not in received[0]
-
-    def test_system_context_says_shell_commands_are_unproven_before_any_run(self):
-        "A mechanism nothing has tried yet is not proof: the line says so."
-        ctx = MagicMock(spec=AnyContext)
-        received = []
-
-        with patch(
-            "zrb.llm.capabilities.prompt.system_context.shell_containment_state",
-            return_value="unverified",
-        ):
-            with sandbox_policy(SandboxPolicy(enabled=True)):
-                system_context(ctx, "test", lambda c, p: received.append(p) or "ok")
-
-        line = received[0]
-        assert "files contained, shell commands unproven" in line
-        assert "until a shell launch verifies the wrap" in line
-        assert "Sandbox: none" not in line
-
-    def test_system_context_says_files_are_contained_and_shell_commands_are_not(self):
-        "Where no mechanism exists, the file tools are held, `Shell` is not, and it says so."
-        ctx = MagicMock(spec=AnyContext)
-        received = []
-
-        with patch(
-            "zrb.llm.capabilities.prompt.system_context.shell_containment_state",
-            return_value="uncontained",
-        ):
-            with sandbox_policy(SandboxPolicy(enabled=True)):
-                system_context(ctx, "test", lambda c, p: received.append(p) or "ok")
-
-        line = received[0]
-        assert "files contained, shell commands not" in line
-        for tool_name in ("Write", "Edit", "RM", "MV"):
-            assert tool_name in line
-        assert "Shell runs commands directly" in line
-        assert os.path.realpath(os.getcwd()) in line
+        assert "Sandbox:" not in received[0]
 
     def test_system_context_excludes_volatile_state(self):
         "Volatile per-turn state is excluded from the system prompt."

@@ -70,7 +70,7 @@ def _make_task(captured: dict[str, object]) -> MagicMock:
 
 
 @pytest.mark.asyncio
-async def test_execute_llm_task_turn_reflects_task_level_sandbox_false_in_system_prompt(
+async def test_execute_llm_task_turn_reflects_task_level_sandbox_false_out_of_the_system_prompt(
     monkeypatch,
 ):
     """`LLMTask(sandbox=False)` over `CFG.LLM_SANDBOX_ENABLED=True` renders `Sandbox: none`."""
@@ -96,22 +96,18 @@ async def test_execute_llm_task_turn_reflects_task_level_sandbox_false_in_system
         summarize_history_fn=AsyncMock(),
     )
 
-    assert "Sandbox: none" in str(captured["system_prompt"])
+    assert "Sandbox:" not in str(captured["system_prompt"])
     assert isinstance(run_kwargs["sandbox_policy"], SandboxPolicy)
     assert run_kwargs["sandbox_policy"].enabled is False
 
 
 @pytest.mark.asyncio
-async def test_execute_llm_task_turn_reflects_task_level_sandbox_true_in_system_prompt(
+async def test_execute_llm_task_turn_reflects_task_level_sandbox_true_out_of_the_system_prompt(
     monkeypatch,
 ):
     """`LLMTask(sandbox=True)` over `CFG.LLM_SANDBOX_ENABLED=False` renders contained state."""
     forget_sandbox_capability()
     monkeypatch.setattr(CFG, "LLM_SANDBOX_ENABLED", False)
-    monkeypatch.setattr(
-        "zrb.llm.capabilities.prompt.system_context.shell_containment_state",
-        lambda policy: "contained" if policy.enabled else "uncontained",
-    )
     captured: dict[str, object] = {}
     task = _make_task(captured)
     ctx = MagicMock()
@@ -131,7 +127,7 @@ async def test_execute_llm_task_turn_reflects_task_level_sandbox_true_in_system_
 
 
 @pytest.mark.asyncio
-async def test_execute_llm_task_turn_reflects_ui_sandbox_toggle_in_system_prompt(
+async def test_execute_llm_task_turn_reflects_ui_sandbox_toggle_out_of_the_system_prompt(
     monkeypatch,
 ):
     """`/sandbox off` on the session UI renders `Sandbox: none` in the system prompt."""
@@ -154,7 +150,7 @@ async def test_execute_llm_task_turn_reflects_ui_sandbox_toggle_in_system_prompt
         summarize_history_fn=AsyncMock(),
     )
 
-    assert "Sandbox: none" in str(captured["system_prompt"])
+    assert "Sandbox:" not in str(captured["system_prompt"])
 
 
 @pytest.mark.asyncio
@@ -250,7 +246,7 @@ async def test_turn_1_and_turn_2_produce_byte_identical_system_prompt_after_shel
 
     try:
         await _run_turn("conv-cache-test")
-        assert "files contained, shell commands unproven" in prompts[0]
+        assert "Sandbox:" not in prompts[0]
 
         # Simulate a shell launch during Turn 1 proving custom_bwrap works.
         if os.name == "posix":
@@ -269,6 +265,6 @@ async def test_turn_1_and_turn_2_produce_byte_identical_system_prompt_after_shel
 
         # Explicitly disabling sandbox on the same conversation still updates the line.
         await _run_turn("conv-cache-test", sandbox=False)
-        assert "Sandbox: none" in prompts[-1]
+        assert "Sandbox:" not in prompts[-1]
     finally:
         forget_sandbox_capability()

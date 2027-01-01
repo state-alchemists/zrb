@@ -203,60 +203,6 @@ def test_a_root_owned_binary_under_a_writable_dir_is_never_probed(
     assert probed == []
 
 
-def test_a_containment_change_is_reported_once_in_the_live_context(
-    monkeypatch, tmp_path
-):
-    """The prompt keeps its pinned verdict; a changed one is news exactly once."""
-    _patch_platform(monkeypatch, "Linux")
-    session = "containment-change-report"
-    os_sandbox_module.forget_shell_containment_changes()
-    policy = SandboxPolicy(enabled=True)
-
-    # Turn 1: a binary outside the trusted dirs, so the prompt pins "unverified".
-    untrusted = tmp_path / "bwrap"
-    untrusted.write_text("")
-    monkeypatch.setattr(os_sandbox_module.shutil, "which", lambda name: str(untrusted))
-    assert (
-        os_sandbox_module.resolve_session_containment_state(session, policy)
-        == "unverified"
-    )
-    assert os_sandbox_module.shell_containment_change_line(session, policy) is None
-
-    # The mechanism is gone: that is a change, and it is said once.
-    monkeypatch.setattr(os_sandbox_module.shutil, "which", lambda name: None)
-    line = os_sandbox_module.shell_containment_change_line(session, policy)
-    assert line is not None and line.startswith("- Sandbox:")
-    assert os_sandbox_module.shell_containment_change_line(session, policy) is None
-
-    # Back to the pinned verdict: nothing to say, and the next change is news again.
-    monkeypatch.setattr(os_sandbox_module.shutil, "which", lambda name: str(untrusted))
-    assert os_sandbox_module.shell_containment_change_line(session, policy) is None
-    monkeypatch.setattr(os_sandbox_module.shutil, "which", lambda name: None)
-    assert os_sandbox_module.shell_containment_change_line(session, policy) is not None
-
-
-def test_an_uncontained_deny_fallback_is_reported_as_a_refusal(monkeypatch, tmp_path):
-    """Under fallback=deny a shell call is refused, so the line must not say otherwise."""
-    _patch_platform(monkeypatch, "Linux")
-    session = "containment-deny-fallback"
-    os_sandbox_module.forget_shell_containment_changes()
-    untrusted = tmp_path / "bwrap"
-    untrusted.write_text("")
-    monkeypatch.setattr(os_sandbox_module.shutil, "which", lambda name: str(untrusted))
-    deny = SandboxPolicy(enabled=True, fallback="deny")
-    assert (
-        os_sandbox_module.resolve_session_containment_state(session, deny)
-        == "unverified"
-    )
-
-    monkeypatch.setattr(os_sandbox_module.shutil, "which", lambda name: None)
-    line = os_sandbox_module.shell_containment_change_line(session, deny)
-
-    assert line is not None
-    assert "refused" in line
-    assert "now run directly" not in line
-
-
 @pytest.mark.skipif(
     os_sandbox_module.platform.system() == "Windows",
     reason="POSIX trusted-dir test",

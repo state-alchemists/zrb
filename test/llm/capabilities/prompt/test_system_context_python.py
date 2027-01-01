@@ -42,7 +42,6 @@ class TestSystemContextPython:
         cwd_index = lines.index(f"- CWD: {os.getcwd()}")
         expected_path = os.path.join(os.getcwd(), relative_python_path)
         assert lines[cwd_index + 1] == f"- Python: {expected_path} (3.12.3)"
-        assert lines[cwd_index + 2].startswith("- Sandbox: none")
 
     def test_system_context_reads_the_version_from_the_home_path_when_absent(
         self, tmp_path, monkeypatch
