@@ -169,10 +169,6 @@ def test_read_hook_output_does_not_drop_a_child_that_exits_in_the_first_poll():
     assert stdout == b"hello-context"
 
 
-@pytest.mark.skipif(
-    os.name != "posix",
-    reason="the close-error guard is in the selector loop; Windows uses communicate",
-)
 class _ProcThatWritesAsItExits:
     """A child that writes and exits just after a select found nothing to read.
 
@@ -199,6 +195,7 @@ class _ProcThatWritesAsItExits:
         return self.returncode
 
 
+@pytest.mark.skipif(os.name != "posix", reason="polls POSIX pipes")
 def test_read_hook_output_keeps_output_written_as_the_child_exits():
     "Output buffered when the child exits is read, even with no EOF to wait for."
     process = _ProcThatWritesAsItExits()
@@ -211,6 +208,10 @@ def test_read_hook_output_keeps_output_written_as_the_child_exits():
     assert stdout == b"late-context"
 
 
+@pytest.mark.skipif(
+    os.name != "posix",
+    reason="the close-error guard is in the selector loop; Windows uses communicate",
+)
 def test_read_hook_output_survives_a_pipe_that_fails_to_close():
     "A close() that raises must not escape."
     process = _FakeProc(
