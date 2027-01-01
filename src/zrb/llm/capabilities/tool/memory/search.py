@@ -17,9 +17,9 @@ def search_memory(
         str,
         Field(
             description=(
-                "Plain words describing the subject. Stop words are dropped and "
-                "any word may match, so 'how do I deploy staging' looks for "
-                "deploy and staging."
+                "Plain words describing the subject. Any word may match, and "
+                "frequent words are downweighted by IDF in any language, so "
+                "'how do I deploy staging' ranks deploy and staging highest."
             )
         ),
     ],

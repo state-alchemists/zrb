@@ -44,6 +44,7 @@ class CoreView:
     cap: int
     scheduled_shown: tuple[Fact, ...] = ()
     scheduled_hidden: tuple[Fact, ...] = ()
+    is_pin_starved: bool = False
 
     @property
     def shown_ids(self) -> tuple[str, ...]:
@@ -83,26 +84,15 @@ def render_core_view(
     two.
     """
     pinned, loops = select_core_facts(facts, today)
-    pin_text = (
-        render_section(always_heading, [render_fact_line(fact) for fact in pinned])
-        if pinned
-        else ""
+    pin_text, kept_pins, pins_cut, pin_chars = _render_pinned_tier(
+        pinned, cap, always_heading
     )
-    # The reservation is against loops, not against the cap. A store that arrived
-    # already larger than the cap — a migrated one — still has to be cut somewhere,
-    # and a block that ignores the bound is the one thing the cap exists to stop.
-    # So pins come first and are cut last, which is what leaves the overflow to the
-    # delta instead of silently lengthening the prompt.
-    if len(pin_text) > cap:
-        pin_text = cut_lines(pin_text, cap)
-    pin_lines = set(pin_text.splitlines())
-    kept_pins = tuple(fact for fact in pinned if render_fact_line(fact) in pin_lines)
     # The separator and the loop section's own heading cost characters too, and the
     # frame is spent the moment one loop is shown: charging the separator alone let
     # a 68-character line into a 70-character cap and render 82.
     pin_cost = len(pin_text) + (2 if pin_text else 0)
     frame = len(loops_heading) + 1
-    room = max(0, cap - pin_cost - frame)
+    room = 0 if pins_cut > 0 else max(0, cap - pin_cost - frame)
     shown, hidden, lines = _fit_loops(_rotated(loops, offset), room, today)
     blocks = [pin_text] if pin_text else []
     if lines:
@@ -110,16 +100,55 @@ def render_core_view(
     scheduled_shown, scheduled_hidden = append_scheduled_section(
         blocks, facts, cap, today, enabled=include_scheduled
     )
+    is_pin_starved = _is_tier_pin_starved(
+        bool(pinned), pins_cut, pin_chars, cap, shown, hidden, room
+    )
     return CoreView(
         text="\n\n".join(blocks),
         pins=kept_pins,
-        pins_cut=len(pinned) - len(kept_pins),
+        pins_cut=pins_cut,
         shown=tuple(shown),
         hidden=tuple(hidden),
-        pin_chars=len(pin_text),
+        pin_chars=pin_chars,
         cap=cap,
         scheduled_shown=scheduled_shown,
         scheduled_hidden=scheduled_hidden,
+        is_pin_starved=is_pin_starved,
+    )
+
+
+def _render_pinned_tier(
+    pinned: Sequence[Fact], cap: int, always_heading: str
+) -> tuple[str, tuple[Fact, ...], int, int]:
+    """Render and bound the pinned tier without emitting an orphaned heading."""
+    if not pinned:
+        return "", (), 0, 0
+    full_pin_text = render_section(
+        always_heading, [render_fact_line(fact) for fact in pinned]
+    )
+    pin_text = (
+        cut_lines(full_pin_text, cap) if len(full_pin_text) > cap else full_pin_text
+    )
+    pin_lines = set(pin_text.splitlines())
+    kept_pins = tuple(fact for fact in pinned if render_fact_line(fact) in pin_lines)
+    if not kept_pins:
+        return "", (), len(pinned), len(full_pin_text)
+    return pin_text, kept_pins, len(pinned) - len(kept_pins), len(pin_text)
+
+
+def _is_tier_pin_starved(
+    has_pins: bool,
+    pins_cut: int,
+    pin_chars: int,
+    cap: int,
+    shown: Sequence[Fact],
+    hidden: Sequence[Fact],
+    room: int,
+) -> bool:
+    if not has_pins:
+        return False
+    return (
+        pins_cut > 0 or pin_chars >= cap or (bool(hidden) and not shown and room == 0)
     )
 
 
@@ -145,16 +174,35 @@ def render_window_note(view: CoreView, listed: int = 6) -> str:
 
     The ids are the point. A count alone tells a reader that something is missing
     and nothing about what, and the whole failure this rotation replaces was loops
-    disappearing without a trace. When the pinned tier alone is over the cap the
-    line says so first, because that is the figure the reader can act on.
+    disappearing without a trace. When the pinned tier fills the cap, or leaves
+    too little room for the loop section's heading, or starves a tier in
+    two-tier mode, the line says so first, because that is the figure the reader
+    can act on. It names which of those it is: a pin that fits the cap is not
+    "alone" over it.
     """
-    if view.pin_chars >= view.cap:
-        return (
-            f"The pinned tier alone costs {view.pin_chars} of {view.cap} characters, "
-            "so no open loop fits this block. Unpin a claim to make room."
-        )
     parts: list[str] = []
-    if view.hidden:
+    if view.is_pin_starved or (bool(view.pins) and view.pin_chars >= view.cap):
+        if view.shown and view.hidden:
+            parts.append(
+                f"The pinned tier uses {view.pin_chars} of {view.cap} characters "
+                "and leaves no room for open loops in a starved tier "
+                f"({_format_hidden_ids(view.hidden, listed)}). "
+                "Unpin a claim to make room."
+            )
+        elif view.pin_chars >= view.cap:
+            parts.append(
+                f"The pinned tier alone costs {view.pin_chars} of {view.cap} "
+                "characters, so no open loop fits this block. "
+                "Unpin a claim to make room."
+            )
+        else:
+            parts.append(
+                f"The pinned tier costs {view.pin_chars} of {view.cap} "
+                "characters, which leaves too little room for the open-loops "
+                "section (its heading included), so no open loop fits this "
+                "block. Unpin a claim to make room."
+            )
+    elif view.hidden:
         total = len(view.shown) + len(view.hidden)
         parts.append(
             f"Open loops rotate: this block shows {len(view.shown)} of {total}. "

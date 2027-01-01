@@ -12,6 +12,7 @@ from zrb.llm.contracts.memory.paths import (
     FACTS_DIR,
     GITIGNORE_FILE,
     JOURNAL_DIR,
+    LEGACY_CORE_FILE,
     LOG_DIR,
     WEEK_DIR,
     WEEKS_DIR,
@@ -58,13 +59,58 @@ def git_commit(message: str) -> None:
     managed = [
         name for name in _MANAGED_PATHS if os.path.exists(os.path.join(root, name))
     ]
-    if not managed:
+    stage_targets: list[str] = []
+    if managed:
+        if _git(root, "add", "-A", "--", *managed) is None:
+            return
+        stage_targets.extend(managed)
+    stage_targets.extend(_stage_deleted_legacy_core(root))
+    if not stage_targets:
         return
-    if _git(root, "add", "-A", "--", *managed) is None:
-        return
-    staged = _staged_paths(root, managed)
+    staged = _staged_paths(root, stage_targets)
     if not staged:
         return
+    _commit_staged(root, message, staged)
+
+
+def git_commit_tracked_deletion(relative_path: str, message: str) -> None:
+    """Stage and commit the deletion of a single already-tracked file, best effort.
+
+    Never initializes a new repository and never stages an existing or untracked
+    file, so removing a retired file like ``core.md`` keeps the audit repo clean
+    without sweeping in anything else.
+    """
+    if not CFG.LLM_MEMORY_GIT_ENABLED:
+        return
+    root = paths.memory_dir()
+    if _existing_repository_for(root) is None:
+        return
+    if os.path.exists(os.path.join(root, relative_path)):
+        return
+    if not _is_tracked(root, relative_path):
+        return
+    if _git(root, "add", "-u", "--", relative_path) is None:
+        return
+    staged = _staged_paths(root, [relative_path])
+    if staged:
+        _commit_staged(root, message, staged)
+
+
+def _stage_deleted_legacy_core(root: str) -> list[str]:
+    if os.path.exists(os.path.join(root, LEGACY_CORE_FILE)):
+        return []
+    if not _is_tracked(root, LEGACY_CORE_FILE):
+        return []
+    if _git(root, "add", "-u", "--", LEGACY_CORE_FILE) is None:
+        return []
+    return [LEGACY_CORE_FILE]
+
+
+def _is_tracked(root: str, relative_path: str) -> bool:
+    return _git(root, "ls-files", "--error-unmatch", "--", relative_path) is not None
+
+
+def _commit_staged(root: str, message: str, staged: list[str]) -> None:
     _git(
         root,
         "-c",
@@ -96,6 +142,18 @@ def _staged_paths(root: str, managed: list[str]) -> list[str]:
     return [line for line in changed.splitlines() if line]
 
 
+def _existing_repository_for(root: str) -> str | None:
+    """An existing repository this store owns, or ``None`` without creating one."""
+    if os.path.isdir(os.path.join(root, ".git")):
+        marker = os.path.join(root, _OWNED_MARKER)
+        return root if os.path.isfile(marker) else None
+    if paths.is_store_within_notes():
+        enclosing = _enclosing_repository(root)
+        if enclosing is not None:
+            return enclosing if _is_notes_root(enclosing) else None
+    return None
+
+
 def _repository_for(root: str) -> str | None:
     """The repository this store commits into, or ``None`` if it has none to use.
 
@@ -109,13 +167,13 @@ def _repository_for(root: str) -> str | None:
     would get memory commits in its history, and its staged work inside them: the
     notes are a guest there, and a guest does not commit.
     """
+    existing = _existing_repository_for(root)
+    if existing is not None:
+        return existing
     if os.path.isdir(os.path.join(root, ".git")):
-        marker = os.path.join(root, _OWNED_MARKER)
-        return root if os.path.isfile(marker) else None
-    if paths.is_store_within_notes():
-        enclosing = _enclosing_repository(root)
-        if enclosing is not None:
-            return enclosing if _is_notes_root(enclosing) else None
+        return None
+    if paths.is_store_within_notes() and _enclosing_repository(root) is not None:
+        return None
     return _init_owned_repository(root)
 
 

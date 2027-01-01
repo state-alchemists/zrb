@@ -37,23 +37,35 @@ def approve_if_path_inside_notes_dir(args: dict[str, Any]) -> bool:
     return approve_if_path_inside_parent(args, CFG.LLM_NOTES_DIR)
 
 
+def _protected_memory_dirs() -> tuple[str, ...]:
+    """Memory store directories inside notes that must only be mutated via tools."""
+    notes_dir = os.path.abspath(os.path.expanduser(CFG.LLM_NOTES_DIR))
+    return (CFG.LLM_MEMORY_DIR, os.path.join(notes_dir, "memory-v1"))
+
+
 def is_path_inside_notes_outside_memory(args: dict[str, object]) -> bool:
-    """The notes directory, minus the memory store that lives inside it.
+    """The notes directory, minus the memory stores that live inside it.
 
     Memory has its own tools, and they enforce what a raw file write does not: a
     kebab-case id, a bounded claim, no prompt-injection marker, and the core's
     cap. `Write` on `core.md` or a fact file is the same act with none of those
     checks, and `RM` deletes a claim `Forget` would have retired — so mutating
-    the store asks. Reading it stays approved: the store is still notes.
+    the active store or the rollback `memory-v1/` store asks. Reading them stays
+    approved: the stores are still notes.
     """
     if not approve_if_path_inside_notes_dir(args):
         return False
     path = args.get("path")
-    return path is None or not is_path_inside_parent(str(path), CFG.LLM_MEMORY_DIR)
+    if path is None:
+        return True
+    return not any(
+        is_path_inside_parent(str(path), directory)
+        for directory in _protected_memory_dirs()
+    )
 
 
 def approve_if_mv_inside_notes_dir(args: dict[str, Any]) -> bool:
-    """Both ends inside the notes directory, neither of them in the store."""
+    """Both ends inside the notes directory, neither of them in a memory store."""
     src = args.get("src")
     dst = args.get("dst")
     if src is None or dst is None:
@@ -61,7 +73,10 @@ def approve_if_mv_inside_notes_dir(args: dict[str, Any]) -> bool:
     ends = (str(src), str(dst))
     if not all(is_path_inside_parent(end, CFG.LLM_NOTES_DIR) for end in ends):
         return False
-    return not any(is_path_inside_parent(end, CFG.LLM_MEMORY_DIR) for end in ends)
+    protected = _protected_memory_dirs()
+    return not any(
+        is_path_inside_parent(end, directory) for end in ends for directory in protected
+    )
 
 
 def approve_if_path_inside_parent(args: dict[str, Any], parent_path: str) -> bool:

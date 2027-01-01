@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING
 
 from zrb.config.config import CFG
 from zrb.llm.contracts.memory import render, store
-from zrb.llm.contracts.memory.model import KIND_FACT, KIND_LOOP
+from zrb.llm.contracts.memory.model import KIND_FACT, KIND_LEARNING, KIND_LOOP
 from zrb.llm.contracts.memory.schedule import is_expired, parse_iso_date
 from zrb.llm.contracts.memory.scope import is_scope_inherited, resolve_active_scope
 from zrb.llm.contracts.shared.usage_log import UsageRecord
@@ -78,9 +78,13 @@ def read_snapshot() -> MemorySnapshot:
         # matches what `render_memory_block` can inject into this session.
         core_chars=len(view.text),
         core_cap=CFG.LLM_MEMORY_CORE_MAX_CHARS,
-        # The counts mirror what the core renders: a pin is a standing belief,
-        # and an open loop renders whether or not it is pinned.
-        pinned=sum(1 for fact in visible if fact.pin and fact.kind == KIND_FACT),
+        # The counts mirror what the core renders: a pin is a standing belief
+        # or pinned learning, and an open loop renders whether or not it is pinned.
+        pinned=sum(
+            1
+            for fact in visible
+            if fact.pin and fact.kind in (KIND_FACT, KIND_LEARNING)
+        ),
         loops=sum(1 for fact in visible if fact.kind == KIND_LOOP),
         active=len(visible),
         retired=len(retired),

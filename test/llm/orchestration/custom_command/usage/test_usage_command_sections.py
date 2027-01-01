@@ -405,3 +405,27 @@ def test_the_memory_section_counts_the_block_not_the_file(memory_dir):
     facts = store.load_facts()
     assert snapshot.core_chars == len(render_core(facts, store.today()))
     assert snapshot.core_chars > len(render_core(facts))
+
+
+def test_usage_snapshot_counts_pinned_learnings_alongside_pinned_facts(memory_dir):
+    _write_fact(memory_dir, "pinned-fact", "A pinned fact.", pin=True, kind="fact")
+    _write_fact(
+        memory_dir,
+        "pinned-learning",
+        "A pinned learning.",
+        pin=True,
+        kind="learning",
+        evidence="sess-1, sess-2",
+    )
+    _write_fact(
+        memory_dir,
+        "unpinned-learning",
+        "An unpinned learning.",
+        pin=False,
+        kind="learning",
+        evidence="sess-1",
+    )
+
+    snapshot = read_snapshot()
+    assert snapshot.pinned == 2
+    assert snapshot.active == 3

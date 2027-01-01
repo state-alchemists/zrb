@@ -26,7 +26,7 @@ from zrb.config.config import CFG
 from zrb.util.file_lock import FileLockTimeout
 from zrb.util.owner_only import makedirs_owner_only, tighten_once, write_text_owner_only
 
-_LEGACY_CORE_FILE = "core.md"
+LEGACY_CORE_FILE = "core.md"
 _LEGACY_CORE_PREFIXES = ("## Always", "## Open loops")
 
 FACTS_DIR = "facts"
@@ -138,8 +138,18 @@ def should_convert() -> bool:
     `LLM_MEMORY_DIR` somewhere else — a checkout, a temporary store, a test —
     gets no surprise conversion of their notes into it, and `zrb memory migrate`
     remains the explicit way to do that.
+
+    A notes directory that already completed ``memory-v1 -> memory-v2``
+    migration (``.version-v2``) or holds a ``memory-v1`` store while running in
+    v2 layout never falls back to legacy notes conversion.
     """
-    return not is_converted() and is_store_within_notes()
+    if is_converted() or not is_store_within_notes():
+        return False
+    if is_v2_converted():
+        return False
+    if not is_v1_layout() and os.path.isdir(v1_memory_dir()):
+        return False
+    return True
 
 
 def is_store_within_notes() -> bool:
@@ -331,7 +341,8 @@ def prepare() -> str:
     """
     root = ensure_store()
     _convert_once()
-    _remove_legacy_core(root)
+    if not is_v1_layout():
+        _remove_legacy_core(root)
     return root
 
 
@@ -342,7 +353,7 @@ def _remove_legacy_core(root: str) -> None:
     core section heading, so a hand-written file placed in a custom store is
     never touched.
     """
-    legacy = os.path.join(root, _LEGACY_CORE_FILE)
+    legacy = os.path.join(root, LEGACY_CORE_FILE)
     if not os.path.isfile(legacy) or os.path.islink(legacy):
         return
     try:
@@ -355,7 +366,13 @@ def _remove_legacy_core(root: str) -> None:
     try:
         os.remove(legacy)
     except OSError:
-        pass
+        return
+    # Deferred: audit_trail imports this module; runs only when retiring core.md.
+    from zrb.llm.contracts.memory import audit_trail
+
+    audit_trail.git_commit_tracked_deletion(
+        LEGACY_CORE_FILE, "memory: retire generated core.md"
+    )
 
 
 def _is_within(path: str, parent: str) -> bool:
