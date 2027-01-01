@@ -307,8 +307,8 @@ def _sandbox_change_lines(session_name: str) -> list[str]:
     """The one line a containment change earns, or nothing when it has not changed.
 
     The system prompt keeps the conversation's pinned Turn-1 verdict, so this is
-    where a launch that proved or disproved the wrap is reported without
-    invalidating the cached prompt prefix.
+    where a changed verdict is reported without invalidating the cached prompt
+    prefix.
     """
     if not session_name:
         return []
