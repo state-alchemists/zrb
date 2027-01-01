@@ -24,8 +24,6 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 
-from zrb.util.contextvar_scope import scoped
-
 # The level each SDK logger is read at. OpenAI logs the failure reason at DEBUG
 # with cheap arguments. Anthropic, at DEBUG, dumps every request's options --
 # the whole history -- so it is read at INFO, where only the retry line is.
@@ -170,11 +168,6 @@ def watch_sdk_retries(print_fn: Callable[..., object]) -> Iterator[None]:
     try:
         yield
     finally:
-        try:
-            _current_watch.reset(token)
-        except (ValueError, RuntimeError):
-            # A generator resumed or closed in another context cannot reset a
-            # token this one set; clearing this context's watch is enough.
-            _current_watch.set(None)
+        _current_watch.reset(token)
         for lease in leases:
             lease.release()

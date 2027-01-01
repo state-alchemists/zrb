@@ -81,24 +81,22 @@ class PacedModel(WrapperModel):
         """Pace a streamed request; this is the entry a run with a stream handler takes."""
         await self._pace(messages)
         # The SDK retries while the stream opens, before its first event.
-        # Exit `watch_sdk_retries` before yielding so closing or cancelling the
-        # generator from another `contextvars.Context` never raises ValueError.
+        # Exit `watch_sdk_retries` before yielding: it sets and resets a context
+        # variable, and a stream closed or cancelled from another
+        # `contextvars.Context` cannot reset this one's token. A retry the SDK
+        # makes mid-stream therefore goes undrawn.
         stream_cm = super().request_stream(
             messages, model_settings, model_request_parameters, run_context
         )
-        # The SDK retries while the stream opens *and* after it starts emitting.
-        # `watch_sdk_retries` restores its own context variable defensively, so the
-        # lease can span the body even when this generator is closed from another
-        # context.
         with watch_sdk_retries(self._print_fn):
             response_stream = await stream_cm.__aenter__()
-            try:
-                yield response_stream
-            except BaseException:
-                if not await stream_cm.__aexit__(*sys.exc_info()):
-                    raise
-            else:
-                await stream_cm.__aexit__(None, None, None)
+        try:
+            yield response_stream
+        except BaseException:
+            if not await stream_cm.__aexit__(*sys.exc_info()):
+                raise
+        else:
+            await stream_cm.__aexit__(None, None, None)
 
     async def _pace(self, messages: list[ModelMessage]) -> None:
         """Wait until one more request fits the budget, and record it."""

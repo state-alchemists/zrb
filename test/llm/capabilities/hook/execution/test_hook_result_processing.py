@@ -191,6 +191,16 @@ class TestExtractPreToolDecision:
         assert decision.allow is True
         assert decision.force_prompt is False
 
+    def test_a_later_deny_beats_an_earlier_allow(self):
+        "Only deny is final: a permissive answer must not hide a stricter hook."
+        results = [
+            HookExecutionResult(success=True, permission_decision="allow"),
+            HookExecutionResult(success=True, permission_decision="deny"),
+        ]
+        decision = extract_pre_tool_decision(results)
+        assert decision.deny is True
+        assert decision.allow is False
+
     def test_deny_carries_earlier_updated_input(self):
         "updatedInput captured before a later deny is still surfaced (harmless,"
         results = [

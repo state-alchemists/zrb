@@ -142,13 +142,22 @@ class PreToolDecision:
     additional_context: str | None = None
 
 
-def extract_pre_tool_decision(
-    hook_results: list[HookExecutionResult],
-) -> PreToolDecision:
-    """Interpret PreToolUse decisions, including input rewrites and context."""
-    updated_input: dict | None = None
-    additional_context: str | None = None
-    for result in hook_results:
+class _PreToolScan:
+    """What a PreToolUse chain has said so far, while the scan goes on.
+
+    The permissive answer is remembered rather than returned: a deny later in the
+    chain is final and must still win, so only the end of the chain can settle it.
+    Among allow and ask the first hook in priority order decides, as before.
+    """
+
+    def __init__(self) -> None:
+        self.updated_input: dict | None = None
+        self.additional_context: str | None = None
+        self.permissive: str | None = None
+        self.permissive_reason: str | None = None
+
+    def absorb(self, result: HookExecutionResult) -> PreToolDecision | None:
+        """Take one hook's result; return a deny, or None to keep scanning."""
         hso = _hook_specific(result)
         permission = hso.get("permissionDecision") or result.permission_decision
         reason = _pre_tool_reason(result, hso)
@@ -156,32 +165,57 @@ def extract_pre_tool_decision(
             return PreToolDecision(
                 deny=True,
                 reason=reason or "Blocked by PreToolUse hook",
-                updated_input=updated_input,
+                updated_input=self.updated_input,
             )
+        self._absorb_input(hso, result)
+        if self.additional_context is None:
+            self.additional_context = result.additional_context or hso.get(
+                "additionalContext"
+            )
+        # "defer" (or any unrecognized value) is no opinion: keep scanning,
+        # then fall through to the normal approval flow.
+        if permission in ("ask", "allow") and self.permissive is None:
+            self.permissive = permission
+            self.permissive_reason = reason
+        return None
+
+    def decision(self) -> PreToolDecision:
+        """The decision the chain as a whole supports, once nothing denied."""
+        if self.permissive is None:
+            return PreToolDecision(
+                updated_input=self.updated_input,
+                additional_context=self.additional_context,
+            )
+        return PreToolDecision(
+            force_prompt=self.permissive == "ask",
+            allow=self.permissive == "allow",
+            reason=self.permissive_reason,
+            updated_input=self.updated_input,
+            additional_context=self.additional_context,
+        )
+
+    def _absorb_input(
+        self, hso: dict[str, object], result: HookExecutionResult
+    ) -> None:
         new_input = hso.get("updatedInput")
         if new_input is None:
             new_input = result.updated_input
         # `None` means the hook left the input alone; `{}` is a decision to send
         # the call with no arguments at all, so presence is what is tested.
-        if new_input is not None and updated_input is None:
-            updated_input = new_input
-        if additional_context is None:
-            additional_context = result.additional_context or hso.get(
-                "additionalContext"
-            )
-        # "defer" (or any unrecognized value) is no opinion: keep scanning,
-        # then fall through to the normal approval flow.
-        if permission in ("ask", "allow"):
-            return PreToolDecision(
-                force_prompt=permission == "ask",
-                allow=permission == "allow",
-                reason=reason,
-                updated_input=updated_input,
-                additional_context=additional_context,
-            )
-    return PreToolDecision(
-        updated_input=updated_input, additional_context=additional_context
-    )
+        if isinstance(new_input, dict) and self.updated_input is None:
+            self.updated_input = new_input
+
+
+def extract_pre_tool_decision(
+    hook_results: list[HookExecutionResult],
+) -> PreToolDecision:
+    """Interpret PreToolUse decisions, including input rewrites and context."""
+    scan = _PreToolScan()
+    for result in hook_results:
+        deny = scan.absorb(result)
+        if deny is not None:
+            return deny
+    return scan.decision()
 
 
 @dataclass
