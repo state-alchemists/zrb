@@ -37,15 +37,20 @@ def _scripted_manager(
     monkeypatch,
     *,
     timeout: float = 5.0,
+    started: "asyncio.Event | None" = None,
 ) -> HookManager:
     """A manager whose reviewer does what *outcomes* says, one entry per run.
 
-    An entry is `"hang"` (never returns, so the timeout cancels it), `"fail"` (a
-    result that did not succeed) or anything else (a review that finished).
+    An entry is `"hang"` (never returns, so the manager's timeout cancels it),
+    `"fail"` (a result that did not succeed) or anything else (a review that
+    finished). *started* is set as the hanging review begins, so a test can wait
+    for the run instead of waiting out a number.
+
+    The budget is a hang guard, not a measurement: the manager wraps every step
+    of the run in it, so it also covers writing the turn to disk and claiming the
+    batch, which a loaded runner does far slower than a short budget assumes.
     """
     monkeypatch.setattr(CFG, "LLM_MEMORY_REVIEWER_BATCH_TURNS", batch_turns)
-    # Only timeout tests need a short budget; failure tests keep generous slack
-    # so slow CI file-lock / thread-pool scheduling never trips the timeout.
     for module in (
         "zrb.llm.capabilities.hook.builtin.memory_reviewer",
         "zrb.llm.capabilities.hook.builtin.memory_review_batch",
@@ -58,6 +63,8 @@ def _scripted_manager(
             reviews.runs.append(context)
             outcome = next(script, "ok")
             if outcome == "hang":
+                if started is not None:
+                    started.set()
                 await asyncio.sleep(3600)
             return HookResult(success=outcome != "fail")
 
@@ -77,12 +84,26 @@ async def test_a_review_that_times_out_hands_its_turns_to_the_next_review(
     reviews, monkeypatch, caplog
 ):
     """The cancel at the timeout used to take the whole batch with it."""
-    manager = _scripted_manager(reviews, ["hang"], 2, monkeypatch, timeout=0.3)
+    started = asyncio.Event()
+    manager = _scripted_manager(
+        reviews, ["hang"], 2, monkeypatch, timeout=3.0, started=started
+    )
 
     with caplog.at_level("WARNING"):
         await _fire(manager, HookEvent.STOP, _stop_payload("one"))
-        await _fire(manager, HookEvent.STOP, _stop_payload("two"))
+        # No drain here: the hook's own timeout is what has to cancel the
+        # review, so nothing may cancel it first.
+        await manager.execute_hooks(HookEvent.STOP, _stop_payload("two"))
+        pending = list(manager.background_tasks)
+        # The review is in flight before anything below is asserted, whatever
+        # the runner's load; the timeout then ends it.
+        await asyncio.wait_for(started.wait(), timeout=30)
+        await asyncio.wait_for(
+            asyncio.gather(*pending, return_exceptions=True), timeout=30
+        )
+
     assert reviews.turn_texts == [["one", "two"]]
+    assert "timed out after" in caplog.text
     assert "wait for the next review" in caplog.text
 
     await _fire(manager, HookEvent.SESSION_END, {"reason": "exit"})
