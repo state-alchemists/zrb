@@ -24,9 +24,11 @@ SRC_ROOT = Path(__file__).parents[2] / "src" / "zrb"
 MAX_SOURCE_FILE_LINES = 600
 
 OVERSIZED = {
+    # A facade: its length is public surface, held by test_facade_size_budget.py.
     "llm/presentation/ui/base/ui.py": 848,
     "llm/capabilities/hook/builtin/memory_review_batch.py": 770,
     "llm/contracts/memory/validation.py": 766,
+    # A facade: its length is public surface, held by test_facade_size_budget.py.
     "llm/presentation/ui/default/ui.py": 696,
     # A table of CFG settings, mostly user-facing docs, with no logic to move.
     "config/mixins/llm/dictation.py": 669,
