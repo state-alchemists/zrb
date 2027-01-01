@@ -2,53 +2,71 @@
 
 # Examples
 
-Each folder is a self-contained `zrb_init.py` you can copy into your own project and adapt. Start with **Basics** if you're new to Zrb, then jump to whichever topic matches what you're building.
+Each folder is a self-contained `zrb_init.py` you can copy into your own project and adapt. Find the one closest to what you are building, run it, then read the guide it links to.
+
+## Run an example
+
+```bash
+cd examples/basic-task
+zrb            # lists the tasks this example registers
+zrb hello      # runs one of them
+```
+
+zrb reads the `zrb_init.py` in the directory you run it from, so `cd` into an example first. New to zrb? Do [Your First Pipeline](../docs/get-started/first-pipeline.md), then start with the Basics table.
 
 ## Basics
 
-| Example | What it demonstrates |
-|---|---|
-| [`basic-task`](basic-task) | `Task` with inputs and a plain Python action |
-| [`cmd-task`](cmd-task) | `CmdTask` — running shell commands |
-| [`task-dependencies`](task-dependencies) | Chaining tasks with `>>` |
-| [`task-groups`](task-groups) | Organizing tasks into subcommands with `Group` |
-| [`async-task`](async-task) | Writing an async task with `asyncio` |
+| Example | What it shows | Guide |
+| --- | --- | --- |
+| [`basic-task`](basic-task/README.md) | `Task` with inputs and a plain Python action, `Tpl`, `@make_task` | [Defining Tasks](../docs/tasks/defining-tasks.md) |
+| [`cmd-task`](cmd-task/README.md) | Running shell commands with `CmdTask` | [Python and Shell Tasks](../docs/tasks/python-and-shell-tasks.md) |
+| [`async-task`](async-task/README.md) | Writing an async task with `asyncio` | [Python and Shell Tasks](../docs/tasks/python-and-shell-tasks.md) |
+| [`task-dependencies`](task-dependencies/README.md) | Chaining tasks with `>>` and `<<`, fallbacks and successors | [Dependencies and Flow](../docs/tasks/dependencies-and-flow.md) |
+| [`task-groups`](task-groups/README.md) | Organizing tasks into subcommands with `Group` | [CLI and Groups](../docs/tasks/cli-and-groups.md) |
 
-## Automation
+## Automation and serving
 
-| Example | What it demonstrates |
-|---|---|
-| [`trigger-scheduler`](trigger-scheduler) | Event-driven and scheduled (cron) tasks |
-| [`web-auth`](web-auth) | Configuring authentication for the web UI |
+| Example | What it shows | Guide |
+| --- | --- | --- |
+| [`trigger-scheduler`](trigger-scheduler/README.md) | Event-driven and scheduled (cron) tasks | [Triggers and Schedulers](../docs/tasks/triggers-and-schedulers.md) |
+| [`web-auth`](web-auth/README.md) | Authentication for the web UI | [Web UI](../docs/operations/web-ui.md#how-do-i-turn-on-login) |
 
-## Programming the LLM Agent
+## Programming the LLM agent
 
-| Example | What it demonstrates |
-|---|---|
-| [`agent-in-pipeline`](agent-in-pipeline) | An `LLMTask` as an ordinary DAG node, with a custom in-process tool |
-| [`llm-hooks`](llm-hooks) | Lifecycle hooks (`PRE_TOOL_USE`, etc.) for an `LLMChatTask` |
-| [`permission-policy`](permission-policy) | Custom `PermissionPolicy` to gate tool use |
-| [`plan-mode`](plan-mode) | Plan Mode's read-only discovery phase |
-| [`model-tiering`](model-tiering) | Automatic model downgrading via `model_getter`/`model_renderer` |
-| [`live-context`](live-context) | Injecting live, per-turn runtime state into the prompt |
-| [`lsp-config`](lsp-config) | Registering a custom Language Server for code intelligence |
-| [`chat-gpio-ptt`](chat-gpio-ptt) | Driving a chat session from hardware buttons with `append_trigger` |
-| [`voice-interaction`](voice-interaction) | Spoken replies and voice (push-to-talk / hands-free) input via `enable_speech`/`enable_dictation` |
+| Example | What it shows | Guide |
+| --- | --- | --- |
+| [`agent-in-pipeline`](agent-in-pipeline/README.md) | An `LLMTask` as an ordinary DAG node, with a custom in-process tool | [Programming the Agent](../docs/agent/llm-tasks.md) |
+| [`llm-hooks`](llm-hooks/README.md) | Lifecycle hooks (`PRE_TOOL_USE`, and others) for an `LLMChatTask` | [Hooks](../docs/agent/hooks.md) |
+| [`permission-policy`](permission-policy/README.md) | A custom `PermissionPolicy` that gates tool use | [Permission Policy](../docs/agent/permissions.md) |
+| [`plan-mode`](plan-mode/README.md) | Plan Mode's read-only discovery phase | [Permission Policy → Plan Mode](../docs/agent/permissions.md#plan-mode) |
+| [`model-tiering`](model-tiering/README.md) | Automatic model downgrading with `model_getter` and `model_renderer` | [Models](../docs/agent/models.md) |
+| [`live-context`](live-context/README.md) | Injecting live, per-turn runtime state into the prompt | [Programming the Prompt](../docs/agent/prompts.md) |
+| [`lsp-config`](lsp-config/README.md) | Registering a custom Language Server for code intelligence | [LSP Support](../docs/agent/lsp.md) |
+| [`chat-gpio-ptt`](chat-gpio-ptt/README.md) | Driving a chat session from hardware buttons with `append_trigger` | [LLMChatTask Reference](../docs/agent/llmchat-task-reference.md) |
+| [`voice-interaction`](voice-interaction/README.md) | Spoken replies and voice input with `enable_speech` and `enable_dictation` | [Voice and Camera](../docs/agent/voice-and-camera.md) |
 
-## Custom Chat UIs
+## Custom chat UIs
 
-| Example | What it demonstrates |
-|---|---|
-| [`chat-minimal-ui`](chat-minimal-ui) | The simplest possible custom UI backend |
-| [`chat-sse`](chat-sse) | Server-Sent Events + CLI dual mode |
-| [`chat-telegram`](chat-telegram) | CLI + Telegram dual mode |
+| Example | What it shows | Guide |
+| --- | --- | --- |
+| [`chat-minimal-ui`](chat-minimal-ui/README.md) | The simplest custom UI backend: implement two methods | [Custom UI](../docs/agent/custom-ui.md) |
+| [`chat-sse`](chat-sse/README.md) | Server-Sent Events and CLI dual mode | [Custom UI](../docs/agent/custom-ui.md) |
+| [`chat-telegram`](chat-telegram/README.md) | CLI and Telegram dual mode | [Custom UI](../docs/agent/custom-ui.md) |
 
 ## Appearance
 
-| Example | What it demonstrates |
-|---|---|
-| [`themes`](themes) | Shell scripts for curated `zrb llm chat` color palettes, plus [`themes/monokai`](themes/monokai) registering a custom theme with `register_theme` |
+| Example | What it shows | Guide |
+| --- | --- | --- |
+| [`themes`](themes/README.md) | Shell scripts for curated `zrb llm chat` colour palettes | [Chat TUI Configuration](../docs/configuration/llm-tui.md) |
+| [`themes/monokai`](themes/monokai/README.md) | A custom theme registered with `register_theme` | [Chat TUI Configuration](../docs/configuration/llm-tui.md) |
+
+## Related
+
+- [Extending zrb](../docs/extending-zrb.md) — what you want to change, the extension point that does it, and the example for it
+- [Tasks](../docs/tasks/README.md) — the guides behind the Basics and Automation examples
+- [The Agent](../docs/agent/README.md) — the guides behind the LLM and chat UI examples
+- [LLM Recipes](../docs/agent/recipes.md) — tested snippets for the most common agent changes
 
 ---
 
-Looking for the API reference behind any of these? See the [Documentation Directory](../README.md#-documentation-directory) in the main README.
+🔖 [Documentation Home](../docs/README.md) > Examples

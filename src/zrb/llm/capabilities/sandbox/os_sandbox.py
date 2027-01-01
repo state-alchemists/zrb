@@ -276,7 +276,7 @@ def _containment_from_cache(binary: str | None, cache: dict[str, bool]) -> str:
     return "contained" if verdict else "uncontained"
 
 
-# The prompt-side spelling of the question above (ADR-0034 names `-> bool`
+# The prompt-side spelling of the question above (ADR-0053 names `-> bool`
 # functions as questions; this alias keeps the shorter name for callers).
 shell_sandbox_available = is_shell_sandbox_available
 

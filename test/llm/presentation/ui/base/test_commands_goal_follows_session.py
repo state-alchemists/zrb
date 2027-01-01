@@ -70,7 +70,7 @@ def test_save_forwards_session_messages_without_changing_the_save(
     ui, goal_store, tmp_path, monkeypatch
 ):
     """`/save` saves exactly as before; messages other sessions send to the
-    old name now reach the saved one (ADR-0091)."""
+    old name now reach the saved one (ADR-0188)."""
     from zrb.llm.capabilities.session_message.store import (
         resolve_forward,
     )

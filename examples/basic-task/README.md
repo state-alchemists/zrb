@@ -1,5 +1,7 @@
 # Basic Task Example
 
+Docs: [Defining Tasks](../../docs/tasks/defining-tasks.md), [Inputs](../../docs/tasks/inputs.md)
+
 This example shows how to create simple Zrb tasks with inputs and actions.
 
 ## Task Types

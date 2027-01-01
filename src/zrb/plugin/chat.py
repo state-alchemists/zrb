@@ -1,7 +1,7 @@
 """Customize the built-in chat task without paying for it at startup.
 
 `zrb llm chat` is registered as a `LazyTask` stand-in so that no command pays
-for pydantic-ai (ADR-0031). `on_chat` is the plugin-facing name for the one
+for pydantic-ai (ADR-0043). `on_chat` is the plugin-facing name for the one
 call that keeps that deferral: hand over the work, not the task.
 """
 

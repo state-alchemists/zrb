@@ -48,7 +48,7 @@ class RunScope:
     """Everything one agent run carries, as one immutable value.
 
     `run_agent` binds it as `current_run_scope` for the life of the run. It is
-    the only carrier of the run's state (ADR-0004,
+    the only carrier of the run's state (ADR-0005,
     docs/technical-specs/context-propagation.md). Policies (permission,
     sandbox, agent mode) are not here: they change mid-run, so they stay
     ambient.

@@ -1,5 +1,7 @@
 # Task Groups Example
 
+Docs: [CLI and Groups](../../docs/tasks/cli-and-groups.md)
+
 Shows how to organize tasks in groups (subcommands).
 
 ## Creating Groups

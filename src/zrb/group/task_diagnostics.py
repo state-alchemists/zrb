@@ -111,7 +111,7 @@ def find_task_diagnostics(
         if id(task) in reachable or id(task) in replaced_ids:
             continue
         # A built-in registration frozen in the snapshot, such as the chat
-        # stand-in `zrb.builtin.llm.deferred` registers (ADR-0031): a dispatch
+        # stand-in `zrb.builtin.llm.deferred` registers (ADR-0043): a dispatch
         # swaps it for the real task, so an init module importing the stand-in
         # holds an object the tree no longer does. zrb registered it, not the
         # project.

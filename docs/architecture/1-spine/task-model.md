@@ -33,15 +33,15 @@
 
 1. **Tasks are plain Python, not a DSL.** A task is an object built in ordinary code, so the language's own tools — imports, functions, loops, a debugger — are the configuration language. → [ADR-0001](../../adr/adr-0001.md)
 
-2. **Values are deferred until a run resolves them.** A parameter is a literal, a callable taking the context, or a `Tpl` template rendered against the context. A plain string is always a literal, so braces in a shell command never surprise anyone. → [ADR-0005](../../adr/adr-0005.md)
+2. **Values are deferred until a run resolves them.** A parameter is a literal, a callable taking the context, or a `Tpl` template rendered against the context. A plain string is always a literal, so braces in a shell command never surprise anyone. → [ADR-0006](../../adr/adr-0006.md)
 
-3. **Inputs and envs are typed objects, inherited upstream-first.** Each input type owns its prompting, parsing, default and web rendering. Inheritance is one walk over the graph that visits each task once, and a task's own envs always override what it inherits, whatever the graph's shape. → [ADR-0009](../../adr/adr-0009.md)
+3. **Inputs and envs are typed objects, inherited upstream-first.** Each input type owns its prompting, parsing, default and web rendering. Inheritance is one walk over the graph that visits each task once, and a task's own envs always override what it inherits, whatever the graph's shape. → [ADR-0010](../../adr/adr-0010.md), [ADR-0011](../../adr/adr-0011.md)
 
-4. **One lifecycle, many task types.** `BaseTask` owns dependencies, retries and readiness; each task type supplies only how its action runs. → [ADR-0007](../../adr/adr-0007.md)
+4. **One lifecycle, many task types.** `BaseTask` owns dependencies, retries and readiness; each task type supplies only how its action runs. → [ADR-0008](../../adr/adr-0008.md)
 
-5. **Nothing runs unless it was registered.** `zrb_init.py` files are loaded from the filesystem root down to the working directory, and a task becomes a command only through an explicit `add_task` or `@make_task(group=...)`. A declared task nobody can reach is reported, not silently ignored. → [ADR-0010](../../adr/adr-0010.md)
+5. **Nothing runs unless it was registered.** `zrb_init.py` files are loaded from the filesystem root down to the working directory, and a task becomes a command only through an explicit `add_task` or `@make_task(group=...)`. A declared task nobody can reach is reported, not silently ignored. → [ADR-0012](../../adr/adr-0012.md)
 
-6. **Long-running automation is still a task.** A trigger or scheduler is a daemon task that pushes events into an XCom queue; each event runs a callback task in its own session, through the same engine. → [ADR-0014](../../adr/adr-0014.md)
+6. **Long-running automation is still a task.** A trigger or scheduler is a daemon task that pushes events into an XCom queue; each event runs a callback task in its own session, through the same engine. → [ADR-0016](../../adr/adr-0016.md)
 
 ### Invariants
 
@@ -152,10 +152,10 @@ sequenceDiagram
 ## See Also
 
 - [Task Execution](task-execution.md) — what the engine does with a task once a run starts
-- [Tasks & Execution Lifecycle](../../core-concepts/tasks-and-lifecycle.md) — the user's view of declaring tasks
-- [CLI & Groups](../../core-concepts/cli-and-groups.md) — registering tasks and organizing commands
-- [Inputs](../../core-concepts/inputs.md) and [Environments](../../core-concepts/environments.md) — the parameter objects, from the user's side
-- [Basic Tasks](../../task-types/basic-tasks.md) — the task types, with examples
-- [Triggers & Schedulers](../../task-types/triggers-and-schedulers.md) — daemon tasks and callbacks
+- [Tasks & Execution Lifecycle](../../tasks/defining-tasks.md) — the user's view of declaring tasks
+- [CLI & Groups](../../tasks/cli-and-groups.md) — registering tasks and organizing commands
+- [Inputs](../../tasks/inputs.md) and [Environments](../../tasks/environments.md) — the parameter objects, from the user's side
+- [Basic Tasks](../../tasks/python-and-shell-tasks.md) — the task types, with examples
+- [Triggers & Schedulers](../../tasks/triggers-and-schedulers.md) — daemon tasks and callbacks
 
 🔖 [Documentation Home](../../README.md) > [Architecture](../README.md) > The Task Model

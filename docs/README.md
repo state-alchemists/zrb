@@ -2,75 +2,97 @@
 
 # Zrb Documentation
 
-Zrb scales from a one-line `zrb please` to a hundred-node pipeline with an agent in the middle. Pick the path that matches what you came for.
+Zrb is a Python automation tool with an AI agent built in. You define tasks in plain Python, chain them into pipelines, and run them from the shell or a web page. The same engine runs `zrb llm chat`, a coding agent you can program and extend.
+
+This page lists every page once, under the section that owns it.
 
 ## Start here
 
-| You are… | Read, in order |
-|---|---|
-| **New to zrb** | [Installation](installation/installation.md) → [Verify: your first task](installation/installation.md#3-verify-installation) → [First LLM chat](installation/installation.md#first-llm-chat) |
-| **Here for the agent** | [LLM docs index](llm/README.md) → [LLM Integration](llm/llm-integration.md) → [LLM Recipes](llm/recipes.md) → [Programming the Agent](llm/programming-the-agent.md) → [Permission Policy](llm/permission-policy.md) |
-| **Writing pipelines** | [Tasks & Execution Lifecycle](core-concepts/tasks-and-lifecycle.md) → [CLI and Groups](core-concepts/cli-and-groups.md) → [Inputs](core-concepts/inputs.md) → [Task Types](#iii-task-types) |
-| **Running zrb for a team** (config, web UI, CI) | [Environment Variables](configuration/env-vars.md) → [Web UI Guide](advanced-topics/web-ui.md) → [CI/CD Integration](advanced-topics/ci-cd.md) |
-| **Contributing to zrb** | [Contributing](contributing/README.md) → [Architecture](architecture/README.md) → [ADRs](adr/README.md) |
+| You want to… | Read, in order |
+| --- | --- |
+| Try zrb for the first time | [Installation](get-started/installation.md) → [Your first pipeline](get-started/first-pipeline.md) → [Your first chat](get-started/first-chat.md) |
+| Automate work with tasks | [Tasks](tasks/README.md) → [Defining tasks](tasks/defining-tasks.md) → [Dependencies and flow](tasks/dependencies-and-flow.md) |
+| Use the AI agent | [Your first chat](get-started/first-chat.md) → [The chat](agent/chat.md) → [Recipes](agent/recipes.md) |
+| Make zrb do something it does not do yet | [Extending zrb](extending-zrb.md) |
+| Run zrb for a team (web UI, CI, your own CLI) | [Operations](operations/README.md) |
+| Look up a setting | [Configuration](configuration/env-vars.md) and the [LLM configuration index](configuration/llm-config.md) |
+| Change zrb itself | [Contributing](contributing/README.md) → [Architecture](architecture/README.md) |
 
-Prefer copy-pasting a working example? See [`examples/`](../examples/README.md).
+Prefer a working example to copy? See [`examples/`](../examples/README.md).
 
-For maintainers, three maps have three jobs: the [Code Map](contributing/code-map.md) is where code lives, the [Change Map](architecture/change-map.md) is symptom → file, and the [Quick Map](llm/quick-map.md) is the LLM layers.
+## The map
 
----
+The docs have seven sections. Each answers a different question, so a topic lives in exactly one of them:
 
-## I. The Agent
+| Section | Answers | Kind of page |
+| --- | --- | --- |
+| [Get started](#get-started) | How do I install zrb and get a first result? | Tutorials |
+| [Tasks](#tasks) | How do I automate work with tasks and pipelines? | Guides |
+| [Agent](#agent) | How do I use, program and extend the AI agent? | Guides and API reference |
+| [Operations](#operations) | How do I run zrb for a team? | Guides |
+| [Configuration](#configuration) | What does this setting do? | Reference |
+| [Architecture and decisions](#architecture-and-decisions) | Why is zrb built this way? | Explanation |
+| [Contributing](#contributing) | How do I change zrb and get it merged? | Process |
 
-See the [LLM docs index](llm/README.md) for every page about `zrb llm chat`, `LLMTask` and `LLMChatTask`, grouped into using, configuring, and programming the agent. Writing a plugin in its own repository? Import from [`zrb.plugin`](llm/plugin-api.md), the versioned surface that survives zrb refactors.
+[Extending zrb](extending-zrb.md) cuts across the sections: it maps what you want to change to the extension point and the page that covers it.
 
-## II. Core Concepts
+## Get started
 
-- [Tasks & Execution Lifecycle](core-concepts/tasks-and-lifecycle.md) — `zrb_init.py`, the three ways to define a task, dependencies, and flow control
-- [CLI and Groups](core-concepts/cli-and-groups.md)
-- [Inputs](core-concepts/inputs.md)
-- [Environments (Envs)](core-concepts/environments.md)
-- [Session, Context & XCom](core-concepts/session-and-context.md)
-- [The `@make_task` Decorator](core-concepts/make-task.md) — full parameter reference
-- [XCom Deep Dive](core-concepts/xcom-deep-dive.md) — queue methods, patterns and pitfalls
+- [Installation](get-started/installation.md) — install zrb on macOS, Linux, Windows, Termux or Docker, and check it works
+- [Your first pipeline](get-started/first-pipeline.md) — write two tasks, connect them, run them from the shell and the web UI
+- [Your first chat](get-started/first-chat.md) — connect a model and hold a first conversation with the agent
 
-## III. Task Types
+## Tasks
 
-- [Task & CmdTask](task-types/basic-tasks.md) — Python actions and shell commands
-- [Custom Tasks](task-types/custom-tasks.md) — subclassing `BaseTask`
-- [Readiness: HttpCheck & TcpCheck](task-types/readiness-checks.md)
-- [Automation: Triggers & Schedulers](task-types/triggers-and-schedulers.md)
-- [File Ops: Scaffolder & RsyncTask](task-types/file-ops.md)
-- [LLMChatTask API Reference](task-types/llmchat-task.md)
-- [LLMTask API Reference](task-types/llm-task.md) — single-shot LLM step for pipelines
-- [Built-in Helper Tasks](task-types/builtin-helpers.md) — Git, Base64, UUID, HTTP, remote hosts, and more
+Start at the [Tasks section index](tasks/README.md).
 
-## IV. Configuration
+- **Concepts:** [Defining tasks](tasks/defining-tasks.md) · [Dependencies and flow](tasks/dependencies-and-flow.md) · [CLI and groups](tasks/cli-and-groups.md) · [Inputs](tasks/inputs.md) · [Environments](tasks/environments.md) · [Context and XCom](tasks/context-and-xcom.md)
+- **Task types:** [Python and shell tasks](tasks/python-and-shell-tasks.md) · [Custom tasks](tasks/custom-tasks.md) · [Readiness checks](tasks/readiness-checks.md) · [Triggers and schedulers](tasks/triggers-and-schedulers.md) · [File operations](tasks/file-operations.md) · [Built-in tasks](tasks/builtin-tasks.md)
+- **Quality:** [Testing tasks](tasks/testing-tasks.md)
 
-- [Environment Variables](configuration/env-vars.md) — general, task-runtime, CLI colour, and web UI settings
-- [LLM Configuration](configuration/llm-config.md) — index of every `ZRB_LLM_*` setting, one page per feature: [models & rate limits](configuration/llm-models.md) · [prompts](configuration/llm-prompts.md) · [conversation context](configuration/llm-context.md) · [tools & extensions](configuration/llm-tools.md) · [chat TUI](configuration/llm-tui.md) · [timeouts & limits](configuration/llm-limits.md) · [voice & camera](configuration/llm-voice-camera.md)
-- [LLM Component Collections](configuration/llm-collections.md) — registries for skills, agents, hooks, prompts and tools
+## Agent
 
-## V. Advanced Topics
+Start at the [Agent section index](agent/README.md).
 
-- [Web UI Guide](advanced-topics/web-ui.md)
-- [White-labeling: Create a Custom CLI](advanced-topics/white-labeling.md)
-- [CI/CD Integration](advanced-topics/ci-cd.md)
-- [Logging](advanced-topics/logging.md)
-- [Testing Zrb Tasks](advanced-topics/testing-tasks.md)
-- [Upgrading Guide](advanced-topics/upgrading-guide.md) (4.x; pre-4.0 releases in [Upgrading History](advanced-topics/upgrading-history.md))
+- **Use the chat:** [The chat](agent/chat.md) · [Recipes](agent/recipes.md) · [Voice and camera](agent/voice-and-camera.md) · [Voice troubleshooting](agent/voice-troubleshooting.md) · [Session messaging](agent/session-messaging.md) · [Choosing a harness](agent/harness-comparison.md)
+- **Program it in Python:** [LLM tasks](agent/llm-tasks.md) · [Prompts](agent/prompts.md) · [Models](agent/models.md) · [Context and memory](agent/context-and-memory.md) · [Component registries](agent/component-registries.md)
+- **Extend it:** [Tools](agent/tools.md) · [Skills](agent/skills.md) · [Sub-agents](agent/sub-agents.md) · [Hooks](agent/hooks.md) · [Built-in hooks](agent/built-in-hooks.md) · [MCP](agent/mcp.md) · [LSP](agent/lsp.md) · [Custom UI](agent/custom-ui.md) · [Programming the voice](agent/programming-the-voice.md) · [Plugins](agent/plugins.md) · [Claude Code compatibility](agent/claude-compatibility.md)
+- **Control and safety:** [Permissions](agent/permissions.md) · [Approval](agent/approval.md) · [Sandbox](agent/sandbox.md)
+- **Reference:** [LLMTask](agent/llm-task-reference.md) · [LLMChatTask](agent/llmchat-task-reference.md)
 
-## VI. For Contributors
+## Operations
 
-- [Contributing](contributing/README.md) — where to start, in the order you will need it
-- [Architecture: The Design of Zrb](architecture/README.md) — each part's problem, principles and invariants
-- [Architecture Decision Records](adr/README.md) — why things are the way they are
-- [LLM Chat Request Lifecycle](llm/llm-chat-lifecycle.md) — one request traced through the source
-- Technical specs: [Context Propagation](technical-specs/context-propagation.md), [LLM Memory](technical-specs/llm-memory.md), [LLM Notes Directory](technical-specs/llm-context.md), [LLM History Sanitization](technical-specs/llm-history-sanitization.md)
+Start at the [Operations section index](operations/README.md).
 
-## VII. Changelog
+- [Web UI](operations/web-ui.md) · [CI/CD](operations/ci-cd.md) · [White-labeling](operations/white-labeling.md) · [Logging](operations/logging.md) · [Upgrading](operations/upgrading.md) · [Upgrading history (1.x–3.x)](operations/upgrading-history.md)
 
-- [Changelog](changelog/README.md) — full release history
+## Configuration
+
+Every setting is an environment variable, documented on exactly one page.
+
+- [Environment variables](configuration/env-vars.md) — general, task runtime, CLI colors and web UI
+- [LLM configuration index](configuration/llm-config.md) — every `ZRB_LLM_*` setting, by feature: [models](configuration/llm-models.md) · [prompts](configuration/llm-prompts.md) · [context](configuration/llm-context.md) · [tools](configuration/llm-tools.md) · [chat TUI](configuration/llm-tui.md) · [limits](configuration/llm-limits.md) · [voice and camera](configuration/llm-voice-camera.md)
+
+## Architecture and decisions
+
+- [Architecture](architecture/README.md) — the context zrb works in, the parts, and how each part is designed; four tiers from the whole system down to single features
+- [Chat request tour](architecture/chat-request-tour.md) — one `zrb llm chat` message followed through the source
+- [Change map](architecture/change-map.md) — from a symptom or an intent to the file that decides it
+- [Technical specs](technical-specs/README.md) — exact internals: [context propagation](technical-specs/context-propagation.md), [memory](technical-specs/llm-memory.md), [notes directory](technical-specs/llm-context.md), [history sanitization](technical-specs/llm-history-sanitization.md)
+- [Architecture Decision Records](adr/README.md) — one record per decision, with the alternatives rejected
+
+## Contributing
+
+Start at [Contributing](contributing/README.md).
+
+- **Process:** [Maintainer guide](contributing/maintainer-guide.md) · [Agent workflow](contributing/agent-workflow.md) · [Releasing](contributing/releasing.md)
+- **Rules:** [Coding conventions](contributing/coding-conventions.md) · [Framework conventions](contributing/framework-conventions.md) · [Which pattern do I reach for?](contributing/which-pattern.md) · [Writing docs](contributing/writing-docs.md)
+- **Maps:** [Code map](contributing/code-map.md) (by directory) · [Feature index](contributing/feature-index.md) (by feature) · [Change map](architecture/change-map.md) (by symptom) · [Glossary](contributing/glossary.md)
+- **Measuring:** [Performance](contributing/performance.md) · [Evaluating the agent](contributing/evaluating-the-agent.md)
+
+## Changelog
+
+- [Changelog](changelog/README.md) — every release
 
 ---
 

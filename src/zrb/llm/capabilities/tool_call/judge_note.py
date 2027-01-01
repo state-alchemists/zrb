@@ -1,4 +1,4 @@
-"""The shell judge's one line, carried from the cascade to the prompt (ADR-0062).
+"""The shell judge's one line, carried from the cascade to the prompt (ADR-0152).
 
 A verdict is decided in ``agent/run/deferred_calls_cascade.py`` and drawn by
 ``handler.py::format_approval_message``, which is handed only the

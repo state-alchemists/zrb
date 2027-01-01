@@ -32,15 +32,15 @@ The prompt is read by the model on every request, so small mistakes here cost on
 
 ### Principles
 
-1. **Seven fixed sections: rules in files, facts in code.** `persona`, `principle`, `workflow`, `example` and `profile` are markdown files. `system_context` and `project_context` are built in Python from the real environment. There is no registry of arbitrary sections, so the whole prompt can be read from five files and two functions. → [ADR-0047](../../adr/adr-0047.md)
+1. **Seven fixed sections: rules in files, facts in code.** `persona`, `principle`, `workflow`, `example` and `profile` are markdown files. `system_context` and `project_context` are built in Python from the real environment. There is no registry of arbitrary sections, so the whole prompt can be read from five files and two functions. → [ADR-0104](../../adr/adr-0104.md)
 
-2. **The cached prefix stays byte-stable.** The system prompt carries only facts that hold for the whole session. Time, git state, todos, mode and the memory block go into a `<live-context>` block appended to the user's turn, so the system prompt and all earlier turns stay cacheable. → [ADR-0042](../../adr/adr-0042.md)
+2. **The cached prefix stays byte-stable.** The system prompt carries only facts that hold for the whole session. Time, git state, todos, mode and the memory block go into a `<live-context>` block appended to the user's turn, so the system prompt and all earlier turns stay cacheable. → [ADR-0103](../../adr/adr-0103.md)
 
-3. **Only the profile section varies by model.** `LLM_PROFILE` picks one of three files, `profile.minimal.md`, `profile.standard.md` or `profile.capable.md`. The other sections are shared plain markdown with no conditional markers, so every model gets the same safety baseline. → [ADR-0050](../../adr/adr-0050.md), [ADR-0047](../../adr/adr-0047.md)
+3. **Only the profile section varies by model.** `LLM_PROFILE` picks one of three files, `profile.minimal.md`, `profile.standard.md` or `profile.capable.md`. The other sections are shared plain markdown with no conditional markers, so every model gets the same safety baseline. → [ADR-0110](../../adr/adr-0110.md), [ADR-0104](../../adr/adr-0104.md)
 
-4. **A rule lives where it can be enforced.** Permissions and tools enforce actions; a tool's docstring explains that tool; skills carry domain method. The prompt keeps only general judgment. A new prompt rule must say why it cannot live lower down. → [ADR-0048](../../adr/adr-0048.md)
+4. **A rule lives where it can be enforced.** Permissions and tools enforce actions; a tool's docstring explains that tool; skills carry domain method. The prompt keeps only general judgment. A new prompt rule must say why it cannot live lower down. → [ADR-0107](../../adr/adr-0107.md)
 
-5. **Resolve at compose time, and layer additions.** Section list, file overrides and extra prompts are read each time the prompt is composed, not when the manager is built. Extra prompts are deltas over a shared registry, so a later change to config or the registry still shows up. → [ADR-0071](../../adr/adr-0071.md)
+5. **Resolve at compose time, and layer additions.** Section list, file overrides and extra prompts are read each time the prompt is composed, not when the manager is built. Extra prompts are deltas over a shared registry, so a later change to config or the registry still shows up. → [ADR-0198](../../adr/adr-0198.md)
 
 ### Invariants
 
@@ -83,7 +83,7 @@ flowchart TD
 | `resolve_system_prompt` | `src/zrb/llm/orchestration/task/shared_getters.py` | Composes the prompt for one run |
 | `create_agent` | `src/zrb/llm/engine/agent/common.py` | Passes the finished string to `pydantic_ai.Agent` as `instructions` |
 
-`get_prompt` and the section files sit at L0, under `shared/`, while the composition stays at L1. Reading a section and filling its placeholders is pure lookup: it needs `CFG` and the filesystem, and knows nothing about how sections are ordered. A tool that builds its own small agent — a summarizer, an extractor — needs a system prompt, and `tool/` may not import `prompt/`; putting the lookup between them is what keeps the two packages from importing each other (ADR-0050).
+`get_prompt` and the section files sit at L0, under `shared/`, while the composition stays at L1. Reading a section and filling its placeholders is pure lookup: it needs `CFG` and the filesystem, and knows nothing about how sections are ordered. A tool that builds its own small agent — a summarizer, an extractor — needs a system prompt, and `tool/` may not import `prompt/`; putting the lookup between them is what keeps the two packages from importing each other (ADR-0048, ADR-0104).
 
 ### How it runs
 
@@ -121,7 +121,7 @@ Separately, before each turn `LLMTask` asks the manager for the live-context blo
 zrb llm system-prompt > /tmp/prompt.md
 ```
 
-That is the file a model which takes a system prompt *by path* should be handed — see [Claude Compatibility](../../llm/claude-compatibility.md) for what a CLI driver does with it. The per-turn `<live-context>` block is not in it: that is state, rendered into the latest user message, not instructions.
+That is the file a model which takes a system prompt *by path* should be handed — see [Claude Compatibility](../../agent/claude-compatibility.md) for what a CLI driver does with it. The per-turn `<live-context>` block is not in it: that is state, rendered into the latest user message, not instructions.
 
 ### Variations
 
@@ -154,7 +154,7 @@ That is the file a model which takes a system prompt *by path* should be handed 
 - [The LLM Turn](../1-spine/llm-turn.md) — where the composed prompt enters the run
 - [History & Compaction](../3-peripheral-flow/history-and-compaction.md) — how the memory block survives summarization
 - [Sub-agents](sub-agents.md) — inherited sections and a child's own prompt
-- [Programming the Prompt](../../llm/programming-the-prompt.md) — the user-facing guide to overriding and extending
+- [Programming the Prompt](../../agent/prompts.md) — the user-facing guide to overriding and extending
 - [LLM Configuration](../../configuration/llm-config.md) — section, directory and profile settings
 
 🔖 [Documentation Home](../../README.md) > [Architecture](../README.md) > Prompts

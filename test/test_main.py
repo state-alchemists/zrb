@@ -41,7 +41,7 @@ def test_the_traceback_hint_honors_a_white_labeled_env_prefix(
     """A distribution that rebrands via `_ZRB_ENV_PREFIX` reads
     `ACME_LOGGING_LEVEL`, so printing a hardcoded `ZRB_`-prefixed name would
     hand its users a variable that does nothing. See
-    `docs/advanced-topics/white-labeling.md`."""
+    `docs/operations/white-labeling.md`."""
     monkeypatch.setenv("_ZRB_ENV_PREFIX", "ACME")
     _run_failing_task(tmp_path, monkeypatch, "hintcheck-white-label")
     captured = capsys.readouterr()
@@ -192,7 +192,7 @@ def test_strict_init_abort_message_honors_a_white_labeled_env_prefix(
 ):
     """A distribution that rebrands via `_ZRB_ENV_PREFIX` reads
     `ACME_INIT_STRICT`, so the abort message must name that prefix.
-    See `docs/advanced-topics/white-labeling.md`."""
+    See `docs/operations/white-labeling.md`."""
     init = tmp_path / "zrb_init.py"
     init.write_text("this_name_does_not_exist()\n")
     monkeypatch.chdir(tmp_path)

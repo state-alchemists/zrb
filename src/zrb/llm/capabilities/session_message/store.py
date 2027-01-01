@@ -1,4 +1,4 @@
-"""The files through which separate chat sessions reach each other (ADR-0091).
+"""The files through which separate chat sessions reach each other (ADR-0183).
 
 Everything lives under `CFG.LLM_SESSION_MESSAGE_DIR`, so any process on the
 machine can read and write it without a server, a socket or a lock:
@@ -15,7 +15,7 @@ machine can read and write it without a server, a socket or a lock:
   sees half of one; a reader claims it with a rename first, so two readers of
   the same inbox never deliver it twice.
 - `forward/<key>.json`: written when `/save` moves a chat from one conversation
-  to another (ADR-0091). It points the old key at the new one: a message sent
+  to another (ADR-0188). It points the old key at the new one: a message sent
   to the old name lands in the new inbox, and what was waiting in the old inbox
   is moved there. A live presence record under the old key beats its forward,
   and opening the old conversation again removes it.

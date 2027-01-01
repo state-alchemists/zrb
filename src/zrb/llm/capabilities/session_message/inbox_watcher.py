@@ -1,5 +1,5 @@
 """The receiving side of session messaging: keep this chat's presence record
-fresh and hand what lands in its inbox to the chat (ADR-0091).
+fresh and hand what lands in its inbox to the chat (ADR-0183).
 
 One watcher runs per terminal chat. Every `LLM_SESSION_MESSAGE_POLL_INTERVAL`
 (capped at `HEARTBEAT_SECONDS`, so a beat is never late) it reads the open

@@ -1,5 +1,7 @@
 # Programmable Live Context Example
 
+Docs: [Programming the Prompt](../../docs/agent/prompts.md)
+
 This example demonstrates `prompt_manager.add_live_context(name, provider)` — injecting volatile, per-turn runtime state into the agent's `<live-context>` block.
 
 ## System Prompt vs Live Context
@@ -81,11 +83,11 @@ llm_chat.prompt_manager.add_live_context(
 
 **Use the context** — the `ctx` argument is the active `AnyContext`; read `ctx.env.*` or inputs to tailor the line.
 
-**Prefer the system prompt instead?** For content that's stable within a session, use `prompt_manager.append_prompt(...)` so it joins the cached prefix — see [Programming the Prompt](../../docs/llm/programming-the-prompt.md#rung-6--sections-that-reflect-live-state).
+**Prefer the system prompt instead?** For content that's stable within a session, use `prompt_manager.append_prompt(...)` so it joins the cached prefix — see [Programming the Prompt](../../docs/agent/prompts.md#rung-6--sections-that-reflect-live-state).
 
 ## See Also
 
-- [`docs/llm/programming-the-prompt.md`](../../docs/llm/programming-the-prompt.md#rung-6--sections-that-reflect-live-state) — Per-turn live context providers
+- [`docs/agent/prompts.md`](../../docs/agent/prompts.md#rung-6--sections-that-reflect-live-state) — Per-turn live context providers
 - `src/zrb/llm/capabilities/prompt/live_context/context.py` — the built-in live-context rendering
 - `src/zrb/llm/capabilities/prompt/manager.py` — `add_live_context` / `append_prompt` / `create_live_context`
 - `examples/model-tiering/` — another `model_getter` / `model_renderer` / prompt-manager customization

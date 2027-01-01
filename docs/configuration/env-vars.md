@@ -1,34 +1,17 @@
-🔖 [Documentation Home](../README.md) > [Configuration](./) > Environment Variables
+🔖 [Documentation Home](../README.md) > [Configuration](README.md) > Environment Variables
 
 # General Environment Variables
 
-Zrb can be heavily customized using environment variables. These control everything from log levels to default text editors, and even the appearance of the Web UI.
+The settings that are not about the LLM: logging, file discovery, directories, task timings, CLI colors, the web UI and the diff editor. Every row gives the variable, what it does and its default.
 
-> This page is about Zrb's *own* config knobs (read via the `CFG` singleton). Looking for how to define environment variables for *your own tasks* instead? See [Core Concepts: Environments (Envs)](../core-concepts/environments.md).
-
-> This page covers the general knobs; the LLM, chat TUI and voice ones are in [LLM Configuration](./llm-config.md). `zrb config explain` (optionally `--keyword <text>`) prints every setting with its current value and description.
-
-> **Note on White-labeling:** If you have customized `_ZRB_ENV_PREFIX` (e.g., in `__main__.py` for a custom CLI), remember to replace `ZRB_` with your custom prefix (e.g., `ACME_LOGGING_LEVEL`).
-
-## Mistakes fail fast
-
-`zrb_init.py` is configured by assigning to `CFG` directly, so two common mistakes are caught at the assignment itself rather than surfacing as a silent no-op or a confusing error somewhere else:
-
-- Assigning a name `CFG` doesn't define (`CFG.LLM_MODELL = "..."`, a typo) raises `AttributeError` naming the closest real knob.
-- Assigning a value the setting can't accept (`CFG.LLM_MAX_REQUEST_PER_MINUTE = "not-a-number"`) raises `ValueError` right there, not on the next unrelated read.
-
-A mistyped *environment variable* is caught too, as a warning when zrb starts: `ZRB_LLM_MODELL is not a setting and is ignored. Did you mean ZRB_LLM_MODEL?`. Only a near miss of a real setting is reported, since a project's own `ZRB_*` variables read by its `zrb_init.py` are not typos.
-
-A variable of your own can be a near miss of a setting without being a typo — a white-labeled build reads `ARASAKA_LLM_PROXY_BASE_URL` right beside zrb's `ARASAKA_LLM_BASE_URL`. Name those in `PROJECT_ENV_KEYS` and the warning leaves them alone: comma-separated, without the prefix, exact (`LLM_PLUGIN_DIR`) or with a `*` glob (`LLM_PROXY_*`). The same list covers the retired-setting report below, and it is silence only — nothing named there ever becomes a suggestion for any other variable.
-
-A *retired* setting still in your environment is named at startup too, with what replaces it: `ZRB_LLM_VOICE_MODE is no longer read and is ignored. Set ZRB_LLM_DICTATION_BACKEND instead.` The full list is in `src/zrb/config/retired.py`; the [Upgrading Guide](../advanced-topics/upgrading-guide.md) explains each change.
-
-A setting renamed inside a major keeps reading its old name until the next major. Once a name stops being read, it reaches you as the retired-setting line above, naming what to set instead. [Upgrading to 4.0.0](../advanced-topics/upgrading-guide.md#upgrading-to-400) lists every name that stopped being read.
-
----
+- **Read through `CFG`.** These are zrb's *own* settings. To define environment variables for your own tasks, see [Environments](../tasks/environments.md).
+- **Other settings.** The LLM, chat TUI and voice settings are in [LLM Configuration](llm-config.md).
+- **See the live values.** `zrb config explain` prints every setting with its current value and description; add `--keyword <text>` to filter.
+- **White-labeled build.** If you changed `_ZRB_ENV_PREFIX`, replace `ZRB_` with your prefix (for example `ACME_LOGGING_LEVEL`). See [White-labeling](../operations/white-labeling.md).
 
 ## Table of Contents
 
+- [How mistakes are caught](#how-mistakes-are-caught)
 - [Core Configuration](#core-configuration)
 - [File Discovery & Loading](#file-discovery--loading)
 - [Directories and Files](#directories-and-files)
@@ -36,8 +19,22 @@ A setting renamed inside a major keeps reading its old name until the next major
 - [CLI Semantic Colors](#cli-semantic-colors)
 - [Web UI Configuration](#web-ui-configuration-experimental)
 - [Interactive Editing](#interactive-editing-diff-tools)
+- [Common setups](#common-setups)
+- [Related](#related)
 
----
+## How mistakes are caught
+
+`zrb_init.py` is configured by assigning to `CFG`, so mistakes surface at the assignment instead of as a silent no-op later:
+
+- **Unknown name.** `CFG.LLM_MODELL = "..."` (a typo) raises `AttributeError` naming the closest real setting.
+- **Value that cannot be cast.** `CFG.LLM_MAX_REQUEST_PER_MINUTE = "not-a-number"` raises `ValueError` right there, not on the next unrelated read.
+- **Mistyped environment variable.** zrb warns at startup: `ZRB_LLM_MODELL is not a setting and is ignored. Did you mean ZRB_LLM_MODEL?`. Only a near miss of a real setting is reported; a project's own `ZRB_*` variables read by its `zrb_init.py` are not typos.
+- **Retired setting.** A setting that is no longer read is named at startup with what replaces it: `ZRB_LLM_VOICE_MODE is no longer read and is ignored. Set ZRB_LLM_DICTATION_BACKEND instead.` The list is in `src/zrb/config/retired.py`.
+- **Renamed setting.** A setting renamed inside a major keeps reading its old name until the next major. [Upgrading to 4.0.0](../operations/upgrading.md#upgrading-to-400) lists every name that stopped being read, and the [Upgrading Guide](../operations/upgrading.md) explains each change.
+
+### Silencing the warning for your own variables
+
+A variable of your own can be a near miss of a setting without being a typo: a white-labeled build reads `ARASAKA_LLM_PROXY_BASE_URL` right beside zrb's `ARASAKA_LLM_BASE_URL`. Name those in `ZRB_PROJECT_ENV_KEYS`: comma-separated, without the prefix, exact (`LLM_PLUGIN_DIR`) or with a `*` glob (`LLM_PROXY_*`). The same list covers the retired-setting report. It is silence only: nothing named there ever becomes a suggestion for another variable.
 
 ## Core Configuration
 
@@ -47,8 +44,8 @@ A setting renamed inside a major keeps reading its old name until the next major
 | `ZRB_EDITOR` | Default text editor for interactive prompts | `nano` |
 | `ZRB_PROJECT_ENV_KEYS` | Your own variables under the `ZRB_` prefix (comma-separated, exact or `*` glob, prefix omitted) that the typo and retired-setting warnings should skip | (empty) |
 | `ZRB_IS_TERMUX` | Whether zrb runs under Termux (auto-detected; override for Termux-specific keybindings) | Auto-detected |
-| [`ZRB_LOGGING_LEVEL`](../advanced-topics/logging.md) | Verbosity of Zrb's internal logs | `WARNING` |
-| [`ZRB_LOGGING_FILE`](../advanced-topics/logging.md) | Path to write the logs to as well, for a terminal that keeps no record | (empty = no file) |
+| [`ZRB_LOGGING_LEVEL`](../operations/logging.md) | Verbosity of Zrb's internal logs | `WARNING` |
+| [`ZRB_LOGGING_FILE`](../operations/logging.md) | Path to write the logs to as well, for a terminal that keeps no record | (empty = no file) |
 | `ZRB_LOGGING_FILE_LEVEL` | Verbosity of that file alone, in the `ZRB_LOGGING_LEVEL` names | Follows `ZRB_LOGGING_LEVEL` |
 | `ZRB_LOGGING_FILE_MAX_BYTES` | Size the log file reaches before it rotates; 0 never rotates | `10485760` (10 MiB) |
 | `ZRB_LOGGING_FILE_BACKUP_COUNT` | Rotated log files kept before the oldest is dropped | `3` |
@@ -57,7 +54,7 @@ A setting renamed inside a major keeps reading its old name until the next major
 | `ZRB_ROOT_GROUP_DESCRIPTION` | Description for root command group | `A coding agent with a built-in task DAG` |
 | `_ZRB_CUSTOM_VERSION` | Overrides displayed version string (internal) | — |
 
-> 💡 **Logging Levels:** See the [Logging Guide](../advanced-topics/logging.md) for details. `CRITICAL`, `FATAL`, `ERROR`, `WARN`, `WARNING`, `INFO`, `DEBUG`, `NOTSET` (an unknown value means `WARNING`)
+> 💡 **Logging Levels:** See the [Logging Guide](../operations/logging.md) for details. `CRITICAL`, `FATAL`, `ERROR`, `WARN`, `WARNING`, `INFO`, `DEBUG`, `NOTSET` (an unknown value means `WARNING`)
 
 > 💡 **Banner Formatting:** Supports f-string formatting with `{VERSION}`
 
@@ -94,9 +91,9 @@ A setting renamed inside a major keeps reading its old name until the next major
 
 | Variable | Description | Default |
 |----------|-------------|---------|
-| [`ZRB_SESSION_LOG_DIR`](../advanced-topics/logging.md#session-log-directory) | Directory for session-specific logs and history | `~/.zrb/session` |
-| [`ZRB_SESSION_LOG_RETENTION`](../advanced-topics/logging.md#session-log-directory) | How long a session's log is kept (`0` = keep all) | `30d` |
-| [`ZRB_SESSION_LOG_PRUNE_INTERVAL`](../advanced-topics/logging.md#session-log-directory) | How often session-log retention is enforced per directory (`0` = every process) | `1d` |
+| [`ZRB_SESSION_LOG_DIR`](../operations/logging.md#session-log-directory) | Directory for session-specific logs and history | `~/.zrb/session` |
+| [`ZRB_SESSION_LOG_RETENTION`](../operations/logging.md#session-log-directory) | How long a session's log is kept (`0` = keep all) | `30d` |
+| [`ZRB_SESSION_LOG_PRUNE_INTERVAL`](../operations/logging.md#session-log-directory) | How often session-log retention is enforced per directory (`0` = every process) | `1d` |
 | `ZRB_TODO_DIR` | Directory for `todo.txt` file | `~/todo` |
 
 ### Todo List Settings
@@ -151,7 +148,7 @@ ANSI colors for plain terminal output (outside the TUI). Each `_COLOR_*` value i
 
 > These affect `stylize_warning`, `stylize_error`, `stylize_muted` (alias: `stylize_faint`/`stylize_log`), `stylize_highlight`, `stylize_info`, `stylize_success`, and the `stylize_todo_*` helpers. Physical helpers (`stylize_yellow`, `stylize_red`, etc.) are unaffected — they always produce their named color.
 
-`ZRB_THEME` (see [LLM Configuration → Themes](./llm-tui.md#themes-zrb_theme)) supplies the defaults for these knobs; an individual export still wins.
+`ZRB_THEME` (see [LLM Configuration → Themes](llm-tui.md#themes-zrb_theme)) supplies the defaults for these knobs; an individual export still wins.
 
 ---
 
@@ -226,7 +223,7 @@ Zrb's experimental Web UI has dedicated configuration options.
 
 ---
 
-## Quick Reference
+## Common setups
 
 ```bash
 # Essential settings
@@ -244,6 +241,22 @@ export ZRB_WEB_SUPER_ADMIN_PASSWORD="secure-password"
 export ZRB_BUILTIN_TASKS_ENABLED=0
 ```
 
+## Related
+
+- [LLM Configuration](llm-config.md): the LLM, chat TUI and voice settings
+- [Logging](../operations/logging.md): what the logging and session-log settings do
+- [Web UI](../operations/web-ui.md): running the server these settings configure
+- [White-labeling](../operations/white-labeling.md): changing the `ZRB_` prefix and the root group name
+- [Environments](../tasks/environments.md): environment variables for your own tasks
+- [Config (architecture)](../architecture/2-extension-surface/config.md): how `CFG` resolves a value, and how to add a setting
+- [Plugins](../agent/plugins.md): package an extension and share it
+- [Installation](../get-started/installation.md): install zrb and check it works
+- [Operations](../operations/README.md): running zrb for a team
+- [CI/CD](../operations/ci-cd.md): run zrb tasks in a pipeline
+- [Tasks](../tasks/README.md): the tasks section index
+- [Built-in tasks](../tasks/builtin-tasks.md): the ready-made tasks zrb ships
+- [Readiness checks](../tasks/readiness-checks.md): wait until a server or port is ready
+
 ---
 
-🔖 [Documentation Home](../README.md) > [Configuration](./) > Environment Variables
+🔖 [Documentation Home](../README.md) > [Configuration](README.md) > Environment Variables

@@ -1,5 +1,7 @@
 # Theme Examples
 
+Docs: [Chat TUI Configuration](../../docs/configuration/llm-tui.md)
+
 Two ways to customize `zrb llm chat` and CLI colors: **shell theme scripts** that export `ZRB_LLM_UI_STYLE_*` environment variables, and **registered Python themes** using `register_theme` + `ZRB_THEME`.
 
 For the built-in palettes, `export ZRB_THEME=dark` (default) or `export ZRB_THEME=light` needs no script at all. See [Chat TUI Configuration](../../docs/configuration/llm-tui.md) for every style knob.

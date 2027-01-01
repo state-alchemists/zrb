@@ -135,7 +135,7 @@ class FoundationMixin:
             "or a '*' glob covering every name it matches ('LLM_PROXY_*'). "
             "The retired-setting report honors the same list. Most useful to a "
             "white-label distribution that reuses its ENV_PREFIX for its own "
-            "variables; see docs/advanced-topics/white-labeling.md."
+            "variables; see docs/operations/white-labeling.md."
         ),
     )
 

@@ -1,5 +1,5 @@
 """Which model call a line belongs to, and how an old line reads back
-without the field (ADR-0046)."""
+without the field (ADR-0100)."""
 
 import json
 from contextlib import contextmanager

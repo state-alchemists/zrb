@@ -1,4 +1,4 @@
-"""What the shell judge may read: a script a command runs, nothing else (ADR-0062)."""
+"""What the shell judge may read: a script a command runs, nothing else (ADR-0152)."""
 
 from __future__ import annotations
 

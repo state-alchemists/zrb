@@ -6,7 +6,7 @@ Windows side, which opens the camera only for the photo, so Windows apps keep
 using it. Without one, or for a `/dev/video*` device, capture falls back to
 v4l2, which needs usbipd-win and a custom kernel; its USB/IP tunnel cannot
 sustain raw YUYV, so v4l2 asks for 640x480 MJPEG first. See
-`docs/llm/voice-photo-troubleshooting.md`.
+`docs/agent/voice-troubleshooting.md`.
 """
 
 from __future__ import annotations

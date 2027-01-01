@@ -338,7 +338,7 @@ def test_extract_node_omits_the_suggestion_when_nothing_is_close():
 
 
 def test_add_task_replaces_an_existing_alias():
-    """Shadowing is a documented feature (see docs/advanced-topics/ci-cd.md)."""
+    """Shadowing is a documented feature (see docs/operations/ci-cd.md)."""
     group = Group(name="root")
     first = BaseTask(name="dup")
     second = BaseTask(name="dup")

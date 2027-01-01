@@ -1,5 +1,7 @@
 # Command Task Example
 
+Docs: [Python and Shell Tasks](../../docs/tasks/python-and-shell-tasks.md)
+
 Shows how to run shell commands with `CmdTask`.
 
 ## Basic Usage

@@ -1,4 +1,4 @@
-"""The one line the shell judge puts in an approval prompt (ADR-0062)."""
+"""The one line the shell judge puts in an approval prompt (ADR-0152)."""
 
 from zrb.llm.capabilities.tool_call.judge_note import (
     JUDGE_CAUTION,

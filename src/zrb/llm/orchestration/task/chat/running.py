@@ -41,7 +41,7 @@ if TYPE_CHECKING:
 
     #: Builds the UI(s) a session runs through, from the session's own values.
     #: The interactive path also passes `custom_commands`, a ninth keyword
-    #: (`docs/llm/llm-custom-ui.md`, create_ui_factory), which a `Callable`
+    #: (`docs/agent/custom-ui.md`, create_ui_factory), which a `Callable`
     #: spec cannot state as optional: a factory used in an interactive session
     #: must accept it.
     UIFactory: TypeAlias = Callable[

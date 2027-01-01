@@ -1,8 +1,20 @@
-🔖 [Documentation Home](../README.md) > [Contributing](./) > Coding Conventions
+🔖 [Documentation Home](../README.md) > [Contributing](README.md) > Coding Conventions
 
 # Coding Conventions
 
 Zrb reads as one person's code. The same verb, the same error style, the same place for the same job, everywhere. This page is the rule book behind that, with the test or ADR that owns each rule. Read it before adding code; the enforced rule list is [Framework Conventions](framework-conventions.md) (R1–R13), and the pattern lookup is [Which pattern do I reach for?](which-pattern.md).
+
+## Table of Contents
+
+- [The shape of the code](#the-shape-of-the-code)
+- [Public API](#public-api)
+- [Naming](#naming)
+- [Imports and lazy loading](#imports-and-lazy-loading)
+- [Layout and dependencies](#layout-and-dependencies)
+- [Code in the small](#code-in-the-small)
+- [Tests](#tests)
+- [Documentation does not lag](#documentation-does-not-lag)
+- [Related](#related)
 
 ## The shape of the code
 
@@ -18,10 +30,10 @@ Before writing, read the module you are changing, the test that exercises it, an
 | Principle | What it means here |
 | --- | --- |
 | **S**ingle responsibility | One question per module, one reason per class. `task/base/execution.py` runs a task; `task/base/lifecycle.py` starts and finishes it; a file named "manager" manages one collection. |
-| **O**pen/closed | Add behavior through an existing seam — an ordered collection (`append_X`/`add_X`), a hook, a factory, a registered `Any*` implementation — rather than a new branch in a chain of `if`. A new family is a registry, a manager and a `CFG` allowlist together (ADR-0071). |
-| **L**iskov substitution | An implementation of `Any<Thing>` honors the contract's promises, including its error behavior. Callers program against the `Any*` type, never a concrete class ([Architecture, Philosophy & Conventions](architecture.md#interfaces-everywhere-the-any-pattern)). |
+| **O**pen/closed | Add behavior through an existing seam — an ordered collection (`append_X`/`add_X`), a hook, a factory, a registered `Any*` implementation — rather than a new branch in a chain of `if`. A new family is a registry, a manager and a `CFG` allowlist together (ADR-0197, ADR-0201). |
+| **L**iskov substitution | An implementation of `Any<Thing>` honors the contract's promises, including its error behavior. Callers program against the `Any*` type, never a concrete class ([ADR-0002](../adr/adr-0002.md)). |
 | **I**nterface segregation | Many small role contracts beat one fat one. `AnyUI` is an aggregate of five accessors (`ui.display`, `ui.input`, `ui.picker`, `ui.session`, `ui.tools`), with role contracts in `contracts/ui/` (L0) and `presentation/ui/any_ui/` (L4), so a backend implements only what it replaces. |
-| **D**ependency inversion | Depend on `Any*` contracts and the L0 facades (`zrb.llm.contracts.shared.agent_runner`), not on the engine or a concrete implementation. `zrb.llm` obeys the layering ladder in ADR-0033. |
+| **D**ependency inversion | Depend on `Any*` contracts and the L0 facades (`zrb.llm.contracts.shared.agent_runner`), not on the engine or a concrete implementation. `zrb.llm` obeys the layering ladder in ADR-0047. |
 
 ## Public API
 
@@ -38,12 +50,12 @@ Review the snapshot diff as carefully as the code: it is the list of every calle
 
 - **`__all__` is for a facade.** It belongs in an `__init__.py` (the package's export list), in `zrb/contextvars.py` (the ContextVar index), in a module whose job is to re-export names it does not define, and in `agent_state.py` (the export list that index mirrors, pinned by a test). A regular module's public names are its definitions; an `__all__` there is a second list that drifts.
 - **A removed export** goes in `_RETIRED_EXPORTS` in `src/zrb/__init__.py`; a renamed or removed `CFG` knob keeps the old env key through `EnvField(aliases=[new, old], write_key=new)`, or goes in `RETIRED_SETTINGS` in `src/zrb/config/retired.py`. Both make zrb name the old name at startup instead of silently ignoring it.
-- **`zrb.plugin` is a second, stricter surface.** Names a plugin in another repository imports live in `zrb.plugin`, `zrb.plugin.ui` and `zrb.plugin.media`, pinned by `test/plugin_api_snapshot.json` and versioned by `PLUGIN_API_VERSION`: a new name is a minor, a removal or signature change is a major after a deprecation release. Nothing under `src/zrb` imports it. Move or rename an internal module freely, and update the one table row that names it ([ADR-0092](../adr/adr-0092.md), [Plugin API](../llm/plugin-api.md)).
+- **`zrb.plugin` is a second, stricter surface.** Names a plugin in another repository imports live in `zrb.plugin`, `zrb.plugin.ui` and `zrb.plugin.media`, pinned by `test/plugin_api_snapshot.json` and versioned by `PLUGIN_API_VERSION`: a new name is a minor, a removal or signature change is a major after a deprecation release. Nothing under `src/zrb` imports it. Move or rename an internal module freely, and update the one table row that names it ([ADR-0203](../adr/adr-0203.md), [ADR-0204](../adr/adr-0204.md), [Plugin API](../agent/plugins.md)).
 - **Docstrings are part of the surface.** Every public member of an exported class has one, and a class that adds constructor parameters documents them in its own `__init__` (`test/test_public_api_docs.py`).
 
 ## Naming
 
-Names follow the two patterns below, plus the fixed action vocabulary that measurement kept (ADR-0034). The vocabulary and the boolean rule are review standards; only the `-> bool` half is a ratchet.
+Names follow the two patterns below, plus the fixed action vocabulary that measurement kept (ADR-0052). The vocabulary and the boolean rule are review standards; only the `-> bool` half is a ratchet.
 
 ### A/HC/LC
 
@@ -72,7 +84,7 @@ A name is **short**, **intuitive** and **descriptive**: `get_task_status`, `is_y
 
 Two exceptions are fixed public surface, not drift: `ctx` (the first parameter of every task a user writes) and `CFG` (the config singleton). Existing names are corrected when a file is touched for another reason; a private name may also be corrected in a dedicated sweep that changes no behaviour.
 
-### One verb per meaning (ADR-0034)
+### One verb per meaning (ADR-0052)
 
 | Verb | Meaning | Not |
 | --- | --- | --- |
@@ -97,7 +109,7 @@ Default to a module-level import. An in-function import must justify itself with
 
 1. **Heavy third-party deferral** — `pydantic_ai`, `prompt_toolkit`, `mcp`, `fastapi`, `boto3`, `anthropic`, `openai`, `playwright`, and the other extras-marked packages.
 2. **Transitively heavy via internal** — a `zrb.*` module that eagerly imports a heavy package inherits the rule; hoisting silently restores the slow load.
-3. **Circular import** — name the cycle: `# lazy: circular — tool → ui → llm_task → here`. A *new* one is a design smell: the module is usually in the wrong layer (ADR-0033), and the allowlist in `test/architecture/test_circular_import_allowlist.py` may only shrink.
+3. **Circular import** — name the cycle: `# lazy: circular — tool → ui → llm_task → here`. A *new* one is a design smell: the module is usually in the wrong layer (ADR-0047), and the allowlist in `test/architecture/test_circular_import_allowlist.py` may only shrink.
 4. **Test patch seam** — tests patch at the source path and rely on the patch taking effect inside a consumer; hoisting binds the name at consumer-load time and bypasses the mock. Tag: `# lazy: tests patch <path>; hoisting bypasses the mock`.
 5. **Platform-only module** — the module does not exist on every supported platform (`msvcrt`, `fcntl`, `termios`). Tag the platform and what the others would pay.
 
@@ -118,8 +130,8 @@ Two more rules that keep startup cheap: an annotation-only name goes behind `if 
 - **Aim for under ~500 lines per module.** Past that, a module should justify itself in review: it usually holds more than one job. `test/architecture/test_source_file_size_ratchet.py` holds the hard ceiling at 600, and a file already past it is pinned at its length and may only shrink. Split by concern, not by line count: the new module needs its own job and explicit dependencies, and a cohesive module a little over 500 lines is better than two halves a reader must jump between.
 - **Aim for under ~30 lines per function** and put a helper below its caller. This is a target for new code, not an invariant: `test/architecture/test_complexity_ratchet.py` pins mccabe and radon at 13, and a function inflated by a nested handler may carry `# noqa: C901` with a one-line reason (it must have a nested `def` and a radon score ≤ 4).
 - **Never cross a `_` name on another object.** Add the public accessor instead; this holds in tests too (`test/architecture/test_private_test_access_ratchet.py`). On a class users subclass, store an owner-only part as `self._base_<aspect>` so a subclass's own attribute cannot silently overwrite it.
-- **Error handling.** An error the *model* must recover from carries `[SYSTEM SUGGESTION]` with the next action (ADR-0054); an error the *user* must fix names the setting, the bad value and the accepted values; no bare `Exception`, and no constant message under 40 characters (R10).
-- **Cancellation is not an error.** Catch `(asyncio.CancelledError, KeyboardInterrupt, GeneratorExit)` separately, clean up, and re-raise ([Architecture, Philosophy & Conventions](architecture.md#handling-asynchronous-cancellation)).
+- **Error handling.** An error the *model* must recover from carries `[SYSTEM SUGGESTION]` with the next action (ADR-0126); an error the *user* must fix names the setting, the bad value and the accepted values; no bare `Exception`, and no constant message under 40 characters (R10).
+- **Cancellation is not an error.** Catch `(asyncio.CancelledError, KeyboardInterrupt, GeneratorExit)` separately, clean up, and re-raise ([ADR-0019](../adr/adr-0019.md)).
 - **Task constructors** spell out only the keywords they add and take the parent's as `**kwargs: Unpack[BaseTaskParams]` (`task/base/params.py`). A subclass that accepts fewer keywords forwards a narrower `TypedDict` and calls the `reject_*_params` guard; a shadowed default is `kwargs.setdefault(...)` plus an entry in `test/architecture/test_constructor_surface.py`.
 - **Config knobs.** Every on/off switch ends in `_ENABLED` (`LLM_REWIND_ENABLED`, not `LLM_ENABLE_REWIND`); predicates and modes listed in `NOT_A_SWITCH` (`test/architecture/test_switch_knobs_are_named_enabled.py`) are the only exceptions (R13). A new duration is seconds, `float`, and says so in its doc; a released knob is not re-scaled. No `CFG.X` read at import time: wrap it in a callable (`test/architecture/test_deferred_config_reads.py`). A renamed or removed setting keeps its old key or goes in `RETIRED_SETTINGS`.
 - **Every public docstring is documentation a user reads.** Keep it true when you change the signature.
@@ -144,9 +156,23 @@ A change updates every page, example or diagram it invalidates in the same pull 
 
 - **Examples are code.** If a sample changes behavior, update `examples/` and the page that shows it; a template placeholder must reach `Tpl(...)` or `ctx.render(...)` to render (`test/architecture/test_doc_tpl_placeholders.py`).
 - **The guards.** `test/architecture/test_doc_code_references.py` resolves every backticked `src/...` path and every relative link in a live doc; `test/architecture/test_doc_imports.py` imports every `zrb` name a python fence shows; `test/architecture/test_architecture_docs.py` and `test/architecture/test_architecture_doc_symbols.py` hold the architecture pages' shape and truth; `test/architecture/test_doc_indices.py` keeps every ADR and changelog file listed in its index; `test/architecture/test_recipes_run.py` runs the recipes.
-- **Prose is one line per paragraph**, with no fixed-width wrapping; fenced blocks, tables, headings and hard breaks stay as written. `docs/` follows this so a one-word edit is a one-line diff ([Maintainer Guide → Writing Docs](maintainer-guide.md#writing-docs)).
+- **Prose is one line per paragraph**, with no fixed-width wrapping; fenced blocks, tables, headings and hard breaks stay as written. `docs/` follows this so a one-word edit is a one-line diff ([Writing Docs](writing-docs.md#line-format)).
 - **A decision gets an ADR** when it is non-trivial, consequential and persistent, and the record that owns a changed decision is rewritten rather than superseded ([ADR index](../adr/README.md)).
+
+## Related
+
+- [Framework Conventions (R1–R13)](framework-conventions.md): the rules a test enforces
+- [Which pattern do I reach for?](which-pattern.md): a lookup from what you add to the pattern to use
+- [Writing Docs](writing-docs.md): the house style for every page in `docs/`
+- [Code Map](code-map.md): where things live, so new code goes where a reader looks first
+- [Architecture → Context](../architecture/README.md#context): the forces these rules follow from
+- [Maintainer Guide](maintainer-guide.md): running the gate that checks them
+- [Agent Workflow](agent-workflow.md): branches, commits and the PR protocol
+- [Glossary](glossary.md): what the terms in these rules mean
+- [Performance](performance.md): measuring the import cost behind the lazy-import rule
+- [Releasing](releasing.md): how a breaking change reaches the changelog
+- [Change Map](../architecture/change-map.md): from a symptom or intent to the file
 
 ---
 
-🔖 [Documentation Home](../README.md) > [Contributing](./) > Coding Conventions
+🔖 [Documentation Home](../README.md) > [Contributing](README.md) > Coding Conventions

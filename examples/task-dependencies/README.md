@@ -1,5 +1,7 @@
 # Task Dependencies Example
 
+Docs: [Dependencies and Flow](../../docs/tasks/dependencies-and-flow.md)
+
 Shows how to chain tasks together.
 
 ## Dependency Operators

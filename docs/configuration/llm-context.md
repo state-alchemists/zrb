@@ -1,4 +1,4 @@
-🔖 [Documentation Home](../README.md) > [Configuration](./) > [LLM Configuration](llm-config.md) > Context
+🔖 [Documentation Home](../README.md) > [Configuration](README.md) > [LLM Configuration](llm-config.md) > Context
 
 # LLM Conversation Context
 
@@ -19,6 +19,7 @@ How long conversations are summarized, what the memory store keeps across sessio
 - [Rewind & Snapshots](#rewind--snapshots)
   - [Python API](#python-api)
   - [`/rewind` commands](#rewind-commands)
+- [Related](#related)
 
 ---
 
@@ -148,7 +149,7 @@ The note is appended to the request and never written to the history: the screen
 
 `/usage` reports the shape beside the totals: **tool calls per round**. A window of several rounds averaging one call per round was issuing lookups serially; the same calls issued two or three to a response would have cost a fraction of the input tokens. A call here is a tool-call part the model wrote — a call that failed or was retried counts, and the output call that carries the answer does not — so the total in the footer and the per-tool table describe the same thing.
 
-The tokens have a shape too. On the round that opens a turn, `/usage` counts what the request was made of — the system prompt, the fitted history, and your own message — and prints that split beside the provider's own input for the same request. Both are shown because they answer different questions: the split says whether the history is the weight or the instructions are, and the gap between them says how much framing the provider adds over a local count. Tool definitions are not in the split, because their weight is a constant of the configuration rather than of the turn, and it moves with the number of visible tools rather than with their prose ([ADR-0055](../adr/adr-0055.md)).
+The tokens have a shape too. On the round that opens a turn, `/usage` counts what the request was made of — the system prompt, the fitted history, and your own message — and prints that split beside the provider's own input for the same request. Both are shown because they answer different questions: the split says whether the history is the weight or the instructions are, and the gap between them says how much framing the provider adds over a local count. Tool definitions are not in the split, because their weight is a constant of the configuration rather than of the turn, and it moves with the number of visible tools rather than with their prose ([ADR-0127](../adr/adr-0127.md)).
 
 The same arithmetic is what `/usage`'s one forward-looking line measures. A conversation left idle past the provider's prompt-cache lifetime re-sends its whole history as fresh input on the next turn, whereas starting a fresh session pays only the initial system prompt (typically 18–24k tokens). When the history holds more than [`ZRB_LLM_UI_USAGE_RESUME_HISTORY_TOKENS`](llm-limits.md#usage-resume-line) and its newest message is older than `ZRB_LLM_UI_USAGE_RESUME_GAP_SECONDS`, `/usage` prints what each choice costs next.
 
@@ -165,7 +166,7 @@ How the store works — its files, what reaches the model and when — is explai
 
 The journal's fourteen `ZRB_LLM_JOURNAL_*` settings are retired. A start that still sets one names it and what to set instead, from the list in `src/zrb/config/retired.py`: the directory became `ZRB_LLM_NOTES_DIR`, the git backing and the judge became `ZRB_LLM_MEMORY_GIT_ENABLED` and `ZRB_LLM_MEMORY_REVIEWER_ENABLED`, the lock timeout became `ZRB_LLM_MEMORY_LOCK_TIMEOUT`, and the rest controlled a system that no longer exists.
 
-> **Note on White-labeling:** the `ZRB_` prefix and the `~/.zrb/` paths below are the stock build's. A white-labeled build reads its own `<PREFIX>_LLM_…` variables and puts the notes directory under its root group name (`~/.<ROOT_GROUP_NAME>/llm-notes/`, e.g. `~/.acme/llm-notes/`). See [White-labeling](../advanced-topics/white-labeling.md).
+> **Note on White-labeling:** the `ZRB_` prefix and the `~/.zrb/` paths below are the stock build's. A white-labeled build reads its own `<PREFIX>_LLM_…` variables and puts the notes directory under its root group name (`~/.<ROOT_GROUP_NAME>/llm-notes/`, e.g. `~/.acme/llm-notes/`). See [White-labeling](../operations/white-labeling.md).
 
 | Variable | Description | Default |
 |----------|-------------|---------|
@@ -179,8 +180,8 @@ The journal's fourteen `ZRB_LLM_JOURNAL_*` settings are retired. A start that st
 | `ZRB_LLM_MEMORY_RECENT_MAX_CHARS` | Characters of the `## Recent` block injected beside the core: the year/week notes, the newest handover, today's diary claim, the last day written and the last few log lines — in that order, which is also the eviction order, so the log tail is what the cap cuts first. Whole lines only. Each day line ends with the file that holds the day and the size of its body (`[journal/days/2026-11-15.md, body 1240 chars]`), because a body is never injected and the path is what makes it readable | `1600` |
 | `ZRB_LLM_MEMORY_RECENT_LOG_LINES` | Log lines `## Recent` carries, today's first and yesterday's when today is short. `0` drops them and keeps the handover | `4` |
 | `ZRB_LLM_MEMORY_REVIEWER_ENABLED` | The background reviewer that reads each completed turn and writes what is durable. Its normal answer is "nothing", so it costs one small-model run per `ZRB_LLM_MEMORY_REVIEWER_BATCH_TURNS` turns that recorded nothing. `off` leaves writing to the agent's own `Remember` calls | `on` |
-| `ZRB_LLM_MEMORY_REVIEW_REPLAY_SECONDS` | Seconds an interactive chat spends, as it starts, reviewing the turns earlier conversations left queued (a quit does not wait for its review), before its first prompt. What it cannot finish stays queued for the next start. See [Batching the reviewer](../llm/hooks.md#batching-the-reviewer) | `60` |
-| `ZRB_LLM_MEMORY_REVIEWER_BATCH_TURNS` | Completed turns the reviewer reads in one run. A run's prompt, tool rounds and reasoning cost the same whatever the turn held, so three turns read together pay them once. Turns wait on disk until this many are pending, and are also reviewed when the history is compacted, when the chat sits quiet (`ZRB_LLM_IDLE_COMPACTION_DELAY_MINUTES`) and when the chat quits (the web chat does both per conversation); a killed process leaves them queued for the next one. `1` reviews every turn on its own. See [Batching the reviewer](../llm/hooks.md#batching-the-reviewer) | `3` |
+| `ZRB_LLM_MEMORY_REVIEW_REPLAY_SECONDS` | Seconds an interactive chat spends, as it starts, reviewing the turns earlier conversations left queued (a quit does not wait for its review), before its first prompt. What it cannot finish stays queued for the next start. See [Batching the reviewer](../agent/built-in-hooks.md#batching-the-reviewer) | `60` |
+| `ZRB_LLM_MEMORY_REVIEWER_BATCH_TURNS` | Completed turns the reviewer reads in one run. A run's prompt, tool rounds and reasoning cost the same whatever the turn held, so three turns read together pay them once. Turns wait on disk until this many are pending, and are also reviewed when the history is compacted, when the chat sits quiet (`ZRB_LLM_IDLE_COMPACTION_DELAY_MINUTES`) and when the chat quits (the web chat does both per conversation); a killed process leaves them queued for the next one. `1` reviews every turn on its own. See [Batching the reviewer](../agent/built-in-hooks.md#batching-the-reviewer) | `3` |
 | `ZRB_LLM_MEMORY_GIT_ENABLED` | Commit every memory write, so git is the audit log and the undo button. A commit that fails never fails the write | `on` |
 | `ZRB_LLM_MEMORY_LOG_RETENTION_DAYS` | Days of `log/` kept. `0` keeps every log day; a positive value deletes a day's log once it is older than that, which is the one destructive operation memory has. Facts and diary entries are never pruned | `0` |
 | `ZRB_LLM_MEMORY_RECEIPT_RETENTION_DAYS` | Days of `journal/sessions/` kept. `3` keeps the last three days of consolidated session receipts; `0` keeps every receipt. Only a `status: consolidated` receipt is deleted — one whose turns still wait for a review is never pruned, however old | `3` |
@@ -201,7 +202,7 @@ The journal's fourteen `ZRB_LLM_JOURNAL_*` settings are retired. A start that st
 | `ZRB_LLM_SUBAGENT_HISTORY_RETAIN` | Max sub-agent transcripts kept across all agent types (`-1` = keep all); oldest pruned on each new delegation. Transcripts live under `ZRB_LLM_HISTORY_DIR/subagent/<agent-type>/` | `50` |
 | `ZRB_LLM_USAGE_DIR` | Directory of the local usage log behind `/usage`: `usage-YYYY-MM.jsonl`, one line per completed run and one per compaction (token, request and tool-call counts, duration, the component that spent them and, for a hook, which hook, and cost where the model is priced), and beside it `request-YYYY-MM.jsonl`, one line per model request (its own tokens, why it was sent, a digest of the messages it sent, and where its prompt stopped repeating the previous request: a message index and part kinds, whether the instructions changed, and tool names). Numbers, names and that digest only — a tool's name, a hook's name — and never prompt text, tool arguments, file paths or file content. `/usage` reads the first file; the two join on the turn id both carry | `~/.zrb/llm-usage/` |
 | `ZRB_LLM_TRACE_ENABLED` | Write the turn trace, `trace-YYYY-MM.jsonl`, beside the usage log: one line per hidden stage of a turn. Off writes and measures nothing. See [Turn Trace](#turn-trace) | `off` |
-| `ZRB_LLM_SESSION_MESSAGE_DIR` | Directory where chat sessions leave messages for each other (`inbox/<conversation>/`, one file per message) and where each running terminal chat keeps its presence record (`presence/<conversation>/<pid>.json`), and where `/save` leaves a forward from the conversation it left to the saved one (`forward/<conversation>.json`), so messages to the old name reach the new session. Sessions reach each other only if they share it. See [ADR-0091](../adr/adr-0091.md) | `~/.zrb/llm-session-message/` |
+| `ZRB_LLM_SESSION_MESSAGE_DIR` | Directory where chat sessions leave messages for each other (`inbox/<conversation>/`, one file per message) and where each running terminal chat keeps its presence record (`presence/<conversation>/<pid>.json`), and where `/save` leaves a forward from the conversation it left to the saved one (`forward/<conversation>.json`), so messages to the old name reach the new session. Sessions reach each other only if they share it. See [ADR-0183](../adr/adr-0183.md), [ADR-0188](../adr/adr-0188.md) | `~/.zrb/llm-session-message/` |
 | `ZRB_LLM_PREVIOUS_MESSAGE_HISTORY_DIR` | Directory of the cross-session history of submitted messages that `↑`/`↓` recall in the chat input box | `~/.zrb/llm-previous-message-history/` |
 | `ZRB_LLM_PREVIOUS_MESSAGE_HISTORY_MAX_ENTRIES` | Most messages that history keeps; oldest dropped first (`0` = keep all) | `1000` |
 
@@ -281,6 +282,15 @@ task = LLMChatTask(
 
 Restoring rewinds **both** files and conversation history, so the AI's context matches the restored files.
 
+## Related
+
+- [Context and Memory](../agent/context-and-memory.md): how a conversation's context is kept, summarized and remembered
+- [History & Compaction](../architecture/3-peripheral-flow/history-and-compaction.md): the design behind summarization
+- [LLM Memory spec](../technical-specs/llm-memory.md): the exact memory store format and recall rules
+- [LLM Context spec](../technical-specs/llm-context.md): the context blocks a turn receives
+- [LLM History Sanitization](../technical-specs/llm-history-sanitization.md): how history is cleaned before a model call
+- [LLM Configuration](llm-config.md): the other LLM settings pages
+
 ---
 
-🔖 [Documentation Home](../README.md) > [Configuration](./) > [LLM Configuration](llm-config.md) > Context
+🔖 [Documentation Home](../README.md) > [Configuration](README.md) > [LLM Configuration](llm-config.md) > Context

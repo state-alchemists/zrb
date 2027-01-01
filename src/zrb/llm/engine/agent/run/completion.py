@@ -398,7 +398,7 @@ def _create_stop_payload(
         "run_scope": get_current_agent_run_scope(),
         "turn_id": cursor.turn_id,
         # The turn's last request and its answer, for a judge or reviewer to
-        # fork from the provider's cache (ADR-0042). `None` when no request was
+        # fork from the provider's cache (ADR-0074). `None` when no request was
         # answered.
         "last_request": cursor.last_request,
         "turn_started_at": cursor.started_at.isoformat(),

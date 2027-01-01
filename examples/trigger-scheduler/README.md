@@ -1,5 +1,7 @@
 # Trigger and Scheduler Example
 
+Docs: [Triggers and Schedulers](../../docs/tasks/triggers-and-schedulers.md)
+
 Shows event-driven and scheduled tasks.
 
 ## Triggers

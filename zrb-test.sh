@@ -129,7 +129,7 @@ if [ "$IS_FULL_RUN" -eq 0 ]; then
     fi
 fi
 
-# Coverage and the >=95% bar (ADR-0035) apply to full runs only; scoped runs
+# Coverage and the >=95% bar (ADR-0055) apply to full runs only; scoped runs
 # and `test`-only CI jobs skip coverage tracing and HTML report generation.
 #
 # Environment hygiene is the suite's business, not the shell's: `pytest_configure`

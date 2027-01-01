@@ -1,5 +1,7 @@
 # Agent-in-a-Pipeline Example
 
+Docs: [Programming the Agent](../../docs/agent/llm-tasks.md)
+
 This example demonstrates the capability that sets Zrb's agent apart from a config-driven assistant: **an `LLMTask` is an ordinary task, so it can sit inside a DAG** between deterministic steps, with a **custom tool that calls into your own code in-process**.
 
 ## How it works
@@ -19,7 +21,7 @@ intake  →  triage (LLM + custom tool)  →  route
 Two things to notice:
 
 1. **The agent calls *your* Python.** `lookup_customer` is a plain function querying an in-process dict (stand-in for your CRM/DB). The model can only reach that data through the tool you gave it — no subprocess, no MCP server, no separate SDK.
-2. **Data flows through [XCom](../../docs/core-concepts/session-and-context.md).** `intake`'s return becomes the agent's input via `{ctx.xcom['intake'].peek()}` in its `message`; the agent's answer becomes `route`'s input via `ctx.xcom['triage'].pop()`. The `>>` operator wires the dependency order.
+2. **Data flows through [XCom](../../docs/tasks/context-and-xcom.md).** `intake`'s return becomes the agent's input via `{ctx.xcom['intake'].peek()}` in its `message`; the agent's answer becomes `route`'s input via `ctx.xcom['triage'].pop()`. The `>>` operator wires the dependency order.
 
 ## Running the example
 
@@ -45,4 +47,4 @@ TEAM: oncall
 - Swap the printed routing in `route` for a real action — page oncall, open a ticket, send a Slack message.
 - Add a fourth step downstream that only runs when `PRIORITY: P1`, using an `execute_condition`.
 
-See **[Programming the Agent](../../docs/llm/programming-the-agent.md)** for the full set of hooks you can program in Python.
+See **[Programming the Agent](../../docs/agent/llm-tasks.md)** for the full set of hooks you can program in Python.

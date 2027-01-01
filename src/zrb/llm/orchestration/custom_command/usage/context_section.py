@@ -19,7 +19,7 @@ def render_context_section(records: list[UsageRecord]) -> list[str]:
     counter that drifts from what was billed is worth seeing.
 
     Tool definitions are not in it: they are constant per configuration and
-    priced separately (ADR-0055), so folding them in would make a fixed cost
+    priced separately (ADR-0127), so folding them in would make a fixed cost
     look like a moving one.
     """
     parts = [

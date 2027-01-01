@@ -1,7 +1,7 @@
 """Where a request stopped repeating the one its conversation sent before it.
 
 A provider caches the leading bytes of a request: instructions, then tool
-definitions, then messages (ADR-0042). A follow-up that reads nothing from
+definitions, then messages (ADR-0074). A follow-up that reads nothing from
 cache seconds after the previous request either sent a different beginning —
 zrb rewrote a message, the instructions, or the tool list — or sent the same
 beginning to a cache that no longer held it. `prompt_hash` cannot tell the two

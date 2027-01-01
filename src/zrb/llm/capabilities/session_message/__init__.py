@@ -1,4 +1,4 @@
-"""Messaging between separate zrb chat sessions on one machine (ADR-0091).
+"""Messaging between separate zrb chat sessions on one machine (ADR-0183).
 
 `store` owns the shared folder (presence records and per-conversation inboxes)
 and `inbox_watcher` is the receiving chat's reader. The main agent's tools,

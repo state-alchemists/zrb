@@ -1,8 +1,18 @@
-🔖 [Documentation Home](../README.md) > [Contributing](./) > Agent Workflow
+🔖 [Documentation Home](../README.md) > [Contributing](README.md) > Agent Workflow
 
 # Agent Workflow
 
 How an agent turns a request into a reviewed, green pull request. A human contributor follows the same path, with the vocabulary of [Maintainer Guide → Submitting a Change](maintainer-guide.md#submitting-a-change); this page adds what a parallel, tool-driven worker needs to get right.
+
+## Table of Contents
+
+- [Environment](#environment)
+- [Branches and worktrees](#branches-and-worktrees)
+- [While working](#while-working)
+- [Commit and push](#commit-and-push)
+- [Pull request](#pull-request)
+- [Review, then green](#review-then-green)
+- [Related](#related)
 
 ## Environment
 
@@ -79,6 +89,14 @@ Code gets a focused test, lint or type check, and the full gate before the first
 
 A pull request with a red check or an unanswered finding is not done, even when the code is correct. Merge only when the request asked for a merge; otherwise hand the green pull request back with the report.
 
+## Related
+
+- [Maintainer Guide](maintainer-guide.md): setup, the test gate and process-wide test state
+- [Releasing](releasing.md): what the maintainer does at release, so your PR does not
+- [Coding Conventions](coding-conventions.md): the rules a review holds the change to
+- [Writing Docs](writing-docs.md): the house style when a change touches docs
+- [LLM tools configuration](../configuration/llm-tools.md): `ZRB_LLM_WORKTREE_DIR` and the other worktree settings
+
 ---
 
-🔖 [Documentation Home](../README.md) > [Contributing](./) > Agent Workflow
+🔖 [Documentation Home](../README.md) > [Contributing](README.md) > Agent Workflow

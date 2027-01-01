@@ -149,5 +149,5 @@ def test_unknown_attribute_still_raises_attribute_error():
 def test_a_retired_export_fails_with_what_to_use_instead(name):
     with pytest.raises(ImportError, match="removed in 3.0.0") as excinfo:
         exec(f"from zrb import {name}", {})
-    assert "upgrading-guide.md" in str(excinfo.value)
+    assert "docs/operations/upgrading.md" in str(excinfo.value)
     assert not isinstance(excinfo.value, AttributeError)

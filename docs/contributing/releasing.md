@@ -1,4 +1,4 @@
-🔖 [Documentation Home](../README.md) > [Contributing](./) > Releasing
+🔖 [Documentation Home](../README.md) > [Contributing](README.md) > Releasing
 
 # Releasing Zrb
 
@@ -13,6 +13,7 @@ Two jobs that share a version: what a release note says, and how the release rea
 - [Publishing Zrb](#publishing-zrb)
   - [About `README.pypi.md`](#about-readmepypimd)
 - [API Reference](#api-reference)
+- [Related](#related)
 
 ---
 
@@ -141,6 +142,14 @@ It uses `pdoc` rather than `mkdocstrings` because `docs/` is plain markdown with
 
 Two tests keep the input complete: `test_public_api_docs.py` requires a docstring on every public member of every exported class and a documented parameter for every constructor argument a class adds; `test_public_api_contract.py` pins the surface against `public_api_snapshot.json`.
 
+## Related
+
+- [Agent Workflow](agent-workflow.md): what a change author does, and does not do, about the changelog
+- [Maintainer Guide](maintainer-guide.md): the gate a release runs through
+- [Changelog index](../changelog/README.md): every released version
+- [Upgrading](../operations/upgrading.md): what readers do after a release changes something they use
+- [Coding Conventions → Public API](coding-conventions.md#public-api): how a breaking change is announced
+
 ---
 
-🔖 [Documentation Home](../README.md) > [Contributing](./) > Releasing
+🔖 [Documentation Home](../README.md) > [Contributing](README.md) > Releasing

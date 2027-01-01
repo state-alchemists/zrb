@@ -12,7 +12,7 @@ registry cannot know (MCP servers, sub-agents, memory). This module owns both th
 map and the builder, so every task class and the sub-agent builder register it
 the same way, and the cascade reads it by name.
 
-The map is ambient per run, in a `ContextVar` (ADR-0004). A process-wide dict
+The map is ambient per run, in a `ContextVar` (ADR-0004, ADR-0151). A process-wide dict
 would answer two questions wrongly: a name from a finished run stays registered
 for the next one, and a sub-agent's build overwrites the names its parent still
 needs. Each run registers its own map — replacing rather than merging, because

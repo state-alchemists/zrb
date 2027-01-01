@@ -1,4 +1,4 @@
-🔖 [Documentation Home](../README.md) > [Configuration](./) > [LLM Configuration](llm-config.md) > Limits
+🔖 [Documentation Home](../README.md) > [Configuration](README.md) > [LLM Configuration](llm-config.md) > Limits
 
 # LLM Timeouts & Limits
 
@@ -10,12 +10,13 @@ Timeouts, polling intervals and size caps across the agent.
 - [Interval & Delay Configuration](#interval--delay-configuration)
 - [Size & Limit Configuration](#size--limit-configuration)
 - [`/usage` Resume Line](#usage-resume-line)
+- [Related](#related)
 
 ---
 
 ## Timeout Configuration
 
-Task-runtime timings that are not LLM-specific (readiness checks, the scheduler tick, process cleanup, web shutdown) are in [General Environment Variables → Task Runtime](./env-vars.md#task-runtime).
+Task-runtime timings that are not LLM-specific (readiness checks, the scheduler tick, process cleanup, web shutdown) are in [General Environment Variables → Task Runtime](env-vars.md#task-runtime).
 
 Values are in **milliseconds** unless the row says otherwise.
 
@@ -29,7 +30,7 @@ Values are in **milliseconds** unless the row says otherwise.
 | `ZRB_LLM_BACKGROUND_WAIT_MAX` | Max time a single `GetDelegationResult`/`MonitorProcess` `wait=` call may block before returning "still running" (**seconds**, not ms). A wait the ceiling cuts short says how long it held and that the ceiling is why | `1800` |
 | `ZRB_LLM_BACKGROUND_WAKE_ENABLED` | Whether a session is told when a background `Shell` command ends. A running turn reads it at its next model request; an idle session takes a turn of its own. `off` leaves the exit to the next turn's live context | `on` |
 | `ZRB_LLM_BACKGROUND_WAKE_MAX_CONSECUTIVE` | How many wake-ups may reach a session in a row with no message from the user in between; later ones wait for the next turn's live context. `0` removes the limit | `5` |
-| `ZRB_LLM_SESSION_MESSAGE_ENABLED` | Whether separate chat sessions on this machine can message each other: the main agent gets `ListSessions` and `SendMessageToSession`, and a terminal chat reads its inbox every `ZRB_LLM_SESSION_MESSAGE_POLL_INTERVAL` ms (2 s by default). A running turn reads a message at its next model request; an idle session takes a turn of its own. `off` removes the tools and stops reading; messages already sent wait. See [ADR-0091](../adr/adr-0091.md) | `on` |
+| `ZRB_LLM_SESSION_MESSAGE_ENABLED` | Whether separate chat sessions on this machine can message each other: the main agent gets `ListSessions` and `SendMessageToSession`, and a terminal chat reads its inbox every `ZRB_LLM_SESSION_MESSAGE_POLL_INTERVAL` ms (2 s by default). A running turn reads a message at its next model request; an idle session takes a turn of its own. `off` removes the tools and stops reading; messages already sent wait. See [ADR-0183](../adr/adr-0183.md) | `on` |
 | `ZRB_LLM_SESSION_MESSAGE_POLL_INTERVAL` | How often a terminal chat looks in its session inbox and refreshes its presence record (ms); a message can wait this long before the chat sees it. Floored at `500` and capped at `10000`, so the presence record stays live. The reader does not run while `ZRB_LLM_SESSION_MESSAGE_ENABLED` is `off`. Low-power default `5000`. | `2000` |
 | `ZRB_LLM_SESSION_MESSAGE_MAX_CONSECUTIVE` | How many messages from other sessions may reach a session in a row with no message from the user in between; later ones wait in the inbox until the user writes, so two sessions cannot answer each other forever. `0` removes the limit | `5` |
 | `ZRB_LLM_WEB_PAGE_TIMEOUT` | Playwright page load timeout (ms) | `30000` |
@@ -88,6 +89,14 @@ All interval and delay values are in **milliseconds**.
 
 The estimate is an upper bound: it charges the whole history, so a provider still holding part of the prefix cached makes resuming cheaper than the line says.
 
+## Related
+
+- [Tools](../agent/tools.md): the tools these timeouts and caps apply to
+- [Chat](../agent/chat.md): the session the intervals and delays belong to
+- [LLM Models, Providers & Rate Limits](llm-models.md): rate limits on model calls
+- [LLM Configuration](llm-config.md): the other LLM settings pages
+- [Session messaging](../agent/session-messaging.md): chats on one machine that message each other
+
 ---
 
-🔖 [Documentation Home](../README.md) > [Configuration](./) > [LLM Configuration](llm-config.md) > Limits
+🔖 [Documentation Home](../README.md) > [Configuration](README.md) > [LLM Configuration](llm-config.md) > Limits

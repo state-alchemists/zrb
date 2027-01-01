@@ -1,8 +1,10 @@
 🔖 [Documentation Home](../README.md) > [Technical Specs](README.md) > LLM Notes Directory
 
-# LLM Notes Directory (Historical)
+# LLM Notes Directory (Migration Format)
 
-> **The journal and its code were removed in 3.33.0.** The memory store replaced it ([LLM Memory](./llm-memory.md), [ADR-0052](../adr/adr-0052.md)), and every module, tool, setting and hook this page used to document is gone — there is nothing here you can switch on. What survives is one description: the layout of an `~/.zrb/llm-notes` directory an older zrb wrote. That layout is still read, once, into the store, so the format has to stay written down after the system that wrote it stopped existing.
+The layout of an `~/.zrb/llm-notes` directory that an older zrb wrote, kept documented because zrb still reads it, once, into the memory store. Read this to know what a migration does with each note and day file.
+
+> **Nothing here is switchable.** zrb no longer writes this layout: the memory store ([LLM Memory](llm-memory.md), [ADR-0116](../adr/adr-0116.md)) holds what the notes held, and no tool, setting or hook works on a notes directory. Only the one-time migration reads it.
 
 The notes directory is `ZRB_LLM_NOTES_DIR` — `~/.zrb/llm-notes/` by default, and `~/.<ROOT_GROUP_NAME>/llm-notes/` in a white-labeled build. It holds notes, an activity log, and the indexes an older build rendered from them. The memory store lives inside it as `memory-v2`, and the notes an existing directory already contains are read into that store on first use, or explicitly with `zrb memory migrate` (§4).
 
@@ -14,12 +16,13 @@ The notes directory is `ZRB_LLM_NOTES_DIR` — `~/.zrb/llm-notes/` by default, a
 - [2. A Note](#2-a-note)
 - [3. The Day Files](#3-the-day-files)
 - [4. Reading These Notes Into Memory](#4-reading-these-notes-into-memory)
+- [Related](#related)
 
 ---
 
 ## 1. Storage Layout
 
-A notes directory a journal wrote looks like this — the layout is described here, and nothing in today's code creates it:
+A notes directory written by the older journal looks like this. Nothing in today's code creates it:
 
 ```mermaid
 flowchart LR
@@ -60,7 +63,7 @@ The body above the first `## ` heading — title removed — becomes the fact's 
 
 ## 3. The Day Files
 
-`activity-log/YYYY/YYYY-MM/YYYY-MM-DD.md` is one day. It holds a `- HH:MM — text` line per event, and a `## Handover` section: the state of play a session's first turn used to read.
+`activity-log/YYYY/YYYY-MM/YYYY-MM-DD.md` is one day. It holds a `- HH:MM — text` line per event, and a `## Handover` section: the state of play a session's first turn read.
 
 Line metadata the journal grew lives inside the text and is dropped on the way in:
 
@@ -83,6 +86,15 @@ Two paths read the directory, and both use `src/zrb/llm/contracts/memory/migrate
 - **First use.** When the store has not been converted and still lives inside the notes directory (the default layout), the first memory operation converts: `paths.prepare()` reads the notes, writes the store, and only then writes `.version` at the notes root (`src/zrb/llm/contracts/memory/paths.py`, `src/zrb/llm/contracts/memory/migrate.py`). An upgrade that silently started an empty memory would look exactly like a memory that was lost. A note the pass cannot read — an I/O error or invalid UTF-8 — is counted and reported; readable notes still migrate, but `.version` is not written, so the next start retries the unreadable one instead of treating the directory as converted.
 - **The command.** `zrb memory migrate` does the same pass on demand, reading `CFG.LLM_NOTES_DIR`; `--dry_run=true` counts what it would write. It is the way to fill a store that was pointed somewhere else, and the way to see the counts before they exist.
 
-Both are additive: no note is edited or deleted, a run interrupted by a crash continues on the next start rather than duplicating, and a second run changes nothing. What a migrated store contains, and the fact-by-fact mapping, is [LLM Memory → From the journal notes](./llm-memory.md#91-from-the-journal-notes).
+Both are additive: no note is edited or deleted, a run interrupted by a crash continues on the next start rather than duplicating, and a second run changes nothing. What a migrated store contains, and the fact-by-fact mapping, is [LLM Memory → From the journal notes](llm-memory.md#91-from-the-journal-notes).
+
+## Related
+
+- [LLM Memory](llm-memory.md): the store these notes are read into, including [the field-by-field mapping](llm-memory.md#91-from-the-journal-notes)
+- [Context and Memory](../agent/context-and-memory.md): the user-facing guide to memory
+- [LLM Conversation Context](../configuration/llm-context.md#memory--notes-storage): `ZRB_LLM_NOTES_DIR` and the other storage settings
+- [History & Compaction](../architecture/3-peripheral-flow/history-and-compaction.md): the architecture page that lists this directory
+
+---
 
 🔖 [Documentation Home](../README.md) > [Technical Specs](README.md) > LLM Notes Directory

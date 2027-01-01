@@ -12,13 +12,14 @@ pydantic-ai sends the full conversation history to the provider every turn, and 
 - [Known Affected Providers](#known-affected-providers)
 - [The Orphaned Tool Pair Problem](#the-orphaned-tool-pair-problem)
 - [The Sanitization Layer](#the-sanitization-layer)
-- [Historical Note: the Retired OpenAI Serializer Patch](#historical-note-the-retired-openai-serializer-patch)
+- [Why There Is No OpenAI Serializer Patch](#why-there-is-no-openai-serializer-patch)
 - [The strip_thinking_parts Retry](#the-strip_thinking_parts-retry)
 - [The Generic Opaque-400 Fallback](#the-generic-opaque-400-fallback)
 - [The Deferred-Results-After-Summarization Recovery](#the-deferred-results-after-summarization-recovery)
 - [The Empty-Completion Guard](#the-empty-completion-guard)
 - [Re-checking a Mitigation Against a New pydantic-ai](#re-checking-a-mitigation-against-a-new-pydantic-ai)
 - [File Map](#file-map)
+- [Related](#related)
 
 ---
 
@@ -98,11 +99,11 @@ cursor.begin_round(
 
 Before and after the pipeline, `_detect_problems()` logs invariant violations at DEBUG: nil content, text-less `ModelResponse`s, consecutive same-role messages, and orphaned tool pairs. It costs nothing in production and helps trace provider 400s. A problem still present *after* the pipeline means the step order (or a step's contract) is wrong.
 
-## Historical Note: the Retired OpenAI Serializer Patch
+## Why There Is No OpenAI Serializer Patch
 
-Earlier versions monkey-patched pydantic-ai's private `OpenAIChatModel._MapModelResponseContext._into_message_param` to omit `content: null` beside `tool_calls`, because DeepSeek V3.2+/V4 answered `"content or tool_calls must be set"`. The patch was removed once a live check showed it no longer matters. The error comes from an assistant message with *neither* text nor tool calls, and pydantic-ai 2.84 already returns `None` (no message) for that case. `filter_nil_content` stays as the object-level safeguard.
+Zrb does not patch pydantic-ai's OpenAI serializer to omit `content: null` beside `tool_calls`. DeepSeek's `"content or tool_calls must be set"` error comes from an assistant message with *neither* text nor tool calls, and pydantic-ai returns no message at all for that case. `filter_nil_content` is the object-level safeguard.
 
-Checked live on 2026-12-25 against pydantic-ai 2.84's serialization, for an assistant message carrying `tool_calls`:
+A live check against pydantic-ai 2.84's serialization, for an assistant message carrying `tool_calls`:
 
 | Provider / model | `content: null` | `content` omitted | `content: ""` |
 |---|---|---|---|
@@ -110,7 +111,7 @@ Checked live on 2026-12-25 against pydantic-ai 2.84's serialization, for an assi
 | DeepSeek API, `deepseek-reasoner` (with `reasoning_content`) | 200 | 200 | 200 |
 | Ollama Cloud, `deepseek-v4.1-flash:cloud` | 200 | 200 | 200 |
 
-If a provider starts rejecting `content: null` again, prefer a model profile or a subclass of the model over re-patching a private class.
+If a provider starts rejecting `content: null`, prefer a model profile or a subclass of the model over patching a private class.
 
 ## The `strip_thinking_parts` Retry
 
@@ -133,7 +134,7 @@ It sits **last among the HTTP-400 handlers** in `handle_stream_error`, after tra
 
 A separate failure arises *between* deferred-tool iterations. After a deferred tool is approved or denied, the loop re-runs the agent with the resolved `DeferredToolResults`. If the summarizer ran in between, it could drop the **entire `ModelResponse` whose `tool_calls` match `current_results`** — no orphaned *part* for `allow_orphaned_tool_calls` to preserve. pydantic-ai's `_handle_deferred_tool_results` then raises a `UserError` containing *"does not contain any unprocessed tool calls"* (or *"does not contain a `ModelResponse`"*).
 
-Two defenses cover this (see ADR-0040):
+Two defenses cover this (see ADR-0070):
 
 1. **Prevention (`completion.py`, `_has_resolved_deferred_requests`)** — the deferred-tool branch calls `cursor.carry_forward()` (`turn_cursor.py`), which sets `TurnCursor.history` from `run_history` as-is, never reapplying processors mid-deferral. It is unconditional because `process_deferred_requests` populates `current_results.approvals` for every resolved call (approved, denied, or hook-blocked). History processors (the summarizer included) run once per `run_agent()` call, in `_prepare_history` before the first round.
 
@@ -156,12 +157,12 @@ On a hit, `_retry_empty_completion` regenerates the turn: `history_without_trail
 
 Each layer works around a *provider* bug, not a pydantic-ai one, so upgrades rarely retire any. Re-audit on a minor bump anyway: a dead layer keeps rewriting history for no reason.
 
-Audited against **2.61.0**, re-checked against **2.65.0**, and again against **2.84.0** (the version `pyproject.toml` pins). Every layer but the OpenAI serializer patch is still load-bearing:
+Audited against **2.84.0**, the version `pyproject.toml` pins. Every layer is load-bearing except the serializer patch, which is not used:
 
 | Layer | Verdict |
 |---|---|
 | `filter_nil_content` | Keep. Object-level guard against `None`/`""` content; nothing upstream normalizes this. |
-| OpenAI serializer patch | Retired (2.84.0). DeepSeek and Ollama Cloud accept `content: null` beside `tool_calls`; see the historical note above. |
+| OpenAI serializer patch | Not used. DeepSeek and Ollama Cloud accept `content: null` beside `tool_calls`; see [Why There Is No OpenAI Serializer Patch](#why-there-is-no-openai-serializer-patch). |
 | `sanitize_orphaned_tool_calls` | Keep. The orphans come from *zrb's* own cuts (compaction, the emergency prune to fit the window), so no upstream change can remove them. |
 | `ensure_alternating_roles` | Keep. Same origin as above. |
 | `strip_thinking_parts` retry | Keep. Error-triggered and free when it does not fire; the providers that reject echoed thinking still exist. |
@@ -176,12 +177,22 @@ Two upstream changes were adopted: `ModelHTTPError` now carries `headers` and a 
 | File | Responsibility |
 |------|---------------|
 | `src/zrb/llm/engine/agent/run/history_utils.py` | `sanitize_history()`, `_SANITIZE_STEPS`, `filter_nil_content()`, `strip_thinking_parts()`, `strip_to_text_only()`, `is_empty_completion()`, `history_without_trailing_response()`, `TurnPruneFloor` |
-| `src/zrb/llm/engine/agent/run/turn_cursor.py` | `TurnCursor` — the loop state `_execution_loop` threads across rounds; `carry_forward()` and `commit_round()` are the two invariants ADR-0040 depends on |
+| `src/zrb/llm/engine/agent/run/turn_cursor.py` | `TurnCursor` — the loop state `_execution_loop` threads across rounds; `carry_forward()` and `commit_round()` are the two invariants ADR-0070 depends on |
 | `src/zrb/llm/contracts/shared/message.py` | `sanitize_orphaned_tool_calls()`, `ensure_alternating_roles()`, `validate_tool_pair_integrity()` |
 | `src/zrb/llm/engine/agent/run/error_classifier.py` | `is_missing_reasoning_content_error()`, `is_invalid_tool_call_error()` |
 | `src/zrb/llm/engine/agent/run/retry_loop.py` | Retry decisions including `strip_thinking_parts`, the opaque-400 fallback, and the deferred-mismatch recovery (`deferred_mismatch_retry_done` / `clear_results`) |
 | `src/zrb/llm/engine/agent/run/execution.py` | `_execution_loop`: never reapplies history processors mid-deferral |
 | `src/zrb/llm/engine/summarizer/history_summarizer/history_assembly.py` | Drops orphaned tool returns from the kept slice and re-alternates roles after compression |
+
+## Related
+
+- [History & Compaction](../architecture/3-peripheral-flow/history-and-compaction.md): the design this page gives the exact rules for
+- [The LLM Turn](../architecture/1-spine/llm-turn.md): where `sanitize_history` runs in a round
+- [Chat Request Tour](../architecture/chat-request-tour.md): the same step, file by file
+- [LLM Models, Providers & Rate Limits](../configuration/llm-models.md): the retry settings
+- [ADR-0070](../adr/adr-0070.md), [ADR-0071](../adr/adr-0071.md), [ADR-0072](../adr/adr-0072.md): the run-loop guards against corrupted history
+- [LLM Conversation Context](../configuration/llm-context.md): the summarization settings that feed compaction
+- [Maintainer Guide](../contributing/maintainer-guide.md): the test gate that protects this layer
 
 ---
 

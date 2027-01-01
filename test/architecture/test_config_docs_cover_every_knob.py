@@ -9,7 +9,7 @@ review misses, because the code and the prose live in different files.
 was made and a changelog records what shipped, so a name that appears only
 there is frozen history, not the reference a user opens. `docs/configuration/`
 is the usual home; a knob whose explanation belongs on a feature page
-(`/sandbox`'s command aliases in `docs/llm/sandbox.md`) is documented there.
+(`/sandbox`'s command aliases in `docs/agent/sandbox.md`) is documented there.
 
 The check is coverage, not a row format: a table row, a prose paragraph and a
 code sample all satisfy it. The floor below is a scan sanity check, not a

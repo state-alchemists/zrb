@@ -1,4 +1,4 @@
-🔖 [Documentation Home](../README.md) > [Configuration](./) > [LLM Configuration](llm-config.md) > Models
+🔖 [Documentation Home](../README.md) > [Configuration](README.md) > [LLM Configuration](llm-config.md) > Models
 
 # LLM Models, Providers & Rate Limits
 
@@ -15,6 +15,7 @@ Which model zrb calls and with which credentials, how fast it may call it, how i
   - [Python API](#python-api)
   - [Use Cases](#use-cases)
 - [Retry Configuration](#retry-configuration)
+- [Related](#related)
 
 ---
 
@@ -29,7 +30,7 @@ Which model zrb calls and with which credentials, how fast it may call it, how i
 | `ZRB_LLM_BASE_URL` | Custom endpoint URL | None |
 | `ZRB_LLM_PROVIDER` | Explicit pydantic-ai provider name or object override — normally inferred from `ZRB_LLM_MODEL`'s `provider:` prefix, or from `ZRB_LLM_API_KEY`/`ZRB_LLM_BASE_URL` being set | None (inferred) |
 | `ZRB_LLM_PERMISSIONS` | Tool permission ruleset. Empty leaves approval to the yolo setting. Accepts a shorthand (`allow`/`ask`/`deny`) or a comma-separated `key:action` list (e.g. `edit:deny,Shell:ask,*:allow`). First match wins. | (empty) |
-| `ZRB_LLM_THINKING` | Cross-provider reasoning level: `minimal`/`low`/`medium`/`high`/`xhigh`/`max`, or `true`/`false` to toggle at the provider's default effort. Maps to pydantic-ai's unified `ModelSettings.thinking`. A provider-specific key in a task's `model_settings` (e.g. `openai_reasoning_effort`) wins over it. A built-in agent hook can override it with its own `ZRB_LLM_HOOK_<NAME>_THINKING`; see [Hooks](../llm/hooks.md#the-model-and-thinking-a-hook-runs-with). | (unset — provider default) |
+| `ZRB_LLM_THINKING` | Cross-provider reasoning level: `minimal`/`low`/`medium`/`high`/`xhigh`/`max`, or `true`/`false` to toggle at the provider's default effort. Maps to pydantic-ai's unified `ModelSettings.thinking`. A provider-specific key in a task's `model_settings` (e.g. `openai_reasoning_effort`) wins over it. A built-in agent hook can override it with its own `ZRB_LLM_HOOK_<NAME>_THINKING`; see [Hooks](../agent/built-in-hooks.md#model-thinking-and-timeout-per-hook). | (unset — provider default) |
 
 Every agent also defaults to `openai_reasoning_summary="auto"` and `openai_prompt_cache_retention="24h"` (ignored by non-OpenAI providers); without a requested summary, OpenAI reasoning models return only an encrypted signature, no readable reasoning. Override these or add other keys (`openai_prompt_cache_key`, `openai_reasoning_effort`, …) via a task's `model_settings=` — caller keys always win.
 
@@ -190,6 +191,16 @@ task = LLMChatTask(
 | `ZRB_LLM_API_MAX_WAIT` | Maximum seconds to wait between retries. Honors the `Retry-After` response header when present. | `60` |
 | `ZRB_LLM_API_OUTAGE_WAIT` | Seconds a run keeps retrying while the provider cannot be reached at all: a DNS failure, a refused or reset connection, or a gateway 502 that says so. These retries back off up to `ZRB_LLM_API_MAX_WAIT` and do not spend `ZRB_LLM_API_MAX_RETRIES`, which suits a provider's bad moment rather than an outage. `0` leaves them to `ZRB_LLM_API_MAX_RETRIES`. | `300` |
 
+## Related
+
+- [Models](../agent/models.md): choosing, tiering and switching models in code
+- [LLM Tasks](../agent/llm-tasks.md): the task that reads these settings
+- [The LLM Turn](../architecture/1-spine/llm-turn.md): where a model name becomes a model
+- [Config (architecture)](../architecture/2-extension-surface/config.md): how a setting is resolved
+- [LLM Configuration](llm-config.md): the other LLM settings pages
+- [LLM Timeouts & Limits](llm-limits.md): the request timeout and other limits
+- [LLM History Sanitization](../technical-specs/llm-history-sanitization.md): what happens to history after a retry
+
 ---
 
-🔖 [Documentation Home](../README.md) > [Configuration](./) > [LLM Configuration](llm-config.md) > Models
+🔖 [Documentation Home](../README.md) > [Configuration](README.md) > [LLM Configuration](llm-config.md) > Models

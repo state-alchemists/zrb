@@ -1,4 +1,4 @@
-"Tests for the `HookRegistry` split-out (ADR-0071)."
+"Tests for the `HookRegistry` split-out (ADR-0197)."
 
 import pytest
 

@@ -1,6 +1,6 @@
 """Where a message typed mid-turn joins the turn: before each model request.
 
-The message queue holds what the user typed while the turn ran (ADR-0076). It
+The message queue holds what the user typed while the turn ran (ADR-0231). It
 has to reach the run before the next request is built, or the request goes out
 without it. The stream handler is too late for that: its first event of a round
 arrives once the request has been sent, so a message handed over there waits a

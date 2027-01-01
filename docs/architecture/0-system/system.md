@@ -31,15 +31,15 @@ Zrb runs tasks you write in Python, from a terminal or from a browser, and one o
 
 ### Principles
 
-1. **One task definition, several runners.** A task does not know who started it. The CLI and the web server both resolve a path in the same group tree and call the same run method, so they share one engine and one set of state objects. → [ADR-0025](../../adr/adr-0025.md)
+1. **One task definition, several runners.** A task does not know who started it. The CLI and the web server both resolve a path in the same group tree and call the same run method, so they share one engine and one set of state objects. → [ADR-0032](../../adr/adr-0032.md)
 
 2. **Async all the way down.** The engine is built on `asyncio`, so independent tasks, streams and tool calls run concurrently and Ctrl+C unwinds through cancellation. → [ADR-0003](../../adr/adr-0003.md)
 
-3. **Three tiers of state.** A run has shared data (inputs, envs, XCom), a session (the graph and every task's status), and a per-task context. Each object has one owner and one lifetime. → [ADR-0018](../../adr/adr-0018.md)
+3. **Three tiers of state.** A run has shared data (inputs, envs, XCom), a session (the graph and every task's status), and a per-task context. Each object has one owner and one lifetime. → [ADR-0020](../../adr/adr-0020.md)
 
 4. **Ambient state travels in context variables.** The current task context, UI, permission policy and the like are set once and read where needed, instead of being threaded through every signature. A sub-agent inherits them for free. → [ADR-0004](../../adr/adr-0004.md)
 
-5. **Heavy dependencies load only when used.** The agent framework, the web framework and other extras are imported lazily, and every deferred import states why. → [ADR-0031](../../adr/adr-0031.md)
+5. **Heavy dependencies load only when used.** The agent framework, the web framework and other extras are imported lazily, and every deferred import states why. → [ADR-0042](../../adr/adr-0042.md)
 
 ### Invariants
 
@@ -133,7 +133,7 @@ For anything else — the engine, the web, history, the sandbox — or when you 
 - [The LLM Turn](../1-spine/llm-turn.md) — the agentic runtime, end to end
 - [Change Map](../change-map.md) — an intent or a symptom to the file that decides it
 - [Context Propagation](../../technical-specs/context-propagation.md) — the context-variable layers
-- [Architecture, Philosophy & Conventions](../../contributing/architecture.md) — the why behind the shape
+- [Architecture → Context](../README.md#context) — the goals and forces behind the shape
 - [Framework Conventions](../../contributing/framework-conventions.md) — the enforced code rules (R1–R13)
 
 🔖 [Documentation Home](../../README.md) > [Architecture](../README.md) > The System

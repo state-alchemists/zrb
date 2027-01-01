@@ -1,7 +1,7 @@
 """Guards live docs and examples against the one templating mistake that reads as working code.
 
 `Tpl` is opt-in: a plain `str` is a literal and is never rendered
-(`util/attr.py::get_attr`, ADR-0005). So `cmd="echo {ctx.input.who}"` echoes the
+(`util/attr.py::get_attr`, ADR-0006). So `cmd="echo {ctx.input.who}"` echoes the
 braces, and a `LLMTask(message="read {ctx.input.dir}")` sends the model the text
 `{ctx.input.dir}` instead of a path. Neither raises: the task renders, exits 0,
 and is simply wrong.
@@ -15,7 +15,7 @@ so; this does not execute it either, it reads it.
 The rule is not "no placeholder in a plain string" but "a placeholder has to
 reach something that renders it". Two things do: `Tpl(...)`, the marker that
 asks for rendering, and an explicit `ctx.render(...)` call, which is the
-documented way to render on demand (`docs/core-concepts/session-and-context.md`).
+documented way to render on demand (`docs/tasks/context-and-xcom.md`).
 A literal handed to either is correct and is not reported — directly, or through
 a name it was bound to (`template = "..."; Tpl(template)`), because reporting that
 would be reporting working code.

@@ -1,5 +1,7 @@
 # Web Auth Example
 
+Docs: [Web UI](../../docs/operations/web-ui.md#how-do-i-turn-on-login)
+
 Shows how to configure authentication for Zrb's web UI.
 
 ## Quick Setup

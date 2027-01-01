@@ -274,7 +274,7 @@ async def _write_summary(
     # writes it. An outage is not that — the quoted call would meet the same
     # one — so it is raised for the caller to leave the history. `gather`
     # returns the failure as a value, which keeps this off the broad-except
-    # ratchet (ADR-0017).
+    # ratchet (ADR-0019).
     (forked,) = await asyncio.gather(
         write_forked_summary(fork, summarizer_agent, spent),
         return_exceptions=True,

@@ -58,7 +58,7 @@ KEYBOARD_INPUT = InputProvenance("keyboard")
 WEB_INPUT = InputProvenance("web")
 # Not the user's words: a background command reporting that it ended.
 BACKGROUND_INPUT = InputProvenance("background process")
-# Not the user's words: another zrb chat session writing to this one (ADR-0091).
+# Not the user's words: another zrb chat session writing to this one (ADR-0185).
 SESSION_INPUT = InputProvenance("another session")
 DICTATION_INPUT = InputProvenance(
     "microphone", modality="dictation", transcription=True

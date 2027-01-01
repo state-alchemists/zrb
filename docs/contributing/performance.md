@@ -1,4 +1,4 @@
-🔖 [Documentation Home](../README.md) > [Contributing](./) > Performance
+🔖 [Documentation Home](../README.md) > [Contributing](README.md) > Performance
 
 # Performance: Imports and Profiling
 
@@ -25,15 +25,12 @@ python -m cProfile -o .cprofile.prof -m zrb --help
 | `snakeviz` | Interactive HTML | `pip install snakeviz && snakeviz .cprofile.prof` |
 | `flameprof` | Flame graph SVG | `pip install flameprof && flameprof .cprofile.prof > flamegraph.svg` |
 
-## Quick Reference
+## Related
 
-| Task | Command |
-|------|---------|
-| Profile imports | `python -X importtime -c "import zrb" 2>importtime.log` |
-| Generate profile | `python -m cProfile -o .cprofile.prof -m zrb --help` |
-| Visualize (snakeviz) | `snakeviz .cprofile.prof` |
-| Visualize (flame) | `flameprof .cprofile.prof > flamegraph.svg` |
+- [Coding Conventions → Imports and lazy loading](coding-conventions.md#imports-and-lazy-loading): the rule a measurement feeds
+- [Bootstrap](../architecture/0-system/bootstrap.md): what runs at import and start-up
+- [Maintainer Guide](maintainer-guide.md): the gate that keeps import cost from regressing
 
 ---
 
-🔖 [Documentation Home](../README.md) > [Contributing](./) > Performance
+🔖 [Documentation Home](../README.md) > [Contributing](README.md) > Performance

@@ -1,4 +1,4 @@
-"""The main agent's tools for messaging other zrb chat sessions (ADR-0091).
+"""The main agent's tools for messaging other zrb chat sessions (ADR-0187).
 
 `ListSessions` reads the presence records; `SendMessageToSession` leaves a file
 in the target conversation's inbox. The sender's name is the session this run

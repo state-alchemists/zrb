@@ -32,15 +32,15 @@ The tool set has to work for very different readers at the same time:
 
 ### Principles
 
-1. **A tool is a plain function.** No base class and no decorator protocol. The name the model sees is the function's `__name__`, reassigned to PascalCase (`Shell`, `Read`, `Edit`). A tool is therefore written, tested and called like any other function. → [ADR-0053](../../adr/adr-0053.md)
+1. **A tool is a plain function.** No base class and no decorator protocol. The name the model sees is the function's `__name__`, reassigned to PascalCase (`Shell`, `Read`, `Edit`). A tool is therefore written, tested and called like any other function. → [ADR-0124](../../adr/adr-0124.md)
 
-2. **A tool says what it does; it is never guessed.** Every built-in tool carries a capability tag (`READ`, `EDIT`, `EXECUTE`, `NETWORK`, ...). A tool without a tag is `UNKNOWN`, and `UNKNOWN` is treated as the most dangerous case. An unaudited MCP tool still works; it just doesn't get trusted. → [ADR-0053](../../adr/adr-0053.md)
+2. **A tool says what it does; it is never guessed.** Every built-in tool carries a capability tag (`READ`, `EDIT`, `EXECUTE`, `NETWORK`, ...). A tool without a tag is `UNKNOWN`, and `UNKNOWN` is treated as the most dangerous case. An unaudited MCP tool still works; it just doesn't get trusted. → [ADR-0125](../../adr/adr-0125.md)
 
-3. **Permission is checked where the tool runs, not where it is approved.** Approval decides whether a call may go ahead. The permission and sandbox checks run again right before execution, in one wrapper that every call passes through. A new route to a tool cannot accidentally skip the checks. → [ADR-0062](../../adr/adr-0062.md), [ADR-0064](../../adr/adr-0064.md)
+3. **Permission is checked where the tool runs, not where it is approved.** Approval decides whether a call may go ahead. The permission and sandbox checks run again right before execution, in one wrapper that every call passes through. A new route to a tool cannot accidentally skip the checks. → [ADR-0146](../../adr/adr-0146.md), [ADR-0159](../../adr/adr-0159.md)
 
-4. **Fewer tools over longer descriptions.** The cost of the tool list is managed by how many tools are visible, not by trimming prose. Rarely used tools stay discoverable by name, and their schema loads only when asked for. → [ADR-0055](../../adr/adr-0055.md)
+4. **Fewer tools over longer descriptions.** The cost of the tool list is managed by how many tools are visible, not by trimming prose. Rarely used tools stay discoverable by name, and their schema loads only when asked for. → [ADR-0127](../../adr/adr-0127.md)
 
-5. **Decide late.** Tools are collected when a task is built but resolved when a run starts, so per-run facts are read fresh each time: interactivity, the memory switch, the `LLM_TOOLS` allowlist, the active permission policy. → [ADR-0062](../../adr/adr-0062.md), [ADR-0031](../../adr/adr-0031.md)
+5. **Decide late.** Tools are collected when a task is built but resolved when a run starts, so per-run facts are read fresh each time: interactivity, the memory switch, the `LLM_TOOLS` allowlist, the active permission policy. → [ADR-0155](../../adr/adr-0155.md), [ADR-0199](../../adr/adr-0199.md)
 
 ### Invariants
 
@@ -119,7 +119,7 @@ Approval, covered in [Tool Call & Approval](../3-peripheral-flow/tool-call-appro
 | A rarely used tool | `Tool(..., defer_loading=True)` in `src/zrb/llm/engine/agent/tool_seed.py` | The name is listed in `search_tools`' description (`capabilities/tool/search_tool.py`); the schema arrives only after the model searches |
 | MCP or another external toolset | `src/zrb/llm/capabilities/tool/mcp.py` | Arrives untagged, so it counts as `UNKNOWN` — see [MCP & LSP Servers](../3-peripheral-flow/mcp-and-lsp.md) |
 | A sub-agent's `tools:` list | `resolve_tools_by_name` | Names are looked up, not invented; a name that matches nothing is silently dropped, and delegate tools are always excluded |
-| A Claude-style `Bash` name | `canonical_tool_name` | Maps to the one `Shell` tool; zrb never registers a second shell tool ([ADR-0057](../../adr/adr-0057.md)) |
+| A Claude-style `Bash` name | `canonical_tool_name` | Maps to the one `Shell` tool; zrb never registers a second shell tool ([ADR-0131](../../adr/adr-0131.md)) |
 | Delegation | `src/zrb/llm/capabilities/tool/delegate/tool.py` | Loads eagerly, because its schema lists the available agents from `roster.py` — see [Sub-agents](sub-agents.md). Its follow-ups `GetDelegationResult` and `SendMessageToSubagent`, and the session tools `ListSessions` and `SendMessageToSession`, load eagerly too (`src/zrb/builtin/llm/chat.py`): a search that reveals a tool changes the tools block and drops the prefix cache for the whole history |
 
 ### Change it here
@@ -140,6 +140,6 @@ Approval, covered in [Tool Call & Approval](../3-peripheral-flow/tool-call-appro
 - [Tool Call & Approval](../3-peripheral-flow/tool-call-approval.md) — the decision before a call reaches the checkpoint
 - [Sandbox Enforcement](../3-peripheral-flow/sandbox-enforcement.md) — what `sandbox_gate` checks
 - [Sub-agents](sub-agents.md) — delegation and the tools a child gets
-- [Permission Policy](../../llm/permission-policy.md) — the user-facing guide
+- [Permission Policy](../../agent/permissions.md) — the user-facing guide
 
 🔖 [Documentation Home](../../README.md) > [Architecture](../README.md) > Tools

@@ -1,10 +1,17 @@
-🔖 [Documentation Home](../README.md) > [Contributing](./) > Evaluating the Agent
+🔖 [Documentation Home](../README.md) > [Contributing](README.md) > Evaluating the Agent
 
 # Evaluating the Agent
 
 Tests prove the components work. This page is about the other question: does a real `zrb llm chat` turn produce a good result? Use it before and after a prompt, tool or loop change. The suite's own `./zrb-test.sh eval` mode is described in the [Maintainer Guide → Running Tests](maintainer-guide.md#running-tests).
 
-## Evaluating and Improving the LLM Agent
+## Table of Contents
+
+- [Run the evaluation challenges](#run-the-evaluation-challenges)
+- [Ask the model for a one-on-one review](#ask-the-model-for-a-one-on-one-review)
+- [Replaying the Memory Reviewer](#replaying-the-memory-reviewer)
+- [Related](#related)
+
+## Run the evaluation challenges
 
 Agent quality is measured with evaluation challenges in a separate repository, [github.com/state-alchemists/llm-challenges](https://github.com/state-alchemists/llm-challenges), run by the [`zrb-llm-evaluator`](https://github.com/state-alchemists/zrb-llm-evaluator) test runner (`pipx install zrb-llm-evaluator`); the challenges repo's README has the full protocol. The loop: run challenges for all model combinations → review `experiment/report.md` for failures → refactor prompts or tools → re-run to confirm.
 
@@ -28,7 +35,7 @@ zrb-llm-evaluator run --models <model-list> --test-cases <challenge-dirs> \
 | Prompts to optimize | `src/zrb/llm/contracts/shared/markdown/` |
 | Tools to optimize | `src/zrb/llm/capabilities/tool/` |
 
-### One-on-One LLM Session
+## Ask the model for a one-on-one review
 
 To surface friction automated metrics miss, ask the model itself to rate the system prompt's helpfulness, effectiveness, efficiency, and ease of following:
 
@@ -83,14 +90,13 @@ The unchanged-store check compares fingerprints taken before and after the run, 
 - A review that times out is excluded from every mean, so a variant with timeouts looks cheaper than it is. Check `timed_out` in the summary, and rerun the timed-out turns at a lower `--concurrency` before comparing.
 - Run-to-run noise is large. Two identical baselines wrote different sets of facts on about half of 50 turns, so the `FACTS DIFFER` flag is not a quality signal by itself. Run the baseline twice and judge a variant against the base-versus-base differences, not against zero.
 
-## Quick Reference
+## Related
 
-| Task | Command |
-|------|---------|
-| Clone + run LLM challenges | `git clone https://github.com/state-alchemists/llm-challenges && cd llm-challenges && zrb-llm-evaluator run --models <list> --test-cases <dirs> --output-dir ./experiment` |
-| Run one-on-one LLM session | `zrb chat "What is your honest analysis about your current system prompt..."` |
-| Compare a memory-reviewer change on real turns | `python scripts/memory_reviewer_replay.py compare <run_a> <run_b>` (see [Replaying the Memory Reviewer](#replaying-the-memory-reviewer)) |
+- [Maintainer Guide → Running Tests](maintainer-guide.md#running-tests): the suite's own `eval` mode
+- [LLM Memory spec](../technical-specs/llm-memory.md): what the memory reviewer writes and why
+- [Prompts](../architecture/2-extension-surface/prompts.md): the prompts these runs measure
+- [Tools](../architecture/2-extension-surface/tools.md): the tools these runs measure
 
 ---
 
-🔖 [Documentation Home](../README.md) > [Contributing](./) > Evaluating the Agent
+🔖 [Documentation Home](../README.md) > [Contributing](README.md) > Evaluating the Agent
