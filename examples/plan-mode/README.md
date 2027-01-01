@@ -1,5 +1,7 @@
 # Plan Mode Example
 
+Docs: [Permission Policy → Plan Mode](../../docs/agent/permissions.md#plan-mode)
+
 This example demonstrates how Plan Mode works with an `LLMChatTask`.
 
 Plan Mode is a read-only discovery state that restricts LLM agents to safe operations (reading, searching, web research) while blocking edits, shell execution, and delegation.

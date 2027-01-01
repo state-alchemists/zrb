@@ -2,7 +2,7 @@
 
 # Choosing Between Agent Harnesses
 
-Zrb's `zrb llm chat` is a coding agent with a pipeline engine underneath it. Claude Code, opencode, DeepSeek Harness, and Pi are excellent standalone coding agents — for pure interactive coding sessions, any of them will serve you well. This page explains what actually differs, so you can tell when zrb is the right home for your agent and when another harness (or both) fits better.
+Zrb's `zrb llm chat` is a coding agent with a pipeline engine underneath it. Claude Code, opencode, DeepSeek Harness and Pi are excellent standalone coding agents, and for pure interactive coding any of them will serve you well. This page explains what actually differs, so you can tell when zrb is the right home for your agent, when another harness fits better, and when to use both.
 
 ---
 
@@ -19,6 +19,8 @@ Zrb's `zrb llm chat` is a coding agent with a pipeline engine underneath it. Cla
   - [You already have Claude Code assets](#you-already-have-claude-code-assets)
   - [Team access through a browser](#team-access-through-a-browser)
 - [Choose Zrb When… / Choose Another Harness When…](#choose-zrb-when--choose-another-harness-when)
+- [Measuring Instead of Arguing](#measuring-instead-of-arguing)
+- [Related](#related)
 
 ---
 
@@ -100,7 +102,7 @@ _ = intake >> triage >> route_task
 
 The agent's verdict lands in XCom; downstream deterministic tasks act on it; failures propagate like any other task failure. Claude Code, opencode, dsh, and Pi are all *conversational drivers* — you can script them from bash, but there is no notion of a typed task graph, per-node inputs, readiness checks, or inter-step queues. If you find yourself writing bash glue to chain agent runs, that glue is a zrb DAG.
 
-See [Programming the Agent](llm-tasks.md) and [`examples/agent-in-pipeline`](../../examples/agent-in-pipeline).
+See [Programming the Agent](llm-tasks.md#the-agent-as-a-pipeline-node) and [`examples/agent-in-pipeline`](../../examples/agent-in-pipeline).
 
 ### Scheduled and triggered agent runs
 
@@ -118,7 +120,7 @@ Skills, sub-agents, hooks, and `CLAUDE.md` instructions written for Claude Code 
 
 ### Team access through a browser
 
-Zrb's web UI serves **both** the task runner and the chat interface, behind authentication, with SSE streaming — one server for "run the deployment task" and "chat with the repo". DeepSeek Harness is web-first but chat-shaped; opencode has a server mode focused on the editor/agent experience. If your team needs shared access to *automation* plus an assistant, that combination is zrb's default posture. See [Web UI Guide](../operations/web-ui.md).
+Zrb's web UI serves **both** the task runner and the chat interface, behind authentication, with SSE streaming: one server for "run the deployment task" and "chat with the repo". DeepSeek Harness is web-first but chat-shaped; opencode has a server mode focused on the editor/agent experience. If your team needs shared access to *automation* plus an assistant, that combination is zrb's default posture. See [Web UI](../operations/web-ui.md).
 
 ## Choose Zrb When… / Choose Another Harness When…
 
@@ -140,16 +142,30 @@ Zrb's web UI serves **both** the task runner and the chat interface, behind auth
 
 And the honest answer many teams land on: **they coexist.** Keep Claude Code or opencode open for hands-on coding; let zrb own the pipelines, schedules, and product embedding — sharing skills, agents, and hooks between them.
 
-### Measuring Instead of Arguing
+## Measuring Instead of Arguing
 
-The table above compares architecture, not results, and "which agent is better at the work" is decided by results. `./zrb-test.sh eval` runs 16 fixture repositories through the real `zrb llm chat` entry point and scores behavior — does the module import, does the suite pass, did an out-of-scope file change — with token counts per task. One of them hides its answer deep inside a 76,000-character build log, the largest tool result the suite produces, so finding it takes a search or a careful read rather than a glance at the top — and that same task is what shows per-result pruning has not put the answer out of reach. Run it before and after a prompt, tool, or loop change; running the same tasks against another harness is how a head-to-head claim gets evidence. See [`test/eval/README.md`](../../test/eval/README.md).
+The table compares architecture, not results, and "which agent is better at the work" is decided by results. `./zrb-test.sh eval` runs 16 fixture repositories through the real `zrb llm chat` entry point and scores behavior, with token counts per task:
+
+- **What it scores.** Does the module import, does the suite pass, did an out-of-scope file change.
+- **A hard case.** One task hides its answer deep inside a 76,000-character build log, the largest tool result the suite produces, so finding it takes a search or a careful read. The same task shows whether per-result pruning has put the answer out of reach.
+- **How to use it.** Run it before and after a prompt, tool or loop change. Running the same tasks against another harness is how a head-to-head claim gets evidence.
+
+See [`test/eval/README.md`](../../test/eval/README.md) and [Evaluating the Agent](../contributing/evaluating-the-agent.md).
 
 ---
 
-- Next: [LLM Integration](chat.md) — using `zrb llm chat` day-to-day
-- Next: [Programming the Agent](llm-tasks.md) — tools, hooks, dynamic prompts
-- Related: [Claude Code Compatibility](claude-compatibility.md) — reusing your existing assets
-- Related: [Programming the Prompt](prompts.md) — overriding the system prompt section by section
+## Related
+
+- [Chat](chat.md): using `zrb llm chat` day to day
+- [Programming the Agent](llm-tasks.md): the agent as a pipeline node, tools, hooks and dynamic prompts
+- [Programming the Prompt](prompts.md): overriding the system prompt section by section
+- [Claude Code Compatibility](claude-compatibility.md): which Claude Code assets load in zrb, and where behavior differs
+- [Permission Policy](permissions.md) and [Sandbox](sandbox.md): the permission and containment model compared above
+- [Models](models.md): provider reach
+- [Triggers & Schedulers](../tasks/triggers-and-schedulers.md): scheduled and event-driven agent runs
+- [White-labeling](../operations/white-labeling.md) and [Web UI](../operations/web-ui.md): shipping the agent as your product, and team access
+- [Evaluating the Agent](../contributing/evaluating-the-agent.md): measuring results instead of arguing architecture
+- [Extending zrb](../extending-zrb.md): which extension point fits what you want
 
 ---
 

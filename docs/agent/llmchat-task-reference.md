@@ -2,7 +2,7 @@
 
 # LLMChatTask API Reference
 
-`LLMChatTask` is Zrb's interactive conversational AI task. Unlike `LLMTask` (single-shot), `LLMChatTask` runs a multi-turn conversation, supports a full TUI, and provides a rich post-construction builder API for adding tools, hooks, and custom commands.
+Reference for `LLMChatTask`'s constructor and its post-construction builder API. `LLMChatTask` is zrb's interactive conversational task: unlike `LLMTask` (single-shot), it runs a multi-turn conversation in a full TUI, and lets you add tools, hooks and custom commands after construction. For how to use these parameters, start at [Programming the Agent](llm-tasks.md).
 
 ---
 
@@ -13,6 +13,7 @@
 - [Seeding the Conversation](#seeding-the-conversation)
 - [Builder API (Post-Construction)](#builder-api-post-construction)
 - [Comparison with LLMTask](#comparison-with-llmtask)
+- [Related](#related)
 
 ---
 
@@ -102,7 +103,7 @@ chat = LLMChatTask(
 - **`model_settings`** — a pydantic-ai `ModelSettings` (temperature, `openai_reasoning_effort`, …), or a callable taking the context for per-run values. See [Core LLM Routing](../configuration/llm-models.md#core-llm-routing) for the defaults zrb layers on top (`ZRB_LLM_THINKING`, `openai_reasoning_summary`, …).
 - **`capabilities`** — a list of pydantic-ai `AbstractCapability` instances (`ProcessHistory`, `Thinking`, `WebSearch`, `PrepareTools`, …), pydantic-ai's own agent-extension mechanism. It replaced the `Agent(history_processors=...)` constructor kwarg pydantic-ai itself carried before 2.36. Do not confuse it with either of these zrb-specific things that share part of the name:
   - `history_processors` (below) — zrb's **own** history-rewriting pipeline (`append_history_processor`), which predates and is independent of pydantic-ai's `capabilities`/`ProcessHistory`.
-  - the [Model Capabilities registry](tools.md#model-capabilities) — zrb's per-model table of modality/parallel-tool-call support, unrelated to this constructor argument.
+  - the [Model Capabilities registry](models.md#model-capabilities) — zrb's per-model table of modality/parallel-tool-call support, unrelated to this constructor argument.
 
 `custom_model_names`, and `ui_config`'s `show_ollama_models`/`show_pydantic_ai_models` fields, only affect the `/model` picker's autocomplete list in the chat TUI — see [Model Autocomplete](../configuration/llm-models.md#model-autocomplete).
 
@@ -176,7 +177,7 @@ chat.append_toolset_factory(lambda ctx: create_toolset())
 
 ### Telling the LLM how to use a tool
 
-Put per-tool guidance in the tool's docstring; put cross-cutting policy in `chat.prompt_manager.append_prompt(...)`. The full pattern, and why a docstring relocates token cost rather than removing it, is in [Extending the LLM → Telling the LLM how to use a tool](tools.md#telling-the-llm-how-to-use-a-tool).
+Put per-tool guidance in the tool's docstring; put cross-cutting policy in `chat.prompt_manager.append_prompt(...)`. The full pattern, and why a docstring relocates token cost rather than removing it, is in [Tools → Telling the LLM how to use a tool](tools.md#telling-the-llm-how-to-use-a-tool).
 
 ### History Processors
 
@@ -386,6 +387,22 @@ To store history somewhere else (a database, an object store), subclass `AnyHist
 
 ---
 
-> **Tip:** Use `LLMTask` for automated pipelines where you need the LLM as a processing step. Use `LLMChatTask` when you want an interactive assistant that users can converse with.
+## Related
+
+- [Programming the Agent](llm-tasks.md): when to use `LLMTask` or `LLMChatTask`, and the guide to these parameters
+- [LLMTask API Reference](llm-task-reference.md): the single-shot sibling
+- [Chat](chat.md): the built-in chat these options shape, and its slash commands
+- [Programming the Prompt](prompts.md): `message`, `system_prompt`, `prompt_manager` and seeding a chat
+- [Tools](tools.md), [Skills](skills.md) and [Sub-agents](sub-agents.md): what to add with the builder methods
+- [Models](models.md): `model`, `model_settings`, `capabilities` and the model registry
+- [Context and Memory](context-and-memory.md): history manager, processors and rewind
+- [Hooks](hooks.md): hook factories and their isolation
+- [Permission Policy](permissions.md), [Sandbox](sandbox.md) and [Customizing Tool Approval](approval.md): the approval and policy slots
+- [Custom UI and Approval Channels](custom-ui.md): UIs, factories, input provenance and channels
+- [Voice and Camera](voice-and-camera.md): camera, dictation and speech commands
+- [LLM Component Registries](component-registries.md): the same verbs at project scope
+- [Programming the voice](programming-the-voice.md): plug in your own speech backends
+
+---
 
 🔖 [Documentation Home](../README.md) > [Agent](README.md) > LLMChatTask API

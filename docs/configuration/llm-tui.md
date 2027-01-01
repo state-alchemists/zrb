@@ -1,4 +1,4 @@
-🔖 [Documentation Home](../README.md) > [Configuration](./) > [LLM Configuration](llm-config.md) > TUI
+🔖 [Documentation Home](../README.md) > [Configuration](README.md) > [LLM Configuration](llm-config.md) > TUI
 
 # LLM Chat TUI
 
@@ -15,6 +15,7 @@ Debugging, slash-command aliases, colors and themes for `zrb llm chat`.
   - [Info-bar indicators](#info-bar-indicators)
   - [Themes (`ZRB_THEME`)](#themes-zrb_theme)
   - [Theme Examples](#theme-examples)
+- [Related](#related)
 
 ---
 
@@ -184,6 +185,13 @@ zrb llm chat       # start a new session with the light theme
 
 To make your own, copy one and adjust the `ZRB_LLM_UI_STYLE_*` values; they apply from the next `zrb llm chat` session.
 
+## Related
+
+- [Chat](../agent/chat.md): using `zrb llm chat`
+- [Custom UI](../agent/custom-ui.md): replacing or extending the terminal UI
+- [UI (architecture)](../architecture/2-extension-surface/ui.md): how the UI is layered
+- [LLM Configuration](llm-config.md): the other LLM settings pages
+
 ---
 
-🔖 [Documentation Home](../README.md) > [Configuration](./) > [LLM Configuration](llm-config.md) > TUI
+🔖 [Documentation Home](../README.md) > [Configuration](README.md) > [LLM Configuration](llm-config.md) > TUI

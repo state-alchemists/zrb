@@ -1,10 +1,17 @@
-🔖 [Documentation Home](../README.md) > [Configuration](./) > LLM Configuration
+🔖 [Documentation Home](../README.md) > [Configuration](README.md) > LLM Configuration
 
 # LLM Configuration
 
-Zrb talks to LLMs through `pydantic-ai`, so OpenAI, Anthropic, Google Vertex, Ollama, DeepSeek and more work out of the box. Every environment variable for Zrb's AI features is listed on one of the pages below.
+Index of the settings for zrb's AI features, one page per area. Zrb talks to LLMs through `pydantic-ai`, so OpenAI, Anthropic, Google Vertex, Ollama, DeepSeek and more work out of the box.
 
 `Model`, `ModelSettings`, and the `capabilities` list accepted by `LLMTask`/`LLMChatTask` (see [Model, Model Settings & Capabilities](../agent/llmchat-task-reference.md#model-model-settings--capabilities)) are pydantic-ai's own types, passed through unchanged; [pydantic-ai's documentation](https://ai.pydantic.dev) is the source of truth for what each provider accepts. These pages cover the zrb-side knobs on top: routing, credentials, rate limits, and the defaults zrb applies first.
+
+## Table of Contents
+
+- [Pages](#pages)
+- [Related](#related)
+
+## Pages
 
 | Page | Covers |
 |---|---|
@@ -16,6 +23,16 @@ Zrb talks to LLMs through `pydantic-ai`, so OpenAI, Anthropic, Google Vertex, Ol
 | [LLM Timeouts & Limits](llm-limits.md) | [Timeout Configuration](llm-limits.md#timeout-configuration), [Interval & Delay Configuration](llm-limits.md#interval--delay-configuration), [Size & Limit Configuration](llm-limits.md#size--limit-configuration) |
 | [LLM Voice and Camera](llm-voice-camera.md) | [Voice and Camera](llm-voice-camera.md#voice-and-camera) |
 
+## Related
+
+- [General Environment Variables](env-vars.md): the settings that are not about the LLM
+- [Component Registries](../agent/component-registries.md): registering tools, prompts, skills and hooks in Python
+- [Models](../agent/models.md): choosing and tiering models in code
+- [Agent](../agent/README.md): the guides these settings configure
+- [Recipes](../agent/recipes.md): common changes to `zrb llm chat`, each in a few lines
+- [Your first chat](../get-started/first-chat.md): connect a model and hold a first conversation
+- [Installation](../get-started/installation.md): install zrb and check it works
+
 ---
 
-🔖 [Documentation Home](../README.md) > [Configuration](./) > LLM Configuration
+🔖 [Documentation Home](../README.md) > [Configuration](README.md) > LLM Configuration

@@ -18,6 +18,7 @@ This file is the entry point, not the manual. It lists what every change must sa
 | Understanding a subsystem, or what runs at import and startup | [Architecture](docs/architecture/README.md); [Bootstrap](docs/architecture/0-system/bootstrap.md) |
 | Asking why something is the way it is | [ADRs](docs/adr/README.md) |
 | Branch, commit, PR, review, CI | [Agent Workflow](docs/contributing/agent-workflow.md) |
+| Writing or restructuring a doc page | [Writing Docs](docs/contributing/writing-docs.md); every page is listed once on [Documentation Home](docs/README.md) |
 
 ## Every change must satisfy
 
@@ -44,6 +45,6 @@ source .venv/bin/activate
 ## References
 
 - Architecture overview and reading paths: [docs/architecture/README.md](docs/architecture/README.md)
-- LLM layering quick map: [docs/contributing/_merge-quick-map.md](docs/contributing/_merge-quick-map.md)
+- LLM layers at a glance: [docs/contributing/code-map.md](docs/contributing/code-map.md#the-llm-layers-at-a-glance)
 - ADR index: [docs/adr/README.md](docs/adr/README.md)
 - Contributing index: [docs/contributing/README.md](docs/contributing/README.md)

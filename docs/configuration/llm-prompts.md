@@ -1,4 +1,4 @@
-🔖 [Documentation Home](../README.md) > [Configuration](./) > [LLM Configuration](llm-config.md) > Prompts
+🔖 [Documentation Home](../README.md) > [Configuration](README.md) > [LLM Configuration](llm-config.md) > Prompts
 
 # LLM System Prompts
 
@@ -13,6 +13,7 @@ What the system prompt is built from, and every way to change it.
   - [Prompt Component Configuration](#prompt-component-configuration)
   - [Prompt Profile (matching the prompt to the model)](#prompt-profile-matching-the-prompt-to-the-model)
   - [Programmatic Prompt Customization](#programmatic-prompt-customization)
+- [Related](#related)
 
 ---
 
@@ -104,6 +105,13 @@ Each task exposes its `PromptManager` as `task.prompt_manager`; `prompt_registry
 
 > 💡 To restrict which built-in tools the agent sees (`ZRB_LLM_TOOLS`), see [LLM Tools & Extensions → Restricting the Toolbox](llm-tools.md#restricting-the-toolbox-zrb_llm_tools).
 
+## Related
+
+- [Prompts](../agent/prompts.md): writing and overriding prompts
+- [Prompts (architecture)](../architecture/2-extension-surface/prompts.md): how the system prompt is composed
+- [Skills](../agent/skills.md): methodology the prompt can point at
+- [LLM Configuration](llm-config.md): the other LLM settings pages
+
 ---
 
-🔖 [Documentation Home](../README.md) > [Configuration](./) > [LLM Configuration](llm-config.md) > Prompts
+🔖 [Documentation Home](../README.md) > [Configuration](README.md) > [LLM Configuration](llm-config.md) > Prompts

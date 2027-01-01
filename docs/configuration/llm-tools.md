@@ -1,4 +1,4 @@
-🔖 [Documentation Home](../README.md) > [Configuration](./) > [LLM Configuration](llm-config.md) > Tools
+🔖 [Documentation Home](../README.md) > [Configuration](README.md) > [LLM Configuration](llm-config.md) > Tools
 
 # LLM Tools & Extensions
 
@@ -22,6 +22,7 @@ The agent's tools and what feeds them: web search, hooks, skill and agent discov
 - [Shell Command Judge](#shell-command-judge)
 - [Restricting the Toolbox (`ZRB_LLM_TOOLS`)](#restricting-the-toolbox-zrb_llm_tools)
 - [Sandbox Configuration](#sandbox-configuration)
+- [Related](#related)
 
 ---
 
@@ -248,6 +249,18 @@ Names are the PascalCase tool names (the `Tool` column in [Built-in LLM Tools](.
 
 Filesystem containment for LLM tool calls: on by default, and one switch covers the file tools and spawned commands alike. Its five knobs — `ZRB_LLM_SANDBOX_ENABLED`, `ZRB_LLM_SANDBOX_WRITABLE_PATHS`, `ZRB_LLM_SANDBOX_DENY_READ_PATHS`, `ZRB_LLM_SANDBOX_FALLBACK`, `ZRB_LLM_SANDBOX_ALLOW_ESCAPE_ENABLED` — are documented with the model they configure in [Sandbox](../agent/sandbox.md#configuration).
 
+## Related
+
+- [Tools](../agent/tools.md): using and writing tools
+- [Hooks](../agent/hooks.md): the event handlers the hook settings load
+- [Skills](../agent/skills.md): skill and agent discovery in practice
+- [LSP](../agent/lsp.md): language-server support
+- [Sandbox](../agent/sandbox.md): what the sandbox settings contain
+- [Permissions](../agent/permissions.md): rules that decide whether a tool runs
+- [MCP](../agent/mcp.md): MCP servers as tool sources
+- [LLM Configuration](llm-config.md): the other LLM settings pages
+- [Agent Workflow](../contributing/agent-workflow.md): how worktrees are used in a change
+
 ---
 
-🔖 [Documentation Home](../README.md) > [Configuration](./) > [LLM Configuration](llm-config.md) > Tools
+🔖 [Documentation Home](../README.md) > [Configuration](README.md) > [LLM Configuration](llm-config.md) > Tools

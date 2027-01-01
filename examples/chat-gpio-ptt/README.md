@@ -1,5 +1,7 @@
 # Raspberry Pi Push-to-Talk + Camera Example
 
+Docs: [LLMChatTask Reference](../../docs/agent/llmchat-task-reference.md)
+
 Drive `zrb llm chat` from two GPIO buttons: hold one to talk, hold the other to attach a photo to what you just said. The keyboard keeps working throughout.
 
 The mechanism is `LLMChatTask.append_trigger` — a callable returning an async iterable whose items become user turns. Yield a string for text alone, or a `TriggerMessage(text, attachments)` for text plus attachments.

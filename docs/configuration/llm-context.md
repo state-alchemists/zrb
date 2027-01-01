@@ -1,4 +1,4 @@
-🔖 [Documentation Home](../README.md) > [Configuration](./) > [LLM Configuration](llm-config.md) > Context
+🔖 [Documentation Home](../README.md) > [Configuration](README.md) > [LLM Configuration](llm-config.md) > Context
 
 # LLM Conversation Context
 
@@ -19,6 +19,7 @@ How long conversations are summarized, what the memory store keeps across sessio
 - [Rewind & Snapshots](#rewind--snapshots)
   - [Python API](#python-api)
   - [`/rewind` commands](#rewind-commands)
+- [Related](#related)
 
 ---
 
@@ -179,8 +180,8 @@ The journal's fourteen `ZRB_LLM_JOURNAL_*` settings are retired. A start that st
 | `ZRB_LLM_MEMORY_RECENT_MAX_CHARS` | Characters of the `## Recent` block injected beside the core: the year/week notes, the newest handover, today's diary claim, the last day written and the last few log lines — in that order, which is also the eviction order, so the log tail is what the cap cuts first. Whole lines only. Each day line ends with the file that holds the day and the size of its body (`[journal/days/2026-11-15.md, body 1240 chars]`), because a body is never injected and the path is what makes it readable | `1600` |
 | `ZRB_LLM_MEMORY_RECENT_LOG_LINES` | Log lines `## Recent` carries, today's first and yesterday's when today is short. `0` drops them and keeps the handover | `4` |
 | `ZRB_LLM_MEMORY_REVIEWER_ENABLED` | The background reviewer that reads each completed turn and writes what is durable. Its normal answer is "nothing", so it costs one small-model run per `ZRB_LLM_MEMORY_REVIEWER_BATCH_TURNS` turns that recorded nothing. `off` leaves writing to the agent's own `Remember` calls | `on` |
-| `ZRB_LLM_MEMORY_REVIEW_REPLAY_SECONDS` | Seconds an interactive chat spends, as it starts, reviewing the turns earlier conversations left queued (a quit does not wait for its review), before its first prompt. What it cannot finish stays queued for the next start. See [Batching the reviewer](../agent/hooks.md#batching-the-reviewer) | `60` |
-| `ZRB_LLM_MEMORY_REVIEWER_BATCH_TURNS` | Completed turns the reviewer reads in one run. A run's prompt, tool rounds and reasoning cost the same whatever the turn held, so three turns read together pay them once. Turns wait on disk until this many are pending, and are also reviewed when the history is compacted, when the chat sits quiet (`ZRB_LLM_IDLE_COMPACTION_DELAY_MINUTES`) and when the chat quits (the web chat does both per conversation); a killed process leaves them queued for the next one. `1` reviews every turn on its own. See [Batching the reviewer](../agent/hooks.md#batching-the-reviewer) | `3` |
+| `ZRB_LLM_MEMORY_REVIEW_REPLAY_SECONDS` | Seconds an interactive chat spends, as it starts, reviewing the turns earlier conversations left queued (a quit does not wait for its review), before its first prompt. What it cannot finish stays queued for the next start. See [Batching the reviewer](../agent/built-in-hooks.md#batching-the-reviewer) | `60` |
+| `ZRB_LLM_MEMORY_REVIEWER_BATCH_TURNS` | Completed turns the reviewer reads in one run. A run's prompt, tool rounds and reasoning cost the same whatever the turn held, so three turns read together pay them once. Turns wait on disk until this many are pending, and are also reviewed when the history is compacted, when the chat sits quiet (`ZRB_LLM_IDLE_COMPACTION_DELAY_MINUTES`) and when the chat quits (the web chat does both per conversation); a killed process leaves them queued for the next one. `1` reviews every turn on its own. See [Batching the reviewer](../agent/built-in-hooks.md#batching-the-reviewer) | `3` |
 | `ZRB_LLM_MEMORY_GIT_ENABLED` | Commit every memory write, so git is the audit log and the undo button. A commit that fails never fails the write | `on` |
 | `ZRB_LLM_MEMORY_LOG_RETENTION_DAYS` | Days of `log/` kept. `0` keeps every log day; a positive value deletes a day's log once it is older than that, which is the one destructive operation memory has. Facts and diary entries are never pruned | `0` |
 | `ZRB_LLM_MEMORY_RECEIPT_RETENTION_DAYS` | Days of `journal/sessions/` kept. `3` keeps the last three days of consolidated session receipts; `0` keeps every receipt. Only a `status: consolidated` receipt is deleted — one whose turns still wait for a review is never pruned, however old | `3` |
@@ -281,6 +282,15 @@ task = LLMChatTask(
 
 Restoring rewinds **both** files and conversation history, so the AI's context matches the restored files.
 
+## Related
+
+- [Context and Memory](../agent/context-and-memory.md): how a conversation's context is kept, summarized and remembered
+- [History & Compaction](../architecture/3-peripheral-flow/history-and-compaction.md): the design behind summarization
+- [LLM Memory spec](../technical-specs/llm-memory.md): the exact memory store format and recall rules
+- [LLM Context spec](../technical-specs/llm-context.md): the context blocks a turn receives
+- [LLM History Sanitization](../technical-specs/llm-history-sanitization.md): how history is cleaned before a model call
+- [LLM Configuration](llm-config.md): the other LLM settings pages
+
 ---
 
-🔖 [Documentation Home](../README.md) > [Configuration](./) > [LLM Configuration](llm-config.md) > Context
+🔖 [Documentation Home](../README.md) > [Configuration](README.md) > [LLM Configuration](llm-config.md) > Context

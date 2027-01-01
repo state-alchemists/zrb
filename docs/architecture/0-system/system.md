@@ -133,7 +133,7 @@ For anything else — the engine, the web, history, the sandbox — or when you 
 - [The LLM Turn](../1-spine/llm-turn.md) — the agentic runtime, end to end
 - [Change Map](../change-map.md) — an intent or a symptom to the file that decides it
 - [Context Propagation](../../technical-specs/context-propagation.md) — the context-variable layers
-- [Architecture, Philosophy & Conventions](../_merge-philosophy.md) — the why behind the shape
+- [Architecture → Context](../README.md#context) — the goals and forces behind the shape
 - [Framework Conventions](../../contributing/framework-conventions.md) — the enforced code rules (R1–R13)
 
 🔖 [Documentation Home](../../README.md) > [Architecture](../README.md) > The System

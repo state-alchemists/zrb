@@ -46,7 +46,7 @@ That's a full agent session: it reads and writes files, runs commands behind a p
 
 For most days, this is the whole product. Stop reading here if that's what you came for.
 
-> **No API key yet?** The task runner works without one. [Installation → Verify](docs/get-started/installation.md#3-verify-installation) has a one-task `zrb_init.py` (`zrb hello`) that runs a plain shell command.
+> **No API key yet?** The task runner works without one. [Your first pipeline](docs/get-started/first-pipeline.md) builds a small `zrb_init.py` that runs plain shell and Python tasks.
 
 ---
 
@@ -277,7 +277,7 @@ See the [CI/CD Integration Guide](docs/operations/ci-cd.md) for examples with Gi
 
 | You are… | Start with |
 |---|---|
-| New to zrb | [Installation](docs/get-started/installation.md) → [your first task](docs/get-started/installation.md#3-verify-installation) → [your first LLM chat](docs/get-started/installation.md#first-llm-chat) |
+| New to zrb | [Installation](docs/get-started/installation.md) → [your first pipeline](docs/get-started/first-pipeline.md) → [your first chat](docs/get-started/first-chat.md) |
 | Here for the agent | [LLM docs index](docs/agent/README.md) → [Programming the Agent](docs/agent/llm-tasks.md) → [Permission Policy](docs/agent/permissions.md) |
 | Writing pipelines | [Tasks & Execution Lifecycle](docs/tasks/defining-tasks.md) → [CLI and Groups](docs/tasks/cli-and-groups.md) → [Inputs](docs/tasks/inputs.md) |
 | Configuring zrb | [Environment Variables](docs/configuration/env-vars.md), [LLM Configuration](docs/configuration/llm-config.md) |

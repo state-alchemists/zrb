@@ -1,4 +1,4 @@
-🔖 [Documentation Home](../README.md) > [Configuration](./) > [LLM Configuration](llm-config.md) > Voice and Camera
+🔖 [Documentation Home](../README.md) > [Configuration](README.md) > [LLM Configuration](llm-config.md) > Voice and Camera
 
 # LLM Voice and Camera
 
@@ -14,6 +14,7 @@ Dictation, spoken replies, the camera, and screenshots.
   - [Emotion](#emotion)
   - [Camera](#camera)
   - [Screenshot](#screenshot)
+- [Related](#related)
 
 ---
 
@@ -273,6 +274,15 @@ From a shell, the two phrase tables are JSON:
 export ZRB_LLM_SPEECH_PROGRESS_PHRASES='{"Read": "Membaca berkas.", "Shell": "Menjalankan perintah.", "*": "Memakai {tool}."}'
 ```
 
+## Related
+
+- [Voice and Camera](../agent/voice-and-camera.md): setting voice up, step by step
+- [Voice Troubleshooting](../agent/voice-troubleshooting.md): when it does not work
+- [Programming the Voice](../agent/programming-the-voice.md): the Python side of dictation, speech and emotion
+- [Dictation & Barge-in](../architecture/3-peripheral-flow/dictation-barge-in.md): the design of listening
+- [Voice on Pipecat](../architecture/3-peripheral-flow/voice-on-pipecat.md): the design of the voice pipeline
+- [LLM Configuration](llm-config.md): the other LLM settings pages
+
 ---
 
-🔖 [Documentation Home](../README.md) > [Configuration](./) > [LLM Configuration](llm-config.md) > Voice and Camera
+🔖 [Documentation Home](../README.md) > [Configuration](README.md) > [LLM Configuration](llm-config.md) > Voice and Camera

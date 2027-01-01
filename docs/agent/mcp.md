@@ -1,24 +1,22 @@
-🔖 [Documentation Home](../README.md) > [Agent](README.md) > MCP Support
+🔖 [Documentation Home](../README.md) > [Agent](README.md) > MCP
 
-# MCP Support (Model Context Protocol)
+# MCP (Model Context Protocol)
 
-Zrb's LLM agent can connect to external **MCP servers** — tools and data sources exposed via the Model Context Protocol. This lets you extend the assistant with capabilities served by third-party processes (e.g., databases, APIs, local services).
-
----
+Give the agent tools and data served by external **MCP servers**: databases, APIs, local services, anything that speaks the Model Context Protocol. You add a server with a JSON file; zrb loads it and the assistant can call its tools. The format is Claude Desktop's, so existing configs work as they are.
 
 ## Table of Contents
 
-- [Quick Start](#quick-start)
-- [Config File Format](#config-file-format)
-- [Server Types](#server-types)
-- [Config Discovery](#config-discovery)
-- [Configuration Reference](#configuration-reference)
+- [Quick start](#quick-start)
+- [Config file format](#config-file-format)
+- [Server types](#server-types)
+- [Where zrb looks for config](#where-zrb-looks-for-config)
+- [How MCP tools behave](#how-mcp-tools-behave)
+- [Settings](#settings)
+- [Related](#related)
 
----
+## Quick start
 
-## Quick Start
-
-Create a file called `mcp-config.json` in your project directory (or home directory):
+Create `mcp-config.json` in your project directory (or your home directory):
 
 ```json
 {
@@ -34,15 +32,11 @@ Create a file called `mcp-config.json` in your project directory (or home direct
 }
 ```
 
-That's it. The next time you run `zrb llm chat`, Zrb will automatically load this server and make its tools available to the assistant. MCP tools are deferred-loaded: their schemas stay out of each request until the model searches for them by name, so a server with many tools doesn't add to every turn's token cost.
+The next `zrb llm chat` loads the server and makes its tools available. A user-built `LLMTask` or `LLMChatTask` gets MCP servers only after [`apply_common_tools(host)`](tools.md#equipping-a-custom-host-with-the-shipped-tool-surface).
 
-A user-built `LLMTask`/`LLMChatTask` gets MCP servers only after [`apply_common_tools(host)`](tools.md#equipping-a-custom-host-with-the-shipped-tool-surface).
+## Config file format
 
----
-
-## Config File Format
-
-The format is the same as [Claude Desktop's MCP configuration](https://modelcontextprotocol.io/docs/getting-started), so you can reuse configs directly.
+The format is the same as [Claude Desktop's MCP configuration](https://modelcontextprotocol.io/docs/getting-started):
 
 ```json
 {
@@ -59,9 +53,15 @@ The format is the same as [Claude Desktop's MCP configuration](https://modelcont
 }
 ```
 
-An entry with `command` is a stdio server (subprocess); an entry with `url` is an HTTP server. The file must be plain JSON — no comments.
+- An entry with `command` is a stdio server (a subprocess); an entry with `url` is an HTTP server.
+- The file must be plain JSON, with no comments.
+- **Environment placeholders**: `${VAR_NAME}` or `${VAR_NAME:-default}` in `command`, `args`, `env` and `url` values are expanded when the config is loaded. A placeholder whose variable is unset and has no default makes zrb skip that server with a warning.
 
-Any entry may also set `"prefix"` (1–62 letters, digits, `_` or `-`; `${VAR}` is not expanded here). Every tool from that server is then exposed as `<prefix>_<tool>`. A tool whose prefixed name exceeds 64 characters (OpenAI's limit, the strictest provider's) is skipped with a warning, since one overlong name makes the provider reject the whole request. Use it when two servers ship a tool with the same name (e.g. both have `click`): the run otherwise aborts with `UserError: ... defines a tool whose name conflicts with existing tool`.
+### Avoid tool-name clashes with `prefix`
+
+Any entry may set `"prefix"` (1 to 62 letters, digits, `_` or `-`; `${VAR}` is not expanded here). Every tool from that server is then exposed as `<prefix>_<tool>`. Use it when two servers ship a tool with the same name (for example both have `click`); otherwise the run aborts with `UserError: ... defines a tool whose name conflicts with existing tool`.
+
+A tool whose prefixed name exceeds 64 characters (OpenAI's limit, the strictest provider's) is skipped with a warning, since one overlong name makes the provider reject the whole request.
 
 ```json
 {
@@ -72,21 +72,11 @@ Any entry may also set `"prefix"` (1–62 letters, digits, `_` or `-`; `${VAR}` 
 }
 ```
 
-Environment variable placeholders — `${VAR_NAME}`, or `${VAR_NAME:-default}` — in `command`, `args`, `env`, and `url` values are expanded when the config is loaded. A placeholder whose variable is unset and has no default makes zrb skip that server with a warning.
-
-### What a call says it is for
-
-zrb's own tools take a `purpose` argument — the line the narrator reads aloud instead of the tool's generic sentence, and the `🎯` line [the approval prompt](approval.md) shows — and an MCP server's tools are given one too. The server owns its tool schemas, so zrb adds a required `purpose` to each tool's schema on the way in, then drops the argument before the call is forwarded: the line is spoken and shown, and the server never receives an argument it did not ask for.
-
-A server that declares `purpose` itself is left alone — its schema is not touched and the value is forwarded, because that parameter is the server's own.
-
----
-
-## Server Types
+## Server types
 
 ### Stdio (subprocess)
 
-The most common type. Zrb spawns the server as a child process and communicates over stdin/stdout.
+The most common type. zrb spawns the server as a child process and talks to it over stdin and stdout. Required: `command`. Optional: `args`, `env`, `prefix`.
 
 ```json
 {
@@ -103,11 +93,9 @@ The most common type. Zrb spawns the server as a child process and communicates 
 }
 ```
 
-Required fields: `command`. Optional: `args`, `env`, `prefix`.
-
 ### HTTP (Streamable HTTP or SSE)
 
-For servers already running as an HTTP service.
+For servers already running as an HTTP service. Required: `url`. Optional: `prefix`. A URL ending in `/sse` uses the SSE transport; any other URL uses Streamable HTTP.
 
 ```json
 {
@@ -122,35 +110,34 @@ For servers already running as an HTTP service.
 }
 ```
 
-Required fields: `url`. Optional: `prefix`. A URL ending in `/sse` uses the SSE transport; any other URL uses Streamable HTTP.
+## Where zrb looks for config
 
----
+zrb walks **downward from the home directory to the current working directory** and loads every config file it finds. **Later files override earlier ones** for servers with the same name, so a project config overrides a user config. For a cwd of `~/projects/myapp/backend`:
 
-## Config Discovery
+| Path | Loaded | Role |
+| --- | --- | --- |
+| `~/mcp-config.json` | Yes | User-global defaults |
+| `~/projects/mcp-config.json` | Yes | Workspace defaults |
+| `~/projects/myapp/mcp-config.json` | Yes | App-level config |
+| `~/projects/myapp/backend/mcp-config.json` | Yes | Service-level config (highest priority) |
 
-Zrb discovers MCP configs by traversing downward from the home directory to the current working directory, loading every config file it finds along the way. **Later files override earlier ones** for servers with the same name, so project-level configs can override user-level ones.
+If the cwd is outside the home directory, only the cwd's config file is loaded.
 
-**Example traversal** (for cwd = `~/projects/myapp/backend`):
+## How MCP tools behave
 
-| Path | Loaded? |
-|------|---------|
-| `~/mcp-config.json` | Yes — user-global defaults |
-| `~/projects/mcp-config.json` | Yes — workspace defaults |
-| `~/projects/myapp/mcp-config.json` | Yes — app-level config |
-| `~/projects/myapp/backend/mcp-config.json` | Yes — service-level config (highest priority) |
+- **Deferred loading.** MCP tool schemas stay out of each request until the model searches for them by name, so a server with many tools adds nothing to every turn's token cost.
+- **Permissions.** An MCP tool has no capability tag, so it is `UNKNOWN` to the [permission policy](permissions.md#capabilities-and-tagging-your-own-tools): `read:allow` does not match it and [Plan Mode](permissions.md#plan-mode) denies it. A call that would write the MCP config file is a hard ask unless a rule denies it.
+- **Sandbox.** Unvetted MCP tools can write only inside the [sandbox](sandbox.md) writable roots.
+- **What a call says it is for.** zrb's own tools take a `purpose` argument: the line the narrator reads aloud instead of the tool's generic sentence, and the `🎯` line [the approval prompt](approval.md#what-the-prompt-looks-like) shows. An MCP server owns its tool schemas, so zrb adds a required `purpose` to each tool's schema on the way in, then drops the argument before the call is forwarded. The line is spoken and shown, and the server never receives an argument it did not ask for. A server that declares `purpose` itself is left alone: its schema is not touched and the value is forwarded, because that parameter is the server's own.
 
-> If cwd is outside the home directory, only the cwd's config file is loaded.
+## Settings
 
----
-
-## Configuration Reference
-
-| Environment Variable | Default | Description |
-|---|---|---|
-| `ZRB_MCP_CONFIG_FILE` | `mcp-config.json` | Filename to look for in each directory during traversal |
+| Environment variable | Default | Meaning |
+| --- | --- | --- |
+| `ZRB_MCP_CONFIG_FILE` | `mcp-config.json` | Filename to look for in each directory |
 | `ZRB_LLM_MCP_MAX_RETRIES` | `3` | Max times a failing MCP tool call may be retried |
 
-To change the config filename globally:
+To change the filename globally:
 
 ```bash
 export ZRB_MCP_CONFIG_FILE=".mcp.json"
@@ -163,6 +150,15 @@ from zrb.config.config import CFG
 CFG.MCP_CONFIG_FILE = ".mcp.json"
 ```
 
+## Related
+
+- [Tools](tools.md): the built-in tool surface MCP tools join, and `apply_common_tools`
+- [Permissions](permissions.md): MCP tools are untagged until you tag them
+- [Sandbox](sandbox.md): where an MCP tool may write
+- [Approval](approval.md): the prompt that shows each call's `purpose`
+- [LSP](lsp.md): language-server tools, the other external tool source
+- [LLM tool settings](../configuration/llm-tools.md): settings for tools, hooks, skills, LSP and the sandbox
+
 ---
 
-🔖 [Documentation Home](../README.md) > [Agent](README.md) > MCP Support
+🔖 [Documentation Home](../README.md) > [Agent](README.md) > MCP

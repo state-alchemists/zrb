@@ -1,4 +1,4 @@
-🔖 [Documentation Home](../README.md) > [Configuration](./) > [LLM Configuration](llm-config.md) > Limits
+🔖 [Documentation Home](../README.md) > [Configuration](README.md) > [LLM Configuration](llm-config.md) > Limits
 
 # LLM Timeouts & Limits
 
@@ -10,6 +10,7 @@ Timeouts, polling intervals and size caps across the agent.
 - [Interval & Delay Configuration](#interval--delay-configuration)
 - [Size & Limit Configuration](#size--limit-configuration)
 - [`/usage` Resume Line](#usage-resume-line)
+- [Related](#related)
 
 ---
 
@@ -88,6 +89,14 @@ All interval and delay values are in **milliseconds**.
 
 The estimate is an upper bound: it charges the whole history, so a provider still holding part of the prefix cached makes resuming cheaper than the line says.
 
+## Related
+
+- [Tools](../agent/tools.md): the tools these timeouts and caps apply to
+- [Chat](../agent/chat.md): the session the intervals and delays belong to
+- [LLM Models, Providers & Rate Limits](llm-models.md): rate limits on model calls
+- [LLM Configuration](llm-config.md): the other LLM settings pages
+- [Session messaging](../agent/session-messaging.md): chats on one machine that message each other
+
 ---
 
-🔖 [Documentation Home](../README.md) > [Configuration](./) > [LLM Configuration](llm-config.md) > Limits
+🔖 [Documentation Home](../README.md) > [Configuration](README.md) > [LLM Configuration](llm-config.md) > Limits

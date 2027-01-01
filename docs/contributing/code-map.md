@@ -1,8 +1,29 @@
-🔖 [Documentation Home](../README.md) > [Contributing](./) > Code Map
+🔖 [Documentation Home](../README.md) > [Contributing](README.md) > Code Map
 
 # Code Map
 
-`ls src/zrb/`, each module's docstring and its test are the authority; this page is the orientation map you hold before opening them. For a symptom-to-file lookup, use the [Change Map](../architecture/change-map.md); for every file of one feature across layers (dictation, memory, hooks), use the generated [Feature Index](feature-index.md); for the design of a subsystem, follow [Architecture](../architecture/README.md).
+Where code lives, by directory. Hold this orientation before you open a file; `ls src/zrb/`, each module's docstring and its test are the authority.
+
+There is one map per question:
+
+- **Code Map (this page)**: which directory owns a kind of code, including the LLM layers.
+- **[Feature Index](feature-index.md)**: every file of one feature across layers (dictation, memory, hooks). Generated.
+- **[Change Map](../architecture/change-map.md)**: from an intent or a symptom to the file.
+- **[Architecture](../architecture/README.md)**: the design behind a subsystem.
+
+## Table of Contents
+
+- [The top level of `src/zrb/`](#the-top-level-of-srczrb)
+- [The LLM layers at a glance](#the-llm-layers-at-a-glance)
+- [Inside `llm/`](#inside-llm)
+- [Built-in skills and agents](#built-in-skills-and-agents)
+- [An `__init__.py` is optional](#an-__init__py-is-optional)
+- [Test tree](#test-tree)
+- [Registration steps that fail silently without a test](#registration-steps-that-fail-silently-without-a-test)
+- [Where a lower layer reaches a higher one](#where-a-lower-layer-reaches-a-higher-one)
+- [Related](#related)
+
+## The top level of `src/zrb/`
 
 | Path | What is in it |
 | --- | --- |
@@ -15,7 +36,7 @@
 | `dot_dict/`, `util/` | `DotDict`, plus string/file/truncation helpers. `util/load.py` does not import `zrb.context`: `zrb.context.any_context` registers its error printer into it, and `PACKAGE_CYCLE_ALLOWLIST` in `test/architecture/test_circular_import_allowlist.py` stays empty |
 | `git/` | Git commands and subtree config behind the `zrb git` builtins |
 | `group/`, `task_status/` | CLI group tree (`root_group.py` registers the tree so `llm/` need not import `runner/`), per-task status tracking |
-| `llm/` | Everything LLM — see below |
+| `llm/` | Everything LLM: see [The LLM layers at a glance](#the-llm-layers-at-a-glance) |
 | `llm_plugin/` | The built-in skills and agents that ship with zrb |
 | `plugin/` | `zrb.plugin`, the versioned surface plugins in other repositories import (ADR-0092): `__init__.py` (core exports), `ui.py`, `media.py`, `version.py` (`PLUGIN_API_VERSION`, `require_plugin_api`), `chat.py` (`on_chat`) and `lazy_exports.py` (the one PEP 562 resolver). Nothing else under `src/zrb` imports it |
 | `remote/` | `Host`/`Target` inventories (`inventory.py`: `host_inventory`, `target_inventory`), the fan-out executor (`execution.py`) and the result `report.py` behind `zrb remote run/check` (ADR-0089) |
@@ -23,7 +44,31 @@
 | `task/` | The task engine: `BaseTask`, `Task`, `CmdTask`, `HttpCheck`, `TcpCheck`, `Scheduler`, `Scaffolder`, `RsyncTask`, and the `make_task` decorator. Shared constructor keywords live once in `base/params.py` |
 | `contextvars.py` | Canonical index of every ambient `ContextVar`, its owning module, and its typed wrapper |
 
-Inside `llm/`: `contracts/ capabilities/ engine/ orchestration/ presentation/` are the whole of it, and a path states its layer. The layering ratchet reads a unit's layer from the directory it sits in.
+## The LLM layers at a glance
+
+`llm/` has five directories, `contracts/ capabilities/ engine/ orchestration/ presentation/`, and a path states its layer. The layering ratchet reads a unit's layer from the directory it sits in. A lower layer never imports a higher one, and units within a layer have no mutual cycles ([ADR-0033](../adr/adr-0033.md)).
+
+| Layer | Directory | What it holds |
+| --- | --- | --- |
+| **L0** | `contracts/`, plus `presentation/ui/fallback/` | Leaf contracts, config, memory store, types, and the three seams lower layers call through |
+| **L1** | `capabilities/` | The eleven units a run uses but does not decide: tool, tool_call, prompt, hook, permission, approval, sandbox, history_manager, skill, lsp, snapshot |
+| **L2** | `engine/` | `agent/` (the run loop and the built-in tool seed) and `summarizer/` |
+| **L3** | `orchestration/` | `task/` (`LLMChatTask`), `subagent/` (personas, live sessions), `common_tools.py`, `custom_command/`, `resumed_session.py` |
+| **L4** | `presentation/` | `ui/` (terminal and web), and the media units beside it: `speech`, `dictation`, `camera`, `screenshot`, `voice`, `emotion`, `typed` |
+
+Lower layers reach higher ones through three L0 facades, so they never import the engine or the sub-agent package:
+
+| I need to… | Import from |
+| --- | --- |
+| Build or run an agent from a tool or hook | `zrb.llm.contracts.shared.agent_runner` (`create_agent`, `run_agent`), not `zrb.llm.engine.agent` |
+| Delegate from a tool | `zrb.llm.contracts.shared.delegation_api` (`default_sub_agent_manager`, `get_live_session_registry`, `start_titling`) |
+| Run one sub-agent turn (the delegate tool and a live-session continuation both do) | `zrb.llm.contracts.shared.subagent_turn` (`SubAgentTurn`, `run_subagent_turn`) |
+| Resume a delegated session as a chat task | `zrb.llm.orchestration.resumed_session` (`create_resumed_chat_task`) |
+| Describe an image or audio for a text-only model | `zrb.llm.capabilities.tool.multimodal_describe` |
+
+Three guards hold the layers: `test/architecture/test_llm_layering_ratchet.py` (both `KNOWN_UPWARD_EDGES` and `KNOWN_SAME_LAYER_CYCLES` are empty and stay so), `test/architecture/test_circular_import_allowlist.py` (the circular-import allowlist, which may only shrink) and `test/architecture/test_boundaries.py` (extension-point naming, `Any*`).
+
+## Inside `llm/`
 
 | Path | What is in it |
 | --- | --- |
@@ -52,6 +97,8 @@ Inside `llm/`: `contracts/ capabilities/ engine/ orchestration/ presentation/` a
 | `orchestration/common_tools.py` | Registers the shared baseline used by `LLMChatTask`, `LLMTask` and `SubAgentManager` |
 | `orchestration/resumed_session.py` | Builds the `LLMChatTask` a resumed delegated session runs as. A third unit of the orchestration layer, so `subagent/` and `task/` never name each other: this module names `task/` lazily, and `subagent/` names this one |
 
+## Built-in skills and agents
+
 `llm_plugin/` is split into core and optional content: `core_skills/` (always-on methodology baseline), `skills/` (utility skills, gated by `CFG.LLM_BUILTIN_SKILLS_ENABLED`), `core_agents/` (always-on sub-agents), and `agents/` (optional sub-agents, gated by `CFG.LLM_BUILTIN_AGENTS_ENABLED`). Each skill is `SKILL.md` or `SKILL.py`; each agent is `*.agent.md`. The toggles suppress only optional built-in content — user, project and plugin skills and agents always load (ADR-0051).
 
 ## An `__init__.py` is optional
@@ -64,15 +111,26 @@ A package here does not need an `__init__.py`: many directories under `src/zrb` 
 
 ## Registration steps that fail silently without a test
 
+
 - **A new task under `builtin/`** must also be imported in `builtin/__init__.py` and added to its `__all__`, or it never appears in the CLI. Guarded by `test/builtin/test_registration_completeness.py`, including the scan for a module `__init__.py` never imports. A task that exists only as another task's `upstream=` dependency belongs in that file's `INTERNAL_TASKS` map, with its reason.
 - **A new tool under `llm/capabilities/tool/`** must `tag()` itself with a `Capability` where it is defined *and* be exported and appended in `llm/engine/agent/tool_seed.py` (`seed_default_tools`), or it resolves to `Capability.UNKNOWN` (denied in plan mode). Guarded by `test_every_registered_tool_carries_a_known_capability` in `test/llm/orchestration/test_common_tools.py`. A *third-party* or MCP tool may stay untagged — `UNKNOWN` is deliberately safe-by-default there.
 
+## Where a lower layer reaches a higher one
+
 `hook/manager/manager.py` builds a `HookType.AGENT` hook through a registration seam (`hook/agent_hook_registry.py`), because `zrb.llm.engine.agent` itself depends on `hook.manager`. The real builder (`agent/hook_agent.py`) registers when any name re-exported by `zrb.llm.engine.agent` is first resolved (ADR-0033); if it is missing, the hook fails with a logged warning instead of crashing. The engine also registers its agent-runner adapter at import (`register_agent_runner`), so lower layers call `zrb.llm.contracts.shared.agent_runner.create_agent`/`run_agent`.
 
-## LLM prompt system
+**The prompt system**: `src/zrb/llm/capabilities/prompt/manager.py` composes, and section wording lives in `src/zrb/llm/contracts/shared/markdown/`, read by `src/zrb/llm/contracts/shared/prompt_text.py`. See [Prompts](../architecture/2-extension-surface/prompts.md) for the design, defaults and profile ladder, and [ADR-0050](../adr/adr-0050.md) for the invariants.
 
-See `src/zrb/llm/capabilities/prompt/manager.py` and [Prompts](../architecture/2-extension-surface/prompts.md) for the design, defaults and profile ladder. Section wording lives in `src/zrb/llm/contracts/shared/markdown/`, read by `src/zrb/llm/contracts/shared/prompt_text.py`. ADR-0050 records the invariants.
+## Related
+
+- [Feature Index](feature-index.md): every file of one feature across layers
+- [Change Map](../architecture/change-map.md): from a symptom or intent to the file
+- [Architecture](../architecture/README.md): the design of each subsystem
+- [Glossary](glossary.md): what a term such as Session or Conversation means here
+- [Which pattern do I reach for?](which-pattern.md): where a new piece of code belongs
+- [Coding Conventions → Layout and dependencies](coding-conventions.md#layout-and-dependencies): the rules behind the layout
+- [Maintainer Guide](maintainer-guide.md): running the guards that protect the layout
 
 ---
 
-🔖 [Documentation Home](../README.md) > [Contributing](./) > Code Map
+🔖 [Documentation Home](../README.md) > [Contributing](README.md) > Code Map

@@ -1,8 +1,8 @@
-🔖 [Documentation Home](../README.md) > [Operations](README.md) > [Upgrading Guide](upgrading.md) > Upgrading History (1.x–3.x)
+🔖 [Documentation Home](../README.md) > [Operations](README.md) > [Upgrading](upgrading.md) > Upgrading History (1.x–3.x)
 
 # Upgrading History (1.x–3.x)
 
-Historical upgrade notes for releases before 4.0.0. For 4.x releases, see the [Upgrading Guide](upgrading.md).
+Historical upgrade notes for releases before 4.0.0. For 4.x releases, see [Upgrading](upgrading.md).
 
 Each section records the layout at the release it describes: an "After" column from 3.12 says where a path went at 3.12, and later moves are not applied to it. To fix an import today, use the Paths table in [Upgrading to 4.0.0](upgrading.md#upgrading-to-400).
 
@@ -27,6 +27,7 @@ Each section records the layout at the release it describes: an "After" column f
 - [Upgrading to 3.0.0](#upgrading-to-300)
 - [Upgrading to 2.54.0](#upgrading-to-2540)
 - [Upgrading from 1.x.x to 2.x.x](#upgrading-from-1xx-to-2xx)
+- [Related](#related)
 
 ---
 
@@ -209,7 +210,7 @@ A boolean setting could be spelled `LLM_ENABLE_REWIND`, `LLM_REWIND` or `LLM_REW
 ZRB_LLM_ENABLE_REWIND is deprecated and still read. Set ZRB_LLM_REWIND_ENABLED instead.
 ```
 
-Move them when convenient; 4.0.0 removed them — see [Upgrading to 4.0.0](#upgrading-to-400). The tables name the knobs without the `ZRB_` prefix — the environment variable adds it.
+Move them when convenient; 4.0.0 removed them — see [Upgrading to 4.0.0](upgrading.md#upgrading-to-400). The tables name the knobs without the `ZRB_` prefix — the environment variable adds it.
 
 | Before | After |
 |---|---|
@@ -623,7 +624,7 @@ If you only use the built-in `llm_chat` task and never subclassed these directly
 ### Worth knowing (no action needed)
 
 - **`CFG` assignments now fail fast.** An unknown `CFG.UPPERCASE` name raises `AttributeError` naming the closest real knob; a value the field can't accept raises `ValueError` at the assignment site. This only surfaces bugs that were previously silent no-ops.
-- **A broken `zrb_init.py` is reported precisely, not hidden — and still not fatal by default at a terminal.** The file, line, and exception type now print to stderr; the CLI still starts with whatever partial state resulted, same as before. `ZRB_INIT_STRICT` makes it fatal instead, and since 3.5.0 it defaults to `auto`, which is on wherever stderr is not a terminal (CI, cron, piped runs) — see [CI/CD Integration](ci-cd.md#zrb_init_strict-already-covers-you-here).
+- **A broken `zrb_init.py` is reported precisely, not hidden — and still not fatal by default at a terminal.** The file, line, and exception type now print to stderr; the CLI still starts with whatever partial state resulted, same as before. `ZRB_INIT_STRICT` makes it fatal instead, and since 3.5.0 it defaults to `auto`, which is on wherever stderr is not a terminal (CI, cron, piped runs) — see [CI/CD Integration](ci-cd.md#how-does-zrb-behave-without-a-terminal).
 - **13 internal `raise Exception(...)` sites now raise typed errors** (`SearchToolError`, `RuntimeError`, `ValueError`) — a bare `except Exception` still catches them.
 - **6 config mixin classes were renamed** (`ConfigLLMContent` → `LLMContentMixin`, etc.) — only relevant if you imported one directly from `zrb.config.mixins`.
 
@@ -847,4 +848,12 @@ Update your environment variable if you had set a custom timeout.
 
 The 2.x line also added features that need no migration (multiple UIs, approval channels, rewind, MCP, worktrees, …); they are listed per release in the [changelog](../changelog/README.md).
 
-🔖 [Documentation Home](../README.md) > [Operations](README.md) > [Upgrading Guide](upgrading.md) > Upgrading History (1.x–3.x)
+## Related
+
+- [Upgrading](upgrading.md) — what to change for 4.x releases, including the import-path table for `zrb.llm`
+- [Changelog](../changelog/README.md) — every release, including those that need no action
+- [Operations](README.md) — the other pages on running zrb for a team
+
+---
+
+🔖 [Documentation Home](../README.md) > [Operations](README.md) > [Upgrading](upgrading.md) > Upgrading History (1.x–3.x)

@@ -1,27 +1,25 @@
-🔖 [Documentation Home](../README.md) > [Tasks](README.md) > Testing Zrb Tasks
+🔖 [Documentation Home](../README.md) > [Tasks](README.md) > Testing Tasks
 
-# Testing Zrb Tasks
+# Testing Tasks
 
-Zrb tasks are Python code, so they can be tested with standard Python testing tools like `pytest`. This guide covers patterns for testing both `Task`/`@make_task` functions and `CmdTask` shell commands.
-
----
+Tasks are plain Python, so you test them with `pytest`. This page shows how to test Python actions, shell commands, custom task types and a pipeline's wiring, and which style fits which case.
 
 ## Table of Contents
 
-- [Test File Organization](#test-file-organization)
-- [Testing `@make_task` Functions](#testing-make_task-functions)
-- [Testing `CmdTask` Commands](#testing-cmdtask-commands)
-- [Testing with Context](#testing-with-context)
-- [Testing Dependencies & Pipelines](#testing-dependencies--pipelines)
-- [Running Tests](#running-tests)
+- [Where do the tests go?](#where-do-the-tests-go)
+- [Which style do I use?](#which-style-do-i-use)
+- [How do I test a Python task?](#how-do-i-test-a-python-task)
+- [How do I test a `CmdTask`?](#how-do-i-test-a-cmdtask)
+- [How do I build a more realistic context?](#how-do-i-build-a-more-realistic-context)
+- [How do I test dependencies?](#how-do-i-test-dependencies)
+- [How do I run the tests?](#how-do-i-run-the-tests)
+- [Related](#related)
 
----
+## Where do the tests go?
 
-## Test File Organization
+Keep task tests next to your project's other tests (for example `test_my_tasks.py`), with shared fixtures in a `conftest.py`. Import the module that defines your tasks, then exercise each task as below. The async tests on this page need [`pytest-asyncio`](https://pypi.org/project/pytest-asyncio/) (`pip install pytest-asyncio`) for the `@pytest.mark.asyncio` marker.
 
-Keep task tests next to your project's other tests (for example a `test_my_tasks.py`), and put shared fixtures in a `conftest.py`. Import the module that defines your tasks, then exercise each task as shown below.
-
-### Basic Fixture (`conftest.py`)
+A fixture that gives each test a fresh group:
 
 ```python
 import pytest
@@ -33,13 +31,19 @@ def clean_cli():
     return Group(name="test")
 ```
 
----
+## Which style do I use?
 
-## Testing `@make_task` Functions
+| You want to check | Use | Cost |
+| --- | --- | --- |
+| The logic of a Python action | `exec_action(ctx)` with a `MagicMock` context | Fast, no session |
+| The same, with typo protection | `MagicMock(spec=AnyContext)` | Fast; reading a missing attribute fails |
+| A shell command's real output | `await task.async_run(kwargs=...)` | Runs the subprocess |
+| Session and context wiring | A minimal hand-built context | More setup |
+| The shape of a pipeline | Assert on `task.upstreams` | No run at all |
 
-### Approach 1: Call the Function Directly
+## How do I test a Python task?
 
-The simplest approach — your task action is just a Python function. Import the task and run its action against a mock context. The async tests on this page need [`pytest-asyncio`](https://pypi.org/project/pytest-asyncio/) (`pip install pytest-asyncio`) for the `@pytest.mark.asyncio` marker:
+Your action is a plain function, so import the task and run its action against a mock context. `@make_task` rebinds the decorated name to a task, and `exec_action` runs its action.
 
 ```python
 # my_tasks.py
@@ -67,15 +71,12 @@ async def test_add_task():
     ctx.input.a = 3
     ctx.input.b = 4
     
-    # `@make_task` rebinds `add_task` to a Task; `exec_action` runs its action
     result = await add_task.exec_action(ctx)
     
     assert result == 7
 ```
 
-### Approach 2: Mock the Context
-
-For more control, give the mock `spec=AnyContext`, so reading an attribute a real context does not have fails instead of silently returning another mock:
+For more control, give the mock `spec=AnyContext`. Reading an attribute a real context does not have then fails, instead of silently returning another mock:
 
 ```python
 import pytest
@@ -94,9 +95,7 @@ async def test_complex_logic():
     assert result is not None
 ```
 
----
-
-## Testing `CmdTask` Commands
+## How do I test a `CmdTask`?
 
 Run a `CmdTask` for real with `async_run`; it returns a `CmdResult` whose `output` and `error` hold stdout and stderr. A non-zero exit raises `CmdTaskError`:
 
@@ -127,11 +126,9 @@ async def test_cmd_task_failure():
 
 Avoid `exec_action` with a mocked context here: `CmdTask` builds the subprocess environment from `ctx.env`, so a mock hands the command an empty environment with no `PATH`.
 
----
+## How do I build a more realistic context?
 
-## Testing with Context
-
-For more realistic tests that exercise the full session/context wiring, create a minimal `Context`:
+To exercise the session and context wiring, build a minimal context:
 
 ```python
 import pytest
@@ -170,7 +167,7 @@ def create_test_context(inputs=None, envs=None):
     return ctx
 ```
 
-> **Note:** `MagicMock(spec=AnyContext)` catches accidental reads of non-existent attributes on `ctx`, while still allowing arbitrary assignments in tests — stick to the real `AnyContext` surface (`input`, `env`, `xcom`, `session`, `attempt`, `print`, `log_*`; see `src/zrb/context/any_context.py`) so tests do not mask attributes that are absent on a real `Context`.
+`MagicMock(spec=AnyContext)` catches accidental reads of non-existent attributes on `ctx` while still allowing assignments. Stay on the real `AnyContext` surface (`input`, `env`, `xcom`, `session`, `attempt`, `print`, `log_*`; see `src/zrb/context/any_context.py`), so a test cannot pass by reading an attribute a real `Context` lacks.
 
 ```python
 @pytest.mark.asyncio
@@ -192,11 +189,9 @@ async def test_with_realistic_context():
     ctx.print.assert_called_once_with("Hello, Alice!")
 ```
 
----
+## How do I test dependencies?
 
-## Testing Dependencies & Pipelines
-
-To test task chains, create tasks and verify their upstream relationships:
+Create the tasks and assert on their upstream relationships:
 
 ```python
 from zrb import CmdTask, Group
@@ -216,39 +211,26 @@ def test_task_dependencies():
     assert task_c in task_d.upstreams
 ```
 
----
-
-## Running Tests
+## How do I run the tests?
 
 ```bash
 pytest                       # everything
-pytest -k my_tasks            # only matching tests
+pytest -k my_tasks           # only matching tests
 pytest -v                    # verbose
 pytest --cov=my_project      # with coverage (needs pytest-cov)
 ```
 
-> Working on zrb itself? Its test runner (`./zrb-test.sh`) and gates are described in the [Maintainer Guide](../contributing/maintainer-guide.md).
+Working on zrb itself? Its test runner (`./zrb-test.sh`) and gates are described in the [Maintainer Guide](../contributing/maintainer-guide.md).
+
+## Related
+
+- [Defining tasks](defining-tasks.md) — the task objects you are testing
+- [Dependencies and flow](dependencies-and-flow.md) — `run`, `async_run` and `to_function()`, the calls a test makes
+- [Python and shell tasks](python-and-shell-tasks.md) — what `Task` and `CmdTask` return
+- [Custom tasks](custom-tasks.md) — a subclass is tested through `exec_action` the same way
+- [Context and XCom](context-and-xcom.md) — the `ctx` surface a mock context must match
+- [Maintainer Guide](../contributing/maintainer-guide.md) — testing zrb itself, not your tasks
 
 ---
 
-## Quick Reference
-
-```python
-# Test a Python task via mock context
-ctx = MagicMock()
-ctx.input.foo = "bar"
-result = await task.exec_action(ctx)
-
-# Run a CmdTask for real
-result = await cmd_task.async_run(kwargs={"name": "Test"})
-assert result.output.strip() == "Hello, Test!"
-
-# Test task dependencies
-def test_pipeline(): 
-    assert upstream_task in downstream_task.upstreams
-
-# Run tests
-pytest
-```
-
-🔖 [Documentation Home](../README.md) > [Tasks](README.md) > Testing Zrb Tasks
+🔖 [Documentation Home](../README.md) > [Tasks](README.md) > Testing Tasks

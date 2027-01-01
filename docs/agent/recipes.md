@@ -2,7 +2,7 @@
 
 # LLM Recipes
 
-The common changes to `zrb llm chat`, each in the fewest lines that work. Every snippet here runs in the test suite (`test/architecture/test_recipes_run.py`), so it is correct as written. For the concepts behind them, see [Extending the LLM](tools.md) and [LLM Collections](component-registries.md).
+The common changes to `zrb llm chat`, each in the fewest lines that work. Every snippet here runs in the test suite (`test/architecture/test_recipes_run.py`), so it is correct as written. Each recipe links to the guide that explains the concept.
 
 Python snippets go in a `zrb_init.py` at your project root; zrb runs it at startup.
 
@@ -17,6 +17,7 @@ Python snippets go in a `zrb_init.py` at your project root; zrb runs it at start
 - [Build your own chat task with zrb's tools](#build-your-own-chat-task-with-zrbs-tools)
 - [Hear and voice emotion](#hear-and-voice-emotion)
 - [See what is configured](#see-what-is-configured)
+- [Related](#related)
 
 ---
 
@@ -28,7 +29,7 @@ export ZRB_LLM_API_KEY=sk-...
 export ZRB_LLM_MODEL=my-model     # a bare name routes through the base URL
 ```
 
-Ollama, OpenRouter, vLLM and LiteLLM all work this way. Provider-prefixed names (`anthropic:claude-...`) and the rest are in [LLM Models](../configuration/llm-models.md).
+Ollama, OpenRouter, vLLM and LiteLLM all work this way. Provider-prefixed names (`anthropic:claude-...`) and the rest are in [LLM Models](../configuration/llm-models.md). More about choosing and routing models: [Models](models.md).
 
 ## Add a tool to `zrb llm chat`
 
@@ -46,7 +47,7 @@ def lookup_ticket(ticket_id: str) -> str:
 llm_chat.append_tool(tag(lookup_ticket, Capability.READ))
 ```
 
-The type hints and docstring are the schema the model sees. Do not add a `ctx` parameter: the model would be asked to supply it. `tag` declares what the tool does, so permission rules and [Plan Mode](_merge-plan-mode.md) can treat it correctly; an untagged tool is `UNKNOWN`, which Plan Mode denies. To give the tool to sub-agents too, register it on `tool_registry` (from `zrb.llm.contracts.shared.tool_registry`) instead, and not on both.
+The type hints and docstring are the schema the model sees. Do not add a `ctx` parameter: the model would be asked to supply it. `tag` declares what the tool does, so permission rules and [Plan Mode](permissions.md#plan-mode) can treat it correctly; an untagged tool is `UNKNOWN`, which Plan Mode denies. To give the tool to sub-agents too, register it on `tool_registry` (from `zrb.llm.contracts.shared.tool_registry`) instead, and not on both. More ways to add a tool, and how to write its docstring: [Tools](tools.md).
 
 ## Replace the persona
 
@@ -86,7 +87,7 @@ Run `git describe --tags --abbrev=0`, then `git log <tag>..HEAD --oneline`.
 Group the commits into Features, Fixes and Other, one line each.
 ```
 
-The model sees the name and description and loads the body when it needs it. `/release-notes` invokes it directly. See [Claude Compatibility](claude-compatibility.md) for the other locations and frontmatter keys.
+The model sees the name and description and loads the body when it needs it. `/release-notes` invokes it directly. The file format, frontmatter keys and locations are in [Skills](skills.md).
 
 ## Add a sub-agent
 
@@ -102,7 +103,7 @@ tools: [Read, Grep, Glob]
 You review SQL migrations. List each risk with the line it comes from.
 ```
 
-The main agent delegates to it through `DelegateToAgent`.
+The main agent delegates to it through `DelegateToAgent`. The file format and the other ways to define an agent are in [Sub-agents](sub-agents.md).
 
 ## Build your own chat task with zrb's tools
 
@@ -122,7 +123,7 @@ apply_common_tools(ops_chat)
 cli.add_task(ops_chat)
 ```
 
-`zrb ops-chat --message "what is failing?"` then runs it. Adding a tool to `zrb llm chat` itself, as above, is usually all you need.
+`zrb ops-chat --message "what is failing?"` then runs it. Adding a tool to `zrb llm chat` itself, as above, is usually all you need. More on task types: [Programming the Agent](llm-tasks.md).
 
 ## Hear and voice emotion
 
@@ -159,6 +160,17 @@ Each `.wav` is a short clip spoken in that emotion, which `pocket` clones, tone 
 zrb config explain               # every setting, its value, and whether it was set or defaulted
 zrb config explain llm_model     # one setting in full, with its default
 ```
+
+## Related
+
+- [Tools](tools.md), [Skills](skills.md), [Sub-agents](sub-agents.md) and [Models](models.md): the guides behind each recipe
+- [Programming the Prompt](prompts.md): go beyond a persona file and an appended line
+- [Programming the Agent](llm-tasks.md): build a task in Python instead of changing the built-in chat
+- [LLM Component Registries](component-registries.md): the three channels these recipes use (env, `zrb_init.py`, task argument)
+- [Permission Policy](permissions.md): what `tag` and the capability of a tool mean
+- [Voice and Camera](voice-and-camera.md) and [Hooks](hooks.md#emotion): the emotion recipe in depth
+- [LLM Configuration](../configuration/llm-config.md): every setting a recipe touches
+- [Extending zrb](../extending-zrb.md): which extension point fits what you want
 
 ---
 

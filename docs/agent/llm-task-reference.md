@@ -2,7 +2,7 @@
 
 # LLMTask API Reference
 
-`LLMTask` sends one message to a model, lets it call tools, and returns the answer as the task's result. It has no TUI and no slash commands, so it fits a pipeline step. For an interactive conversation use [`LLMChatTask`](llmchat-task-reference.md).
+Reference for `LLMTask`'s constructor, members and overridable methods. `LLMTask` sends one message to a model, lets it call tools, and returns the answer as the task's result. It has no TUI and no slash commands, so it fits a pipeline step. For an interactive conversation use [`LLMChatTask`](llmchat-task-reference.md). For how to use the parameters, start at [Programming the Agent](llm-tasks.md).
 
 ```python
 from zrb import LLMTask, StrInput, Tpl, cli
@@ -34,6 +34,7 @@ summarize = cli.add_task(
 - [Tool approval in an unattended task](#tool-approval-in-an-unattended-task)
 - [Properties and builder methods](#properties-and-builder-methods)
 - [Methods a subclass can override](#methods-a-subclass-can-override)
+- [Related](#related)
 
 ---
 
@@ -130,6 +131,17 @@ class JsonTask(LLMTask):
     def post_process_output(self, output):
         return json.loads(super().post_process_output(output))
 ```
+
+## Related
+
+- [Programming the Agent](llm-tasks.md): the guide to using these parameters, and the agent as a pipeline node
+- [LLMChatTask API Reference](llmchat-task-reference.md): the interactive sibling, with the full builder API
+- [Programming the Prompt](prompts.md): what `message`, `system_prompt` and `prompt_manager` accept
+- [Tools](tools.md): what to pass as `tools` and how `apply_common_tools` equips a task
+- [Models](models.md): `model`, `model_getter`, `model_renderer` and `capabilities`
+- [Context and Memory](context-and-memory.md): `history_manager`, `history_processors` and the summarizer
+- [Permission Policy](permissions.md), [Sandbox](sandbox.md), [Customizing Tool Approval](approval.md) and [Custom UI](custom-ui.md): `permissions`, `sandbox`, `tool_confirmation`, `approval_channel` and `ui`
+- [Hooks](hooks.md): `hook_manager` and `append_hook_factory`
 
 ---
 

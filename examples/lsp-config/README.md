@@ -1,5 +1,7 @@
 # Custom LSP Server Example
 
+Docs: [LSP Support](../../docs/agent/lsp.md)
+
 This example demonstrates `lsp_manager.register_lsp_server()` — teaching zrb about Language Server Protocol servers that aren't in the built-in catalogue, so the AI assistant gets IDE-like code intelligence (go-to-definition, find-references, document symbols, diagnostics) for any language.
 
 ## Why

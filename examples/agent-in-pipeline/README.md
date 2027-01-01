@@ -1,5 +1,7 @@
 # Agent-in-a-Pipeline Example
 
+Docs: [Programming the Agent](../../docs/agent/llm-tasks.md)
+
 This example demonstrates the capability that sets Zrb's agent apart from a config-driven assistant: **an `LLMTask` is an ordinary task, so it can sit inside a DAG** between deterministic steps, with a **custom tool that calls into your own code in-process**.
 
 ## How it works

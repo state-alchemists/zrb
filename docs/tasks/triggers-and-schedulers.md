@@ -1,229 +1,176 @@
-🔖 [Documentation Home](../README.md) > [Tasks](README.md) > Triggers & Schedulers
+🔖 [Documentation Home](../README.md) > [Tasks](README.md) > Triggers and Schedulers
 
 # Triggers and Schedulers
 
-While most tasks run once and exit, Zrb supports long-running daemon tasks that react to events or time schedules. These are built using the `BaseTrigger` and `Scheduler` classes, combined with the `Callback` wrapper.
-
----
+Most tasks run once and exit. A trigger is a daemon task that waits for an event, and a scheduler is a trigger driven by the clock. Each event runs another task through a `Callback`. Read this page to react to file changes, webhooks, queues or a cron schedule.
 
 ## Table of Contents
 
-- [The `Callback` Wrapper](#the-callback-wrapper)
-- [`BaseTrigger` (Event-Driven)](#1-basetrigger-event-driven)
-- [`Scheduler` (Time-Driven)](#2-scheduler-time-driven)
-- [Quick Comparison](#quick-comparison)
+- [Which one do I need?](#which-one-do-i-need)
+- [How does a callback receive an event?](#how-does-a-callback-receive-an-event)
+- [How do I react to an event?](#how-do-i-react-to-an-event)
+- [How do I run a task on a schedule?](#how-do-i-run-a-task-on-a-schedule)
+- [What can the schedule look like?](#what-can-the-schedule-look-like)
+- [How do I combine triggers with retries, several callbacks and conditions?](#how-do-i-combine-triggers-with-retries-several-callbacks-and-conditions)
+- [How do I stop a daemon?](#how-do-i-stop-a-daemon)
+- [Related](#related)
 
----
+## Which one do I need?
 
-## The `Callback` Wrapper
+| | `BaseTrigger` | `Scheduler` |
+| --- | --- | --- |
+| **Fires on** | Events: file changes, webhooks, queue messages, anything you can detect | Time, in cron syntax |
+| **Runs forever** | Yes | Yes |
+| **Who pushes to XCom** | Your action, by hand | The scheduler, automatically, with the timestamp |
+| **Use it for** | Reactive automation | Scheduled automation: reports, cleanups, polling |
 
-To connect an event to a task execution, you must wrap the target task in a `Callback` object. The `Callback` maps data emitted by the trigger into the inputs of the target task.
+## How does a callback receive an event?
+
+To connect an event to a task run, wrap the target task in a `Callback`. The callback maps what the trigger pushed onto its XCom queue into the target task's inputs.
 
 ```python
 from zrb import Callback, CmdTask, StrInput, Tpl
 
-# The task to run
+# The task to run for each event
 print_event = CmdTask(
-    name="print-event", 
+    name="print-event",
     input=StrInput(name="message"),
-    cmd=Tpl("echo 'Event received: {ctx.input.message}'")
+    cmd=Tpl("echo 'Event received: {ctx.input.message}'"),
 )
 
 # The wrapper
 my_callback = Callback(
     task=print_event,
-    # Map the XCom data from the trigger queue to the 'message' input
-    input_mapping={"message": Tpl("{ctx.xcom.event_queue.pop()}")}
+    # Map the XCom data from the trigger's queue to the 'message' input
+    input_mapping={"message": Tpl("{ctx.xcom.event_queue.pop()}")},
 )
 ```
 
-| Callback Parameter | Description |
-|-------------------|-------------|
-| `task` | The task to execute when triggered |
-| `input_mapping` | Map of input name to value (a bare string is a literal; use `Tpl` to read the trigger's queue) |
-| `xcom_mapping` | Map of parent-session XCom names to names in the callback's session |
-| `result_queue` / `error_queue` / `session_name_queue` | XCom queues in the trigger's session that receive the task's result, error, or session name |
+| `Callback` parameter | Meaning |
+| --- | --- |
+| `task` | The task to execute for each event. Required |
+| `input_mapping` | A map of input name to value, or a callable taking `ctx` and returning the dict. Required: pass `{}` when the task takes no input. A bare string is a literal, so use `Tpl` to read the trigger's queue |
+| `xcom_mapping` | A map of parent-session XCom names to names in the callback's session |
+| `result_queue`, `error_queue`, `session_name_queue` | XCom queues in the trigger's session that receive the task's result, its error, or its session name |
 
-`task` and `input_mapping` are required; pass `input_mapping={}` when the task takes no input. `input_mapping` may also be a callable taking the context and returning the dict.
+The callback's task does not need `cli.add_task`. A task that a registered trigger runs through its callback counts as reachable, so it is not reported as unregistered.
 
-For behavior a `Callback` cannot express, subclass `AnyCallback` (`from zrb import AnyCallback`) and implement `async_run(parent_session, session)`: `parent_session` is the trigger's, `session` is the fresh one created for this event.
+For behavior a `Callback` cannot express, subclass `AnyCallback` (`from zrb import AnyCallback`) and implement `async_run(parent_session, session)`. `parent_session` is the trigger's, and `session` is the fresh one created for this event.
 
-The callback's task does not need to be registered with `cli.add_task`: a task that a registered trigger runs through its callback counts as reachable, so it is not reported as unregistered.
+## How do I react to an event?
 
----
-
-## 1. `BaseTrigger` (Event-Driven)
-
-A `BaseTrigger` is a daemon task that loops forever, listening for events (like file changes, webhook receives, etc.). When an event occurs, it pushes data to its `XCom` queue, which automatically fires its `callback`.
-
-### When to Use
-
-| Use Case | Example |
-|----------|---------|
-| File watching | React to file changes |
-| Webhooks | Handle incoming webhook events |
-| Message queues | Listen to RabbitMQ, Redis pub/sub |
-| Custom events | Any event source |
-
-### Example: A File Watcher
+A `BaseTrigger` loops forever, listening for events. When one occurs, its action pushes data to the trigger's XCom queue, and that push fires the callback.
 
 ```python
 import asyncio
 from zrb import cli, BaseTrigger, StrInput
 
-# 1. The long-running listener function
+# 1. The long-running listener
 async def watch_file(ctx):
     file_path = ctx.input.file_path
-    
-    # Read initial state
+
     with open(file_path, "r") as f:
         last_content = f.read()
 
-    # Infinite loop checking for changes
     while True:
         await asyncio.sleep(2)
         with open(file_path, "r") as f:
             current_content = f.read()
-        
+
         if current_content != last_content:
             ctx.print("File changed!")
-            # Push the new content onto the trigger's XCom queue (by the
-            # queue_name given below) — this automatically fires the Callback.
+            # Push onto the trigger's queue (its queue_name): this fires the Callback
             ctx.xcom.event_queue.push(current_content)
             last_content = current_content
 
-# 2. Define the Trigger Task
+# 2. The trigger task
 file_watcher = cli.add_task(
     BaseTrigger(
         name="file-watcher",
         input=StrInput(name="file_path", default="data.txt"),
-        queue_name="event_queue",  # The XCom queue name
+        queue_name="event_queue",
         action=watch_file,
-        callback=my_callback      # The callback defined above
+        callback=my_callback,  # the callback defined above
     )
 )
 ```
 
-When you run `zrb file-watcher`, it will run continuously. Every time `data.txt` is modified, the `print_event` task will execute.
+Run `zrb file-watcher` and it runs continuously. Every time `data.txt` changes, the `print_event` task runs.
 
-### How the Queue Works
+**How the queue works**
 
-- `queue_name` defaults to the trigger's own name. It is a plain string, not a template.
-- A trigger also works as another task's `upstream`: it registers its queue when the graph reaches it, so its action pushes exactly as in the example above.
-- Each push takes one event off the queue and runs every callback concurrently, each in a fresh session whose XCom holds only that event under `queue_name`. The callback's inputs are copied from the trigger's session.
-- From outside the action, `trigger.push_exchange_xcom(session, data)` publishes an event and `trigger.pop_exchange_xcom(session)` removes the oldest pending one (raising `IndexError` when none is pending).
-- A trigger with no `readiness_check` gets a no-op one that passes at once, so tasks downstream of a trigger start as soon as it does. Pass your own check to make them wait until the listener is really up.
+- **`queue_name`** defaults to the trigger's own name. It is a plain string, not a template.
+- **As an upstream.** A trigger also works as another task's `upstream`. It registers its queue when the graph reaches it, so its action pushes exactly as above.
+- **One push, one event.** Each push takes one event off the queue and runs every callback concurrently, each in a fresh session whose XCom holds only that event under `queue_name`. The callback's inputs are copied from the trigger's session.
+- **From outside the action**, `trigger.push_exchange_xcom(session, data)` publishes an event, and `trigger.pop_exchange_xcom(session)` removes the oldest pending one (raising `IndexError` when none is pending).
+- **Readiness.** A trigger without a `readiness_check` gets a no-op one that passes at once, so tasks downstream of a trigger start as soon as it does. Pass your own check to make them wait until the listener is really up. See [Readiness checks](readiness-checks.md).
 
----
+The queue mechanics themselves (`push`, `pop`, push callbacks) are in [Context and XCom](context-and-xcom.md#xcom-how-tasks-pass-values).
 
-## 2. `Scheduler` (Time-Driven)
+## How do I run a task on a schedule?
 
-The `Scheduler` is a specialized trigger with a built-in time loop. It acts like a Cron daemon. When the schedule matches, it pushes the current timestamp to its XCom queue and fires its callback.
-
-### When to Use
-
-| Use Case | Example |
-|----------|---------|
-| Periodic reports | Daily/weekly report generation |
-| Scheduled maintenance | Cleanup tasks |
-| Polling | Check external services periodically |
-
-### Example: A Daily Cron Job
+A `Scheduler` is a trigger with a built-in time loop, like a cron daemon. When the schedule matches, it pushes the current timestamp to its XCom queue and fires the callback.
 
 ```python
 from zrb import cli, CmdTask, Scheduler, Callback, StrInput, Tpl
 
-# The job to run
 generate_report = CmdTask(
     name="generate-report",
     input=StrInput(name="timestamp"),
-    cmd=Tpl("echo 'Generating report for: {ctx.input.timestamp}'")
+    cmd=Tpl("echo 'Generating report for: {ctx.input.timestamp}'"),
 )
 
-# The Scheduler daemon
 daily_scheduler = cli.add_task(
     Scheduler(
         name="daily-report-scheduler",
-        schedule="@minutely",  # Cron syntax or presets
+        schedule="@minutely",  # cron syntax or a preset
         queue_name="cron_queue",
         callback=Callback(
             task=generate_report,
-            input_mapping={"timestamp": Tpl("{ctx.xcom.cron_queue.pop()}")}
-        )
+            input_mapping={"timestamp": Tpl("{ctx.xcom.cron_queue.pop()}")},
+        ),
     )
 )
 ```
 
-When you run `zrb daily-report-scheduler`, the process remains alive in the foreground, executing the `generate_report` task every minute.
+`zrb daily-report-scheduler` stays alive in the foreground and runs `generate_report` every minute. The runnable version of a trigger and a scheduler is [examples/trigger-scheduler](../../examples/trigger-scheduler/README.md).
 
-The presets and the full cron format are listed under [Schedule Syntax](#schedule-syntax-crontab).
+## What can the schedule look like?
 
----
+`schedule` takes a preset or a standard five-field cron expression. When omitted it defaults to `@minutely`.
 
-## Quick Comparison
+**Presets**
 
-| Feature | `BaseTrigger` | `Scheduler` |
-|---------|---------------|-------------|
-| **Trigger** | Events (file, webhook, etc.) | Time (cron) |
-| **Runs forever** | Yes | Yes |
-| **XCom push** | Manual | Automatic (timestamp) |
-| **Use case** | Reactive automation | Scheduled automation |
-
----
-
-## Schedule Syntax (Crontab)
-
-The `Scheduler` accepts standard cron expressions or preset keywords.
-
-### Preset Keywords
-
-| Keyword | Meaning | Cron Equivalent |
-|---------|---------|-----------------|
+| Keyword | Meaning | Cron equivalent |
+| --- | --- | --- |
 | `@minutely` | Every minute | `* * * * *` |
 | `@hourly` | Every hour | `0 * * * *` |
-| `@daily` | Every day at midnight | `0 0 * * *` |
+| `@daily`, `@midnight` | Every day at midnight | `0 0 * * *` |
 | `@weekly` | Every Sunday at midnight | `0 0 * * 0` |
-| `@monthly` | 1st of month at midnight | `0 0 1 * *` |
-| `@yearly` / `@annually` | January 1st at midnight | `0 0 1 1 *` |
-| `@midnight` | Same as `@daily` | `0 0 * * *` |
+| `@monthly` | The 1st of the month at midnight | `0 0 1 * *` |
+| `@yearly`, `@annually` | January 1st at midnight | `0 0 1 1 *` |
 
-When `schedule` is omitted, it defaults to `@minutely`.
+A pattern is checked when the `Scheduler` is constructed and, for a `Tpl` or callable, before its loop starts. A misspelt keyword such as `@dialy` would otherwise match nothing and print `Monitoring cron pattern` forever, so it raises `ValueError` naming what is accepted.
 
-A pattern is checked when the `Scheduler` is constructed — and, for a `Tpl` or callable, before its loop starts. A misspelt keyword such as `@dialy` would otherwise match nothing and print `Monitoring cron pattern` forever, so it raises `ValueError` naming what is accepted instead.
-
-### Standard Cron Format
-
-```python
-Scheduler(
-    name="custom-schedule",
-    schedule="*/15 * * * *",  # Every 15 minutes
-    ...
-)
-```
-
-The schedule is five space-separated fields, in this order:
+**Cron fields**, space-separated, in this order:
 
 | Position | Field | Range |
-|----------|-------|-------|
+| --- | --- | --- |
 | 1 | minute | `0`-`59` |
 | 2 | hour | `0`-`23` |
 | 3 | day of month | `1`-`31` |
 | 4 | month | `1`-`12` |
 | 5 | day of week | `0`-`7` (`0` and `7` both mean Sunday) |
 
-So in `*/15 * * * *` the `*/15` is the minute field and the four `*` are hour, day of month, month, and day of week.
-
-### Cron Operators
+**Operators**
 
 | Operator | Example | Meaning |
-|----------|---------|---------|
+| --- | --- | --- |
 | `*` | `* * * * *` | Every unit |
 | `,` | `1,15 * * * *` | Minutes 1 and 15 |
-| `-` | `9-17 * * * *` | Range (9 AM to 5 PM) |
-| `/` | `*/5 * * * *` | Step (every 5 minutes) |
-| Combined | `0 9-17/2 * * 1-5` | Every 2 hours from 9-5, weekdays |
-
-### Real-World Examples
+| `-` | `9-17 * * * *` | A range |
+| `/` | `*/5 * * * *` | A step: every 5 minutes |
+| Combined | `0 9-17/2 * * 1-5` | Every 2 hours from 9 to 17, on weekdays |
 
 ```python
 # Weekdays at 9 AM
@@ -239,13 +186,11 @@ Scheduler(name="quarterly", schedule="0 0 1 1,4,7,10 *", ...)
 Scheduler(name="weekly-standup", schedule="30 8 * * 1", ...)
 ```
 
----
+To check an expression before you deploy it, run `zrb util cron parse`, which lists its next run times (see [Built-in tasks](builtin-tasks.md)).
 
-## Advanced Trigger Patterns
+## How do I combine triggers with retries, several callbacks and conditions?
 
-### Trigger with Retry Logic
-
-Add retry to the trigger itself when the listening action may temporarily fail:
+**Retry the listener.** Add `retries` to the trigger itself when the listening action may fail temporarily.
 
 ```python
 file_watcher = cli.add_task(
@@ -259,9 +204,7 @@ file_watcher = cli.add_task(
 )
 ```
 
-### Multiple Callbacks on One Trigger
-
-`callback` also accepts a list — `callback=[callback_a, callback_b]` — and every callback runs concurrently for each event. To run tasks in sequence instead, chain them with `successor` on the callback's task:
+**Fan out or chain.** `callback` also accepts a list, and every callback runs concurrently for each event. To run tasks in sequence instead, chain them with `successor` on the callback's task:
 
 ```python
 notify = CmdTask(name="notify", cmd="echo 'Event detected!'")
@@ -269,11 +212,11 @@ process = CmdTask(name="process", cmd="echo 'Processing...'", successor=[notify]
 
 my_callback = Callback(
     task=process,
-    input_mapping={"file": Tpl("{ctx.xcom.event_queue.pop()}")}
+    input_mapping={"file": Tpl("{ctx.xcom.event_queue.pop()}")},
 )
 ```
 
-### Scheduler with Conditional Execution
+**Run conditionally.** Put an `execute_condition` on the callback's task:
 
 ```python
 from zrb import Callback, CmdTask, Env, Scheduler, StrInput, Tpl, cli
@@ -292,22 +235,33 @@ daily_backup = cli.add_task(
                 # The input_mapping below already popped the queue's only item
                 cmd=Tpl("echo 'Running backup at {ctx.input.timestamp}'"),
             ),
-            input_mapping={"timestamp": Tpl("{ctx.xcom.backup_queue.pop()}")}
-        )
+            input_mapping={"timestamp": Tpl("{ctx.xcom.backup_queue.pop()}")},
+        ),
     )
 )
 ```
 
+## How do I stop a daemon?
+
+Both run as foreground daemon processes.
+
+- **Stop it** with `Ctrl+C`, which sends `SIGINT`.
+- **Run it in the background** as a system service (systemd, launchd).
+- **Confirm it is listening** before dependent work starts by giving it a readiness check.
+
+## Related
+
+- [Context and XCom](context-and-xcom.md) — the queue a trigger pushes to and a callback reads from
+- [Readiness checks](readiness-checks.md) — make downstream tasks wait until the listener is up
+- [Dependencies and flow](dependencies-and-flow.md) — `successor`, `execute_condition` and retries on the callback's task
+- [Custom tasks](custom-tasks.md) — subclass `BaseTask` when `BaseTrigger` is not the shape you need
+- [Inputs](inputs.md) — the inputs a callback fills in
+- [Built-in tasks](builtin-tasks.md) — `util cron parse` for checking a schedule
+- [Examples: trigger-scheduler](../../examples/trigger-scheduler/README.md) — a runnable trigger and scheduler
+- [Architecture: Task model](../architecture/1-spine/task-model.md) — where triggers sit in the task family
+- [Choosing a harness](../agent/harness-comparison.md) — when zrb fits, compared with other agent harnesses
+- [LLM tasks](../agent/llm-tasks.md) — program the agent in Python and put it in a pipeline
+
 ---
 
-## Daemon Lifecycle
-
-Both `BaseTrigger` and `Scheduler` run as foreground daemon processes. To stop them:
-
-- Press `Ctrl+C` to send `SIGINT`
-- Set up a system service (systemd, launchd) for background execution
-- Use a readiness check on the daemon to confirm it's listening before proceeding
-
----
-
-🔖 [Documentation Home](../README.md) > [Tasks](README.md) > Triggers & Schedulers
+🔖 [Documentation Home](../README.md) > [Tasks](README.md) > Triggers and Schedulers

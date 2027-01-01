@@ -1,30 +1,50 @@
-🔖 [Documentation Home](../README.md) > [Agent](README.md) > LSP Support
+🔖 [Documentation Home](../README.md) > [Agent](README.md) > LSP
 
-# LSP (Language Server Protocol) Support
+# LSP (Language Server Protocol)
 
-When a language server is installed, zrb's assistant gets IDE-like code intelligence: go-to-definition, find-references, document and workspace symbols, diagnostics, hover info, and rename. LSP answers with precise symbol names, locations, and types, which costs far fewer tokens than reading whole files.
-
----
+Give the assistant IDE-like code intelligence: go-to-definition, find-references, document and workspace symbols, diagnostics, hover info and rename. A language server answers with precise symbol names, locations and types, which costs far fewer tokens than reading whole files. Install a server and zrb finds it; nothing else to configure.
 
 ## Table of Contents
 
-- [Supported Languages](#supported-languages)
-- [Installation](#installation)
-- [Auto-Detection](#auto-detection)
-- [Custom LSP Servers](#custom-lsp-servers)
-- [Available Tools](#available-tools)
-- [Usage Examples](#usage-examples)
-- [How It Works](#how-it-works)
+- [Quick start](#quick-start)
+- [Supported servers](#supported-servers)
+- [How zrb finds a server](#how-zrb-finds-a-server)
+- [Custom LSP servers](#custom-lsp-servers)
+- [Available tools](#available-tools)
+- [Use it](#use-it)
+- [How it works](#how-it-works)
 - [Troubleshooting](#troubleshooting)
+- [Related](#related)
 
----
+## Quick start
 
-## Supported Languages
+Install the server for your language (the [full list](#supported-servers) has the command for each):
+
+```bash
+pip install python-lsp-server                           # Python
+go install golang.org/x/tools/gopls@latest              # Go
+npm install -g typescript-language-server typescript    # TypeScript/JavaScript
+rustup component add rust-analyzer                      # Rust
+```
+
+Check what zrb detects, from Python:
+
+```python
+from zrb.llm.capabilities.lsp.server.server import detect_available_lsp_servers
+
+servers = detect_available_lsp_servers()
+for name, path in servers.items():
+    print(f"✅ {name}: {path}")
+```
+
+Or start `zrb llm chat` and ask *"What LSP servers are available on my system?"* — the assistant answers with the `LspListServers` tool.
+
+## Supported servers
 
 The built-in catalogue (`LSP_SERVER_CONFIGS` in `src/zrb/llm/capabilities/lsp/configs.py`) covers 24 servers. The **Name** column is the registry key you use in `ZRB_LLM_LSP_PREFERRED_SERVERS`.
 
 | Language | Name | Extensions | Install Command |
-|----------|------|------------|-----------------|
+| --- | --- | --- | --- |
 | **Python** | `pyright` | `.py`, `.pyi`, `.pyw` | `npm install -g pyright` |
 | **Python** | `pylsp` | `.py`, `.pyi`, `.pyw` | `pip install python-lsp-server` |
 | **Python** | `jedi` (jedi-language-server) | `.py`, `.pyi`, `.pyw` | `pip install jedi-language-server` |
@@ -54,36 +74,9 @@ Rows are in registry order, which decides [which server wins](#multiple-lsp-serv
 
 JSON, HTML and CSS carry two entries each. The maintained `vscode-*` binary from `vscode-langservers-extracted` is listed first, and the older `*-languageserver` package after it as the fallback, so a machine that has only the old binary keeps working. Name the `-legacy` entry in `ZRB_LLM_LSP_PREFERRED_SERVERS` to pin the old binary on a machine that has both.
 
----
+## How zrb finds a server
 
-## Installation
-
-Install the server(s) for your language from the table above, e.g.:
-
-```bash
-pip install python-lsp-server                           # Python
-go install golang.org/x/tools/gopls@latest              # Go
-npm install -g typescript-language-server typescript    # TypeScript/JavaScript
-rustup component add rust-analyzer                      # Rust
-```
-
-Check what zrb detects, from Python:
-
-```python
-from zrb.llm.capabilities.lsp.server.server import detect_available_lsp_servers
-
-servers = detect_available_lsp_servers()
-for name, path in servers.items():
-    print(f"✅ {name}: {path}")
-```
-
-Or start `zrb llm chat` and ask *"What LSP servers are available on my system?"* — the assistant answers with the `LspListServers` tool.
-
----
-
-## Auto-Detection
-
-No configuration is needed: a server counts as installed when its command is on `PATH` (checked with `shutil.which`).
+No configuration is needed: a server counts as installed when its command is on `PATH` (checked with `shutil.which`). When several installed servers match a file, see [Multiple LSP servers conflict](#multiple-lsp-servers-conflict) to pick one.
 
 ```mermaid
 flowchart TD
@@ -96,11 +89,9 @@ flowchart TD
 - The LSP tools are registered with the agent only when at least one server is detected.
 - Detection is cached for the process lifetime. After installing a server mid-session, call `lsp_server_configs.invalidate_detection()` (from `zrb.llm.capabilities.lsp.configs`) or restart; registering a config invalidates it automatically.
 
----
+## Custom LSP servers
 
-## Custom LSP Servers
-
-To use a server not in the catalogue — another language, an in-house server, a custom binary — register it from your `zrb_init.py`:
+To use a server not in the catalogue (another language, an in-house server, a custom binary), register it from your `zrb_init.py`:
 
 ```python
 from zrb.llm.capabilities.lsp.configs import LSPServerConfig
@@ -127,14 +118,12 @@ Registered servers behave exactly like built-ins:
 
 User entries are merged over the built-in table in a single module-level registry (`lsp_server_configs`). Call `register_lsp_server()` once at startup, before the first LSP query.
 
-👉 Runnable end-to-end example: [`examples/lsp-config`](../../examples/lsp-config).
+A runnable end-to-end example is [`examples/lsp-config`](../../examples/lsp-config/README.md).
 
----
-
-## Available Tools
+## Available tools
 
 | Tool | Description |
-|------|-------------|
+| --- | --- |
 | `LspFindDefinition` | Find where a symbol is defined |
 | `LspFindReferences` | Find all usages of a symbol |
 | `LspGetDiagnostics` | Get errors, warnings, hints for a file |
@@ -144,11 +133,9 @@ User entries are merged over the built-in table in a single module-level registr
 | `LspRenameSymbol` | Rename a symbol across the project |
 | `LspListServers` | List detected LSP servers |
 
----
+## Use it
 
-## Usage Examples
-
-### In Chat
+### In chat
 
 ```
 Where is the LSPManager class defined?
@@ -158,7 +145,7 @@ Find all references to find_definition
 What LSP servers are available?
 ```
 
-### In AnalyzeCode
+### In `AnalyzeCode`
 
 `AnalyzeCode` uses LSP automatically to pre-analyze files for symbol structure:
 
@@ -168,7 +155,7 @@ from zrb.llm.capabilities.tool.code import analyze_code
 result = await analyze_code("./src", "What classes are defined?")
 ```
 
-### Programmatic Usage
+### From Python
 
 ```python
 from zrb.llm.capabilities.lsp.manager.manager import lsp_manager
@@ -189,9 +176,7 @@ diags = await lsp_manager.get_diagnostics("src/my_file.py")
 await lsp_manager.shutdown_all()
 ```
 
----
-
-## How It Works
+## How it works
 
 ```mermaid
 flowchart TB
@@ -216,8 +201,6 @@ await lsp_manager.find_definition("MyClass", "src/my_file.py")
 2. Start the server process for that language and root. When the root holds a `.venv`, its `bin` (`Scripts` on Windows) goes first on the server's `PATH` and `VIRTUAL_ENV` names it, so a Python server resolves imports with the project's interpreter rather than the one zrb was installed with. A linked git worktree has no `.venv` of its own, so it borrows the main checkout's (found through the worktree's `.git` file and its `commondir`); because that environment's editable install points at the main checkout's sources, a Python server also gets the worktree's `src` (or the root, without one) first on `PYTHONPATH`, so symbols added in the worktree resolve. A worktree with its own `.venv`, and any non-worktree project, behave as above.
 3. Reuse it for later calls (a dead server is restarted).
 4. Stop everything with `lsp_manager.shutdown_all()`.
-
----
 
 ## Troubleshooting
 
@@ -272,7 +255,7 @@ echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"rootUri":"file://
 **How selection works.** For each file, the manager picks:
 
 1. **Your preference** — `ZRB_LLM_LSP_PREFERRED_SERVERS`, tried in order; names not installed or not matching the file's extension are skipped.
-2. Otherwise, the **first installed server matching the extension**, in registry order ([table above](#supported-languages); custom servers come after built-ins).
+2. Otherwise, the **first installed server matching the extension**, in registry order ([table above](#supported-servers); custom servers come after built-ins).
 
 **Solution — set `ZRB_LLM_LSP_PREFERRED_SERVERS`** (comma-separated, ordered). Since non-matching names are skipped, one flat list can cover several languages; it applies to the agent's LSP tools and every other caller:
 
@@ -300,13 +283,15 @@ server = await lsp_manager.get_server(
 )
 ```
 
+## Related
+
+- [Tools](tools.md): the tool surface the `Lsp*` tools join, and how to add your own
+- [Chat](chat.md): ask the assistant about your code in the terminal chat
+- [Permissions](permissions.md): `LspRenameSymbol` is approved by default only for `dry_run=true`
+- [MCP](mcp.md): the other way to add external tool servers
+- [LLM Tools & Extensions](../configuration/llm-tools.md): the LSP settings (`ZRB_LLM_LSP_PREFERRED_SERVERS` and friends)
+- [`examples/lsp-config`](../../examples/lsp-config/README.md): register a custom server end to end
+
 ---
 
-## Related Topics
-
-- [LLM Integration](chat.md) - AI assistant overview
-- [Custom Tools](tools.md#custom-tools-and-sub-agents) - Adding your own tools
-
----
-
-🔖 [Documentation Home](../README.md) > [Agent](README.md) > LSP Support
+🔖 [Documentation Home](../README.md) > [Agent](README.md) > LSP

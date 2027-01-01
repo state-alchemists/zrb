@@ -2,9 +2,7 @@
 
 # Voice & Photo Troubleshooting
 
-`/voice` and `/photo` depend on OS-level microphone/camera access, so failures are usually platform setup, not a zrb bug. Configuration knobs for both features are in [LLM Configuration → Voice and Camera](../configuration/llm-voice-camera.md#voice-and-camera); the commands themselves are listed under [TUI Commands](chat.md#tui-commands).
-
----
+Fix a microphone, audio or camera problem by symptom. `/voice` and `/photo` depend on OS-level microphone and camera access, so failures are usually platform setup, not a zrb bug. How the features behave is on [Voice and Camera](voice-and-camera.md); every setting is on [LLM Voice and Camera configuration](../configuration/llm-voice-camera.md#voice-and-camera).
 
 ## Table of Contents
 
@@ -12,13 +10,12 @@
 - [Photo (`/photo`)](#photo-photo)
 - [WSL camera](#wsl-camera)
   - [Fallback: usbipd-win passthrough with a custom kernel](#fallback-usbipd-win-passthrough-with-a-custom-kernel)
-
----
+- [Related](#related)
 
 ## Voice (`/voice`)
 
 | Symptom | Solution |
-|---------|----------|
+| --- | --- |
 | `/voice` or `/handsfree` says dictation needs the `zrb[voice]` extra | `pip install 'zrb[voice]'` (sounddevice, numpy, vosk, pipecat-ai) |
 | An error mentioning `vosk` | vosk is the default backend: install it, or switch `ZRB_LLM_DICTATION_BACKEND` to `openai`/`google`/`multimodal`, or to a local `whisper`/`moonshine`/`funasr` service |
 | A message naming a speech service and the package it needs | The `zrb[voice]` extra brings Pipecat but none of its model packages, so a local service needs its own: `pip install 'pipecat-ai[whisper]'`, `[moonshine]`, `[funasr]`, `[kokoro]`, `[piper]` or `[pocket-tts]` — see [Voice and camera § Your own backend](voice-and-camera.md#your-own-backend) |
@@ -26,11 +23,11 @@
 | Hands-free never submits anything | Run `zrb voice mic-test` from `examples/voice-interaction`; if your speech stays under the threshold, lower `ZRB_LLM_DICTATION_THRESHOLD`. With wake words set, only utterances starting with one count |
 | In a public place, the room's own conversation becomes turns | Set `ZRB_LLM_DICTATION_WAKE_WORDS`: nothing else tells a stranger's request from yours. `ZRB_LLM_DICTATION_NOISE_MARGIN` (raise it; `0` counts the room not at all) and `ZRB_LLM_DICTATION_MIN_WORDS` (2 or more) keep the room's background and a stray word out |
 | Hands-free ignores what you say in a loud room | The bar is over the room: lower `ZRB_LLM_DICTATION_NOISE_MARGIN` (default 2; `0` disables it), lower `ZRB_LLM_DICTATION_MIN_WORDS`, or speak up |
-| Hands-free goes quiet after a long sentence | The bar is measured from everything heard while zrb is silent, your own speech included, so a long uninterrupted sentence can sit above your next words until something about a quarter as loud as your voice — a breath or a sentence break — is heard. Lower `ZRB_LLM_DICTATION_NOISE_MARGIN`, or set it to `0` in a quiet room |
-| zrb's speech stutters, and it talks on, while you talk over it | On speakers `ZRB_LLM_DICTATION_BARGE_IN_MARGIN` (3) is holding zrb's voice for what it hears of itself: the hold is given back a moment later, which is the price of not waiting for your words. Keep it at 3 and lower the playback volume, or use headphones |
-| With wake words set, saying "stop" over zrb does nothing | Say the wake word first: only words starting with one count. After that, a stop word alone ("stop", "wait wait", "stop please") is exact and free; longer or odder wording ("please fucking stop", a stop in another language) goes to the small model when it is five words or fewer (`ZRB_LLM_DICTATION_INTERRUPT_JUDGE_MAX_WORDS`). `ZRB_LLM_DICTATION_INTERRUPT_JUDGE_ENABLED=off` leaves the word lists deciding alone |
-| Saying "stop" over zrb sometimes cancels the turn and sometimes only silences its voice | A stop word alone (polite words, fillers and a repeat ignored) cancels the turn, as Esc does. Anything else short goes to the small model, which has 2 seconds (`ZRB_LLM_DICTATION_INTERRUPT_JUDGE_TIMEOUT`, raise it for a slow model); a request, a timeout or a failure only quiets the voice, and your words become a new message. Add the phrase to `ZRB_LLM_DICTATION_STOP_WORDS`, say the stop word alone, press Esc, or see [what zrb makes of the words](voice-and-camera.md#talking-over-zrb-barge-in) |
-| What you say over zrb comes back with zrb's own words mixed in | The microphone hears zrb on speakers. On macOS, `ZRB_LLM_DICTATION_ECHO_CANCEL_ENABLED=on` (on under `ZRB_LLM_VOICE=conversation`) with `ZRB_LLM_DICTATION_DEVICE` empty; on Linux, load PulseAudio's or PipeWire's echo-cancel module and make its microphone and speakers the defaults; anywhere, headphones. See [Hearing zrb in what you say](voice-and-camera.md#hearing-zrb-in-what-you-say) |
+| Hands-free goes quiet after a long sentence | The bar is measured from everything heard while zrb is silent, your own speech included, so a long uninterrupted sentence can sit above your next words until a breath or sentence break is heard. Lower `ZRB_LLM_DICTATION_NOISE_MARGIN`, or set it to `0` in a quiet room |
+| zrb's speech stutters, and it talks on, while you talk over it | On speakers `ZRB_LLM_DICTATION_BARGE_IN_MARGIN` (3) is holding zrb's voice for what it hears of itself; the hold is given back a moment later. Keep it at 3 and lower the playback volume, or use headphones. See [Talking over zrb](voice-and-camera.md#talking-over-zrb-barge-in) |
+| With wake words set, saying "stop" over zrb does nothing | Say the wake word first: only words starting with one count. After that, a stop word alone is exact and free; longer wording goes to the small model when it is five words or fewer (`ZRB_LLM_DICTATION_INTERRUPT_JUDGE_MAX_WORDS`). `ZRB_LLM_DICTATION_INTERRUPT_JUDGE_ENABLED=off` leaves the word lists deciding alone |
+| Saying "stop" over zrb sometimes cancels the turn and sometimes only silences its voice | A stop word alone cancels the turn, as Esc does; anything else short goes to the small model, which has 2 seconds (`ZRB_LLM_DICTATION_INTERRUPT_JUDGE_TIMEOUT`, raise it for a slow model). A request, a timeout or a failure only quiets the voice, and your words become a new message. Add the phrase to `ZRB_LLM_DICTATION_STOP_WORDS`, say the stop word alone, or press Esc. The full order is in [what zrb makes of the words](voice-and-camera.md#talking-over-zrb-barge-in) |
+| What you say over zrb comes back with zrb's own words mixed in | The microphone hears zrb on speakers. Turn on echo cancellation (macOS, Linux) or use headphones: [Hearing zrb in what you say](voice-and-camera.md#hearing-zrb-in-what-you-say) |
 | Saying "okay" or "got it" over zrb silences it but the agent never answers | That is the hush: zrb goes quiet and the work goes on, and the words are sent nowhere. Remove the phrase from `ZRB_LLM_DICTATION_HUSH_WORDS` if you want it taken as a message |
 | Saying "no" over zrb does not cancel the turn | "No" denies a tool approval; it is not a stop word. Add it to `ZRB_LLM_DICTATION_STOP_WORDS` to make it one |
 | With the `vosk` backend, a sentence you said is dropped as too faint | `ZRB_LLM_DICTATION_VOSK_CONFIDENCE` (default 0, off) is the average word confidence required; lower it |
@@ -44,7 +41,7 @@
 ## Photo (`/photo`)
 
 | Symptom | Solution |
-|---------|----------|
+| --- | --- |
 | "Camera capture failed" with no other detail | Install `ffmpeg` — it's the capture backend on every desktop platform, and zrb does not install it: `brew install ffmpeg`, `sudo apt install ffmpeg`, or `winget install Gyan.FFmpeg` on Windows and WSL |
 | macOS: capture fails or returns a black frame | Grant your terminal app camera access in **System Settings > Privacy & Security > Camera** — easy to miss, since the OS doesn't always prompt for a CLI tool |
 | Linux: no camera found | Check `/dev/video0` exists and your user is in the `video` group (`sudo usermod -aG video $USER`, then re-login) |
@@ -118,6 +115,14 @@ This route takes the camera away from Windows while it is attached, and needs a 
 **Gotcha:** `wsl --shutdown` force-powers-off the VM without flushing disk cache first — it is not a clean guest shutdown. If a `make modules_install` hasn't been `sync`ed to disk yet, ext4's journal replay silently rolls it back on the next boot, and `/dev/video0` goes missing again with `modprobe uvcvideo` failing as if the module was never built. Always run `sync` right after `modules_install`/`depmod`, before triggering any `wsl --shutdown`.
 
 **Even after the driver works:** ffmpeg's default v4l2 negotiation requests raw YUYV at the camera's max resolution (often 1080p, ~165 Mbps uncompressed), which usbipd-win's USB/IP tunnel can't sustain — the capture hangs indefinitely with the camera light stuck on and no frame ever delivered. zrb works around this automatically by requesting MJPEG (compressed on-camera) at 640x480 first, falling back to the raw negotiation for cameras that don't support MJPEG; a 15-second capture timeout (`ZRB_LLM_CAMERA_TIMEOUT`) is the backstop if a given camera/setup hangs regardless. If `/photo` still times out at that point, try an external USB webcam — integrated ones are consistently less reliable over USB/IP.
+
+## Related
+
+- [Voice and Camera](voice-and-camera.md): how dictation, speech, barge-in, photo and screenshot behave
+- [Programming the Voice](programming-the-voice.md): change the words zrb listens for, or write your own backend
+- [LLM Voice and Camera configuration](../configuration/llm-voice-camera.md): every setting named in the tables above
+- [Chat](chat.md#tui-commands): the commands themselves
+- [`examples/voice-interaction`](../../examples/voice-interaction/README.md): `zrb voice mic-test` and a backend comparison
 
 ---
 

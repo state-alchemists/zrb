@@ -1,125 +1,122 @@
 🔖 [Documentation Home](../README.md) > [Operations](README.md) > Web UI
 
-# Web UI (Graphical Interface)
+# Web UI
 
-Beyond the command line, Zrb has an experimental web interface: the same tasks and groups you run from a terminal, in a browser.
-
----
+The same tasks and groups you run from a terminal, in a browser: an input form per task, a dependency graph, the logs and the result. Read this page to start the server, put it behind a login, and brand it.
 
 ## Table of Contents
 
-- [Starting the Web Server](#1-starting-the-web-server)
-- [Exploring the Web UI](#2-exploring-the-web-ui)
-- [Web Authentication](#3-web-authentication-experimental)
-- [Customizing Appearance](#4-customizing-web-ui-appearance)
-- [Quick Reference](#quick-reference)
+- [How do I start the server?](#how-do-i-start-the-server)
+- [How do I expose it to other machines?](#how-do-i-expose-it-to-other-machines)
+- [What does the UI show?](#what-does-the-ui-show)
+- [How do I turn on login?](#how-do-i-turn-on-login)
+- [How do I define users in code?](#how-do-i-define-users-in-code)
+- [How do I check users against my own store?](#how-do-i-check-users-against-my-own-store)
+- [How do I change the look?](#how-do-i-change-the-look)
+- [Related](#related)
 
----
-
-## 1. Starting the Web Server
-
-To launch the Zrb Web UI, run the `server start` command:
+## How do I start the server?
 
 ```bash
 zrb server start
 ```
 
-By default, the server binds to `127.0.0.1` and is only reachable from the local machine at `http://localhost:21213`.
-
-### Customizing the Port
-
-You can change the default port using the `ZRB_WEB_HTTP_PORT` environment variable.
+The server binds to `127.0.0.1`, so only your machine reaches it, at `http://localhost:21213`. To change the port:
 
 ```bash
 export ZRB_WEB_HTTP_PORT=8000
 zrb server start
 ```
 
-### Customizing the Host
+## How do I expose it to other machines?
 
-To make the server reachable from other machines (e.g. a LAN or container network), set `ZRB_WEB_HTTP_HOST` explicitly:
+Set `ZRB_WEB_HTTP_HOST` to an address other machines can reach, for example `0.0.0.0` for a LAN or a container network.
 
 ```bash
 export ZRB_WEB_HTTP_HOST=0.0.0.0
 zrb server start
 ```
 
-> ⚠️ **The server refuses to start on a non-loopback host unless it is actually secured.** Binding beyond loopback exposes task execution — arbitrary command execution — to anyone who can reach this host, so `zrb server start` exits non-zero unless *all* of the following hold:
->
-> | Requirement | Why |
-> |---|---|
-> | `ZRB_WEB_AUTH_ENABLED=1` | Otherwise there is no login at all |
-> | `ZRB_WEB_SUPER_ADMIN_PASSWORD` is non-empty, not the default, ≥ 12 characters | It is the only thing standing between the internet and your shell |
-> | `ZRB_WEB_SECRET_KEY` is non-empty, not the default, ≥ 32 characters | It signs the session JWTs; a short key is forgeable |
->
-> With auth enabled, every failing credential is listed at once. "Not the default" is not sufficient on its own — an explicitly empty or one-character value is rejected too. Any loopback address is exempt (`127.0.0.1`, `127.0.0.2`, `::1`, its expanded `0:0:0:0:0:0:0:1` form, and `localhost`); a hostname that cannot be proven loopback-only is treated as exposed. There is no override flag — the alternative to meeting these requirements is to keep the loopback bind and put your own proxy in front.
+Binding beyond loopback exposes task execution, which is arbitrary command execution, to anyone who can reach the host. So `zrb server start` refuses to start on a non-loopback host unless all of these hold:
 
----
+| Requirement | Why |
+| --- | --- |
+| `ZRB_WEB_AUTH_ENABLED=1` | Without it there is no login at all |
+| `ZRB_WEB_SUPER_ADMIN_PASSWORD` is non-empty, not the default, and at least 12 characters | It is the only thing between the network and your shell |
+| `ZRB_WEB_SECRET_KEY` is non-empty, not the default, and at least 32 characters | It signs the session tokens; a short key is forgeable |
 
-## 2. Exploring the Web UI
+- **Every failing credential is listed at once**, and "not the default" is not enough on its own: an empty or one-character value is rejected too.
+- **Loopback is exempt:** `127.0.0.1`, `127.0.0.2`, `::1`, its expanded form `0:0:0:0:0:0:0:1`, and `localhost`. A hostname that cannot be proven loopback-only counts as exposed.
+- **There is no override flag.** The alternative to meeting the requirements is a loopback bind behind your own reverse proxy.
 
-Once the server is running, open your web browser and navigate to the specified address (e.g., `http://localhost:21213`). You will see a clean interface listing all your defined Zrb tasks and groups.
+## What does the UI show?
 
-**Key Features:**
+Open the address in a browser to see every task and group you defined.
 
-| Feature | Description |
-|---------|-------------|
-| Task Browsing | Navigate through your task hierarchy |
-| Input Forms | Auto-generated web forms for task inputs |
-| Execution | Trigger tasks directly from browser |
-| Monitoring | View the dependency graph (coloured by task status), the run timeline, the result and the logs |
+- **Task browsing:** the same hierarchy as the CLI.
+- **Input forms:** generated from each task's [inputs](../tasks/inputs.md).
+- **Execution:** run a task from the page.
+- **Monitoring:** the dependency graph coloured by task status, the run timeline, the result and the logs.
 
 ![Zrb Web UI](https://raw.githubusercontent.com/state-alchemists/zrb/main/_images/zrb-web-ui.png)
 
----
+Run history comes from the session records described in [Logging → Session log directory](logging.md#session-log-directory).
 
-## 3. Web Authentication (Experimental)
+## How do I turn on login?
 
-Zrb's Web UI includes an experimental authentication system. It is off by default, which is safe because the server binds to `127.0.0.1` unless you explicitly set `ZRB_WEB_HTTP_HOST`.
-
-### Enabling Authentication
+Authentication is experimental and off by default. That is safe because the server binds to loopback unless you change `ZRB_WEB_HTTP_HOST`.
 
 ```bash
 export ZRB_WEB_AUTH_ENABLED=1
 zrb server start
 ```
 
-### Default Users
+Two accounts exist out of the box:
 
-| User Type | Username | Password | Access |
-|-----------|----------|----------|--------|
-| Guest | `user` (`ZRB_WEB_GUEST_USERNAME`) | None — anyone not logged in | Only `guest_accessible_tasks` |
-| Super Admin | `admin` (`ZRB_WEB_SUPER_ADMIN_USERNAME`) | `admin` (`ZRB_WEB_SUPER_ADMIN_PASSWORD` — change me!) | Full access |
+| User | Username | Password | Access |
+| --- | --- | --- | --- |
+| Guest | `user` (`ZRB_WEB_GUEST_USERNAME`) | none; anyone not logged in | Only `guest_accessible_tasks` |
+| Super admin | `admin` (`ZRB_WEB_SUPER_ADMIN_USERNAME`) | `admin` (`ZRB_WEB_SUPER_ADMIN_PASSWORD`) | Every task |
 
-> ⚠️ **Warning:** Change the default admin password before deploying to production!
+Change the admin password and `ZRB_WEB_SECRET_KEY` before deploying anywhere shared. Token lifetimes, cookie names and the other knobs are in [Web UI configuration](../configuration/env-vars.md#web-ui-configuration-experimental).
 
-### Programmatic User Management
+Auth cookies are `HttpOnly`, `Secure` and `SameSite=Lax`.
 
-You can define custom users and their accessible tasks directly in your `zrb_init.py`:
+- **HTTPS:** browsers send `Secure` cookies only over HTTPS. `http://localhost` counts as secure, so local work is unaffected. Terminate TLS in front of zrb for anything else.
+- **Plain HTTP on a non-localhost host:** set `ZRB_WEB_AUTH_SECURE_COOKIES_ENABLED=off`, or browsers silently drop the cookies and login looks broken.
+- **Token types:** only access tokens authenticate a request. A refresh token can only be exchanged at the refresh endpoint.
+
+## How do I define users in code?
+
+Register users and the tasks they may run from `zrb_init.py`:
 
 ```python
-from zrb import web_auth_config, User
+from zrb import User, web_auth_config
 
-web_auth_config.enable_auth = True 
+web_auth_config.enable_auth = True
 
 web_auth_config.add_user(
     User(
         username="ace",
         password="ultramanNumber5",
-        accessible_tasks=["encode-base64", "throw-dice"]
+        accessible_tasks=["encode-base64", "throw-dice"],
     )
 )
 
 web_auth_config.guest_accessible_tasks = ["throw-dice"]
 ```
 
-A `User` has `username`, `password`, `accessible_tasks` (task objects or names), and two flags: `is_super_admin` (access to every task) and `is_guest` (marks the not-logged-in user). `add_user` raises `ValueError` for a username already taken.
+- **`User` fields:** `username`, `password`, `accessible_tasks` (task objects or names), `is_super_admin` (every task) and `is_guest` (marks the not-logged-in user).
+- **Duplicates:** `add_user` raises `ValueError` for a username already taken.
+- **Settings in code:** every authentication setting is also a read/write property on `web_auth_config`, and it wins over the matching environment variable. The properties are `enable_auth`, `secret_key`, `secure_cookies`, `access_token_expire_minutes`, `refresh_token_expire_minutes`, `access_token_cookie_name`, `refresh_token_cookie_name`, `super_admin_username`, `super_admin_password`, `guest_username` and `guest_accessible_tasks`. The startup check that refuses an insecure bind reads these effective values.
 
-### Looking Users Up Elsewhere
+A runnable version is [`examples/web-auth`](../../examples/web-auth/README.md).
 
-To check users against your own store (a database, LDAP) instead of registering them up front, set `find_user_by_username_callback`. It receives a username and returns a `User` or `None`. Zrb asks it first and falls back to the registered users when it returns `None`.
+## How do I check users against my own store?
 
-A plain `User` compares its `password` with the typed one as plain text, so never return a stored password that way. Return a `User` subclass whose `is_password_match` verifies your stored hash instead — login calls that method:
+To look users up in a database or LDAP instead of registering them up front, set `find_user_by_username_callback`. It receives a username and returns a `User` or `None`. zrb asks it first, and falls back to the registered users when it returns `None`.
+
+A plain `User` compares `password` with the typed one as plain text, so never return a stored password that way. Return a `User` subclass whose `is_password_match` checks your stored hash. Login calls that method:
 
 ```python
 import hashlib
@@ -151,53 +148,29 @@ def find_user(username: str) -> User | None:
 web_auth_config.find_user_by_username_callback = find_user
 ```
 
-### Settings in Code
+## How do I change the look?
 
-Every authentication setting is also a read/write property on `web_auth_config`, which wins over the matching environment variable: `enable_auth`, `secret_key`, `secure_cookies`, `access_token_expire_minutes`, `refresh_token_expire_minutes`, `access_token_cookie_name`, `refresh_token_cookie_name`, `super_admin_username`, `super_admin_password`, `guest_username`, and `guest_accessible_tasks`. The startup check that refuses an insecure non-loopback bind reads these effective values.
+Set environment variables; none needs code.
 
-### Authentication Environment Variables
+- **Text:** `ZRB_WEB_TITLE` (tab title), `ZRB_WEB_JARGON` (homepage tagline), `ZRB_WEB_HOMEPAGE_INTRO` (intro text).
+- **Icon:** `ZRB_WEB_FAVICON_PATH`.
+- **Styling:** `ZRB_WEB_CSS_PATH` and `ZRB_WEB_JS_PATH` take colon-separated file lists (semicolon on Windows), and `ZRB_WEB_COLOR` picks a [Pico CSS](https://picocss.com/docs/version-picker) theme colour by name (`amber`, `red`, `blue`, ...).
 
-| Variable | Description |
-|----------|-------------|
-| `ZRB_WEB_SECRET_KEY` | Token generation key (**crucial for production**) |
-| `ZRB_WEB_AUTH_ACCESS_TOKEN_EXPIRE_MINUTES` | Access token validity |
-| `ZRB_WEB_AUTH_REFRESH_TOKEN_EXPIRE_MINUTES` | Refresh token validity |
+Defaults and the full list are in [Web UI configuration](../configuration/env-vars.md#web-ui-configuration-experimental). To rename the whole product, see [White-labeling](white-labeling.md).
 
-> 🔒 **Cookie security.** Auth cookies are issued with `HttpOnly`, `Secure`, and `SameSite=Lax`. The `Secure` flag means browsers only send them over HTTPS (modern browsers treat `http://localhost` as a secure context, so local development is unaffected) — terminate TLS in front of Zrb for any non-localhost deployment. The `Secure` flag is on by default; if you must serve over plain HTTP on a non-localhost host, set `ZRB_WEB_AUTH_SECURE_COOKIES_ENABLED=off` (otherwise browsers silently drop the cookies and login appears to fail). Only access tokens authenticate a request; a refresh token can only be exchanged at the refresh endpoint, never used directly as an access token.
+## Related
 
----
-
-## 4. Customizing Web UI Appearance
-
-You can customize the visual styling of the Web UI using environment variables.
-
-| Variable | Description |
-|----------|-------------|
-| `ZRB_WEB_TITLE` | Browser tab title |
-| `ZRB_WEB_JARGON` | Tagline on homepage |
-| `ZRB_WEB_HOMEPAGE_INTRO` | Introductory text |
-| `ZRB_WEB_FAVICON_PATH` | Path to custom favicon |
-| `ZRB_WEB_CSS_PATH` | Colon-separated (semicolon on Windows) custom CSS paths |
-| `ZRB_WEB_JS_PATH` | Colon-separated (semicolon on Windows) custom JS paths |
-| `ZRB_WEB_COLOR` | Pico CSS theme color (`amber`, `red`, `blue`, etc.) |
-
-> 💡 **Tip:** See [Pico CSS docs](https://picocss.com/docs/version-picker) for available theme colors.
-
----
-
-## Quick Reference
-
-| Command | Description |
-|---------|-------------|
-| `zrb server start` | Start web server |
-| `ZRB_WEB_HTTP_PORT=8000 zrb server start` | Start on custom port |
-
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `ZRB_WEB_HTTP_HOST` | `127.0.0.1` | Server bind host; non-loopback exposes the server to the network |
-| `ZRB_WEB_HTTP_PORT` | `21213` | Server port |
-| `ZRB_WEB_AUTH_ENABLED` | `off` | Enable authentication |
-| `ZRB_WEB_COLOR` | — | Theme color |
+- [Operations](README.md) — the other pages on running zrb for a team
+- [Web UI configuration](../configuration/env-vars.md#web-ui-configuration-experimental) — every `ZRB_WEB_*` variable with its default
+- [Inputs](../tasks/inputs.md) — what the generated forms are built from
+- [White-labeling](white-labeling.md) — ship the UI and CLI under your own name
+- [CI/CD](ci-cd.md) — the Docker image runs `zrb server start` when given no command
+- [Logging](logging.md) — the session records the UI reads
+- [`examples/web-auth`](../../examples/web-auth/README.md) — runnable authentication setup
+- [Your First Pipeline](../get-started/first-pipeline.md) — a short tour that ends in the UI
+- [Custom UI](../agent/custom-ui.md) — connect the agent to your own front end
+- [Choosing a harness](../agent/harness-comparison.md) — when zrb fits, compared with other agent harnesses
+- [Built-in tasks](../tasks/builtin-tasks.md) — the ready-made tasks zrb ships
 
 ---
 

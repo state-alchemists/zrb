@@ -2,16 +2,16 @@
 
 # Voice and Camera
 
-`zrb llm chat` can take a photo, capture your screen, take dictation, and read its replies aloud. Each is an optional feature added to the chat task with one call; the built-in `llm_chat` makes every call, so they work out of the box. For copy-pasteable setups and the Python extension points behind voice input, spoken responses, and TTS, see [Programming the Voice](programming-the-voice.md).
+Talk to `zrb llm chat`, have it read replies aloud, and show it your camera or screen. Each feature is optional and added to the chat task with one call; the built-in `llm_chat` makes every call, so they work out of the box. This page is the user guide. The settings are in [LLM Voice and Camera configuration](../configuration/llm-voice-camera.md#voice-and-camera), fixes for platform problems are in [Voice & Photo Troubleshooting](voice-troubleshooting.md), and the Python extension points are in [Programming the Voice](programming-the-voice.md).
 
 | Feature | Commands | Needs |
-|---|---|---|
+| --- | --- | --- |
 | Camera | `/photo [device]` (or `/p`) | `ffmpeg` (on WSL, Windows' `ffmpeg.exe`), or Termux:API on Android; or a camera on the page a face server serves, with `ZRB_LLM_FACE_SERVER_URL` set |
 | Screenshot | `/screenshot [display]` | nothing on macOS, Windows and WSL; `grim`, `gnome-screenshot` or `spectacle` on Wayland; nothing (or `scrot`) on X11 |
 | Dictation | `/voice` (or `/v`), `/handsfree` | `pip install 'zrb[voice]'` |
 | Speech | `/speech` | nothing on macOS; Termux:API on Android; `espeak-ng` on Linux and Windows; a cloud key; or a local Pipecat voice |
 
-To talk with zrb, `export ZRB_LLM_VOICE=conversation` (or `turns` to take turns without interrupting, `speak` to only hear replies). Every setting is an environment variable, listed in [LLM Voice and Camera configuration](../configuration/llm-voice-camera.md#voice-and-camera); for one run, `zrb chat --voice conversation` and `zrb chat --volume 60` set the same two without an export, while an environment variable still decides any setting the preset only supplies a default for. Platform problems are covered in [Voice & Photo Troubleshooting](voice-troubleshooting.md).
+To talk with zrb, `export ZRB_LLM_VOICE=conversation` (or `turns` to take turns without interrupting, `speak` to only hear replies). For one run, `zrb chat --voice conversation` and `zrb chat --volume 60` set the same two without an export; an environment variable still decides any setting the preset only supplies a default for. What each preset switches on is in [Voice preset](../configuration/llm-voice-camera.md#voice-preset).
 
 ## Table of Contents
 
@@ -22,37 +22,43 @@ To talk with zrb, `export ZRB_LLM_VOICE=conversation` (or `turns` to take turns 
 - [Talking with zrb](#talking-with-zrb)
 - [Emotion](#emotion)
 - [Configuring in code](#configuring-in-code)
-- [Programming the Voice](programming-the-voice.md)
 - [Your own backend](#your-own-backend)
 - [On your own chat task](#on-your-own-chat-task)
+- [Related](#related)
 
 ## Camera
 
 `/photo` captures one photo and attaches it to your next message, so you can say what to do with it: `/photo`, then "what does this error on my screen mean?". `/photo 1` picks a device; press Tab after `/photo ` to list them.
 
-**Installing ffmpeg.** On a desktop, the photo is taken by `ffmpeg`, which zrb does not install: `brew install ffmpeg` on macOS, `sudo apt install ffmpeg` (or your distribution's package) on Linux, `winget install Gyan.FFmpeg` on Windows. On WSL, install it **on Windows** with `winget`, then run `wsl --shutdown` and check `which ffmpeg.exe`: zrb runs `ffmpeg.exe` to take the photo on the Windows side, which holds the camera only for the photo, so Windows apps keep using it. If that check is still empty, [Voice & Photo Troubleshooting](voice-troubleshooting.md#wsl-camera) covers that, and how to tell a camera Windows cannot see from one zrb cannot open. A Linux `ffmpeg` with usbipd-win is the fallback; see [the usbipd-win build](voice-troubleshooting.md#fallback-usbipd-win-passthrough-with-a-custom-kernel).
+**Installing ffmpeg.** On a desktop the photo is taken by `ffmpeg`, which zrb does not install:
 
-**Letting the agent look.** With `ZRB_LLM_CAMERA_TOOL_ENABLED=on`, the agent also gets a `TakePhoto` tool: when you say "what do you think of this?" with something held up, it can take the photo itself. Every call asks for approval like `Shell` does, and plan mode denies it. To skip the prompt, add `auto_approve("TakePhoto")` to your tool policies (see [Customizing Tool Approval](approval.md)).
+- **macOS**: `brew install ffmpeg`
+- **Linux**: `sudo apt install ffmpeg` (or your distribution's package)
+- **Windows**: `winget install Gyan.FFmpeg`
+- **WSL**: install it **on Windows** with `winget`, run `wsl --shutdown`, and check `which ffmpeg.exe`. zrb runs `ffmpeg.exe` to take the photo on the Windows side, which holds the camera only for the photo, so Windows apps keep using it. If the check stays empty, or the camera does not show up, see [WSL camera](voice-troubleshooting.md#wsl-camera).
+- **Android**: the Termux:API app and `pkg install termux-api`.
+
+**Letting the agent look.** With `ZRB_LLM_CAMERA_TOOL_ENABLED=on`, the agent also gets a `TakePhoto` tool: when you say "what do you think of this?" with something held up, it can take the photo itself. Every call asks for approval like `Shell` does, and plan mode denies it. To skip the prompt, add `auto_approve("TakePhoto")` to your tool policies ([Approval](approval.md#skipping-the-prompt-tool-policies)).
 
 **On a text-only model.** A photo from `/photo` and one from `TakePhoto` reach the model by the same rule:
 
 | The main model | What it gets |
-|---|---|
+| --- | --- |
 | Reads images | The photo itself |
 | Is text-only, and `ZRB_LLM_MULTIMODAL_MODEL` reads images | A description of the photo, written by that model |
 | Is text-only, with no such model | Nothing. `/photo` prints `❗ Dropped image attachment`; `TakePhoto` tells the agent it cannot see the photo and to ask you to set `ZRB_LLM_MULTIMODAL_MODEL` |
 | Is one zrb does not know | The photo itself, since zrb cannot tell whether it reads images |
 
-The description costs one call to the multimodal model per photo. See [LLM Models](../configuration/llm-models.md#core-llm-routing) for setting it.
+The description costs one call to the multimodal model per photo. Setting it is on [LLM Models](../configuration/llm-models.md#core-llm-routing).
 
 ## Screenshot
 
-`/screenshot` (or `/ss`) captures your screen and attaches it to your next message, so you can say what to do with it: `/screenshot`, then "why is this dialog greyed out?". `/screenshot 2` captures another display; press Tab after `/screenshot ` for the names your platform takes. The capture is written to a temporary directory, read back, and deleted, and it is scaled like any pasted image (`ZRB_LLM_MAX_IMAGE_DIMENSION`), so a 4K screen does not cost the model a 4K image.
+`/screenshot` (or `/ss`) captures your screen and attaches it to your next message: `/screenshot`, then "why is this dialog greyed out?". `/screenshot 2` captures another display; press Tab after `/screenshot ` for the names your platform takes. The capture is written to a temporary directory, read back, and deleted. It is scaled like any pasted image (`ZRB_LLM_MAX_IMAGE_DIMENSION`), so a 4K screen does not cost the model a 4K image.
 
 **How the screen is captured.** zrb tries each program the platform offers, in order, until one delivers, all within `ZRB_LLM_SCREENSHOT_TIMEOUT` (15 seconds):
 
 | Platform | Tried in order | Display argument |
-|---|---|---|
+| --- | --- | --- |
 | macOS | `screencapture -x` (silent) | a display number, `1` being the main one |
 | Windows | Pillow's `ImageGrab` (a zrb dependency), then `powershell` | `all` for every screen |
 | WSL | `powershell.exe`, which captures the Windows desktop | `all` for every screen |
@@ -60,42 +66,53 @@ The description costs one call to the multimodal model per photo. See [LLM Model
 | X11 | Pillow's `ImageGrab`, `scrot`, ImageMagick's `import`, `gnome-screenshot`, `spectacle` | an X display (`:1`) |
 | Termux | nothing: Android lets no app capture the screen without root or adb | — |
 
-A Wayland session never falls back to the X11 programs: through XWayland they would capture a black or partial screen. `ZRB_LLM_SCREENSHOT_BACKEND` names one program (or `pillow`) to use it alone.
+- A Wayland session never falls back to the X11 programs: through XWayland they would capture a black or partial screen.
+- `ZRB_LLM_SCREENSHOT_BACKEND` names one program (or `pillow`) to use it alone.
+- **On macOS** the first capture makes the system ask whether your terminal app may record the screen. Allow it in System Settings > Privacy & Security > Screen & System Audio Recording, then restart the terminal. Until then a capture fails, or shows only the wallpaper.
 
-**On macOS** the first capture makes the system ask whether your terminal app may record the screen. Allow it in System Settings > Privacy & Security > Screen & System Audio Recording, then restart the terminal. Until then a capture fails, or shows only the wallpaper.
+**Letting the agent look.** With `ZRB_LLM_SCREENSHOT_TOOL_ENABLED=on`, the agent also gets a `TakeScreenshot` tool: when you say "look at this error", it can capture the screen itself.
 
-**Letting the agent look.** With `ZRB_LLM_SCREENSHOT_TOOL_ENABLED=on`, the agent also gets a `TakeScreenshot` tool: when you say "look at this error", it can capture the screen itself. The tool is off by default and every call asks for approval, because a screen can show anything — a password manager, a private chat, a bank tab — and plan mode denies it. `auto_approve("TakeScreenshot")` skips the prompt; think twice before adding it. The tool and the command are separate switches: `ScreenshotConfig(commands=[], tool_enabled=True)` gives the agent the tool without the command, and `ScreenshotConfig(commands=[])` with the tool off leaves screenshots out entirely.
-
-A screenshot reaches a text-only model by the same rule as a photo, in the table under [Camera](#camera).
-
-In the web chat or on Telegram, `/screenshot` refuses: it would capture the screen of the machine zrb runs on, not yours. Attach the screenshot from your own device instead. The opt-in `TakeScreenshot` tool still works there — every call asks for approval, so a server-screen capture is always an explicit yes.
+- The tool is off by default, and every call asks for approval, because a screen can show anything (a password manager, a private chat, a bank tab). Plan mode denies it.
+- `auto_approve("TakeScreenshot")` skips the prompt; think twice before adding it.
+- The tool and the command are separate switches: `ScreenshotConfig(commands=[], tool_enabled=True)` gives the agent the tool without the command, and `ScreenshotConfig(commands=[])` with the tool off leaves screenshots out entirely.
+- A screenshot reaches a text-only model by the same rule as a photo, in the table under [Camera](#camera).
+- In the web chat or on Telegram, `/screenshot` refuses: it would capture the screen of the machine zrb runs on, not yours. Attach the screenshot from your own device instead. The opt-in `TakeScreenshot` tool still works there, and every call asks for approval, so a server-screen capture is always an explicit yes.
 
 ## Dictation
 
-**On-demand.** Type `/voice` and talk. A pause of about a second, or `/voice` again, stops the recording. The transcript is submitted like a typed message, so it queues the way typing does and `↑` recalls it while it waits. `/voice` works while the model is still answering. `/voice start` and `/voice stop` only start or only stop, for a page that holds the microphone by a tap: given the same tap id (`/voice start 7`, `/voice stop 7`), a stop ends only a recording its tap started or joined, and one that arrives before its start makes that start do nothing, so letting go early never leaves the microphone open and a late stop never cuts off the next recording.
+### On demand
 
-**Hands-free.** `/handsfree` keeps the microphone open. Every utterance is sent as a turn, and while zrb waits for a tool approval, what you say answers it:
+Type `/voice` and talk. A pause of about a second, or `/voice` again, stops the recording. The transcript is submitted like a typed message, so it queues the way typing does and `↑` recalls it while it waits. `/voice` works while the model is still answering.
+
+`/voice start` and `/voice stop` only start or only stop, for a page that holds the microphone by a tap. Given the same tap id (`/voice start 7`, `/voice stop 7`), a stop ends only a recording its tap started or joined, and one that arrives before its start makes that start do nothing. Letting go early never leaves the microphone open, and a late stop never cuts off the next recording.
+
+### Hands-free
+
+`/handsfree` keeps the microphone open. Every utterance is sent as a turn, and while zrb waits for a tool approval, what you say answers it:
 
 - "Yes", "yes please", "go ahead" approve.
 - Anything else denies, and what you said becomes the reason: "no, use pytest instead" tells the agent what to do. A hedge or a "no" anywhere ("yes, but wait", "okay, no") never approves.
-- An answer to a multiple-choice question picks the option you name, by its label or its number; for a question that takes several, name them all ("one and three", "cheese, olives").
+- An answer to a multiple-choice question picks the option you name, by its label or its number. For a question that takes several, name them all ("one and three", "cheese, olives").
 
-Set `ZRB_LLM_DICTATION_MODE=hands_free` to start every session this way. Set `ZRB_LLM_DICTATION_WAKE_WORDS` so that only utterances starting with a wake word count. Without one, anything the microphone hears becomes a turn, including a conversation in the room.
+Set `ZRB_LLM_DICTATION_MODE=hands_free` to start every session this way. Set `ZRB_LLM_DICTATION_WAKE_WORDS` so that only utterances starting with a wake word count; without one, anything the microphone hears becomes a turn, including a conversation in the room. By default zrb ignores the microphone while it is speaking, so its own voice is not taken as yours, and anything you say over it is lost.
 
-**In a place with other people talking.** Speech has to be louder than the room's own background, measured over the couple of seconds before it (`ZRB_LLM_DICTATION_NOISE_MARGIN`, 2), so the room's conversation does not open a turn of its own; a room that never falls quiet is measured at its own level, which is what lifts the bar over it. `ZRB_LLM_DICTATION_MIN_WORDS` (1) is the fewest words an ordinary utterance needs, so raising it makes one stray word not enough. With the `vosk` backend, `ZRB_LLM_DICTATION_VOSK_CONFIDENCE` drops a transcript whose words vosk heard too faintly on average. None of these tells a stranger's request from yours — only a wake word does, which is why it is the answer in a public place. In a room loud enough that zrb keeps hearing its own voice, `ZRB_LLM_DICTATION_BARGE_IN_HOLD=off` takes the stutter out of barge-in (see barge-in below).
+### In a place with other people talking
 
-Everything heard while zrb is silent measures as the room, your own voice included — nothing in the audio tells it from a room's. In a quiet room a long sentence with no breath in it can therefore hold the bar over your next words until a breath is heard. Set `ZRB_LLM_DICTATION_NOISE_MARGIN=0` if you would rather the room never lift the bar at all.
-
-By default zrb ignores the microphone while it is speaking, so its own voice is not taken as yours, and anything you say over it is lost.
+- **The bar is the room.** Speech has to be louder than the room's background, measured over the couple of seconds before it (`ZRB_LLM_DICTATION_NOISE_MARGIN`, 2), so the room's conversation does not open a turn of its own. A room that never falls quiet is measured at its own level, which is what lifts the bar over it.
+- **A stray word is not enough.** `ZRB_LLM_DICTATION_MIN_WORDS` (1) is the fewest words an ordinary utterance needs; raise it.
+- **Faint words are dropped.** With the `vosk` backend, `ZRB_LLM_DICTATION_VOSK_CONFIDENCE` drops a transcript whose words vosk heard too faintly on average.
+- **Only a wake word tells a stranger's request from yours**, which is why it is the answer in a public place.
+- **A loud room stutters barge-in.** In a room loud enough that zrb keeps hearing its own voice, `ZRB_LLM_DICTATION_BARGE_IN_HOLD=off` takes the stutter out (see [Talking over zrb](#talking-over-zrb-barge-in)).
+- **Your own voice lifts the bar too.** Everything heard while zrb is silent measures as the room, yours included. In a quiet room a long sentence with no breath in it can hold the bar over your next words until a breath is heard. Set `ZRB_LLM_DICTATION_NOISE_MARGIN=0` if you would rather the room never lift the bar at all.
 
 ### Talking over zrb (barge-in)
 
-With `ZRB_LLM_DICTATION_BARGE_IN_ENABLED=on`, the microphone keeps listening while zrb speaks. About a third of a second of speech over it (`ZRB_LLM_DICTATION_BARGE_IN_MIN_SPEECH`) pauses zrb at once. If what you said turns out to be words meant for zrb, it stops and the rest of that reply is not read; if not, zrb carries on where it paused. Words too brief to pause it (a crisp "stop") stop it as soon as they are transcribed. On speakers the microphone hears zrb too, so a room loud enough to keep crossing the bar is heard as a stutter of pauses and resumes; set `ZRB_LLM_DICTATION_BARGE_IN_HOLD=off` for barge-in without it — nothing is held on loudness, so zrb speaks on until the words are known to be meant for it, and a stop word or a wake word seen in the live transcript (`vosk` transcribes while you speak) stops it as soon as it is heard. Then:
+With `ZRB_LLM_DICTATION_BARGE_IN_ENABLED=on`, the microphone keeps listening while zrb speaks. About a third of a second of speech over it (`ZRB_LLM_DICTATION_BARGE_IN_MIN_SPEECH`) pauses zrb at once. If what you said turns out to be words meant for zrb, it stops and the rest of that reply is not read; if not, zrb carries on where it paused. Words too brief to pause it (a crisp "stop") stop it as soon as they are transcribed. On speakers the microphone hears zrb too, so a room loud enough to keep crossing the bar is heard as a stutter of pauses and resumes; set `ZRB_LLM_DICTATION_BARGE_IN_HOLD=off` for barge-in without it — nothing is held on loudness, so zrb speaks on until the words are known to be meant for it, and a stop word or a wake word seen in the live transcript (`vosk` transcribes while you speak) stops it as soon as it is heard.
 
 What zrb makes of the words is settled in this order, and a model is asked only at the end:
 
 | What you said | What happens |
-|---|---|
+| --- | --- |
 | A stop word alone ("stop", "wait", "hold on", "cancel", "never mind"; `ZRB_LLM_DICTATION_STOP_WORDS`), with fillers ("uh", "hey"), polite words ("please") and a sentence said twice ignored, so "stop please" and "wait wait" count | zrb goes quiet **and the turn is cancelled**, exactly as Esc does. The words are sent nowhere |
 | A hush word alone ("okay", "got it", "I got it", "enough"; `ZRB_LLM_DICTATION_HUSH_WORDS`) | zrb goes quiet, **the turn goes on**, and the words are sent nowhere: you understood, nothing more |
 | A stop word first, then more ("hold on, use postgres") | The turn is cancelled and your words are sent as a new message |
@@ -109,10 +126,12 @@ That is why the same "stop" sometimes cancels and sometimes only hushes: the fir
 
 With wake words, zrb stops only once it has heard one. Talk in the room holds its voice like anything else heard over it, on loudness alone, and the words give that hold back when they turn out not to be the user's.
 
+#### zrb's own voice
+
 **zrb's own voice.** On speakers the microphone hears zrb too. The operating system can take it out ([Hearing zrb in what you say](#hearing-zrb-in-what-you-say)); zrb does not subtract it itself, since what an echo canceller leaves on laptop speakers, transcribed, would become turns zrb answers itself. Either way, what hands-free hears has to pass the checks below before it reaches the model. None of them compares the words heard against what zrb was saying, so a word of zrb's own reply, loud enough to clear the bar, can still open a turn — keep the volume down, or wear headphones. On-demand keeps every word and stops at the first pause: its transcript is submitted like typed text, so a pause mid-sentence queues what it heard and the rest arrives as a follow-up, and `↑` recalls the queued message to fix a misheard word.
 
 | Check | What it keeps out | Setting |
-|---|---|---|
+| --- | --- | --- |
 | Louder than zrb: speech over zrb must be several times louder than zrb's voice reaches the microphone (measured as it speaks, so it follows the volume and the room) | zrb's voice and room noise starting an utterance at all | `ZRB_LLM_DICTATION_BARGE_IN_MARGIN` (3) |
 | Not the transcriber guessing, in anything heard hands-free: Whisper's own scores for a segment that is likely silence or repeating itself, phrases Whisper writes for silence ("Thank you for watching."), and one phrase over and over ("and this and this") | Words made up from noise | — |
 | At least two words over zrb, or (with barge-in on) while a turn runs, unless a stop word or an answer to the prompt being asked | One-word leftovers ("sleep", "well") | `ZRB_LLM_DICTATION_BARGE_IN_MIN_WORDS` (2) |
@@ -124,7 +143,7 @@ On headphones the microphone hears no zrb, so the bar stays at `ZRB_LLM_DICTATIO
 The checks above decide whether what was heard reaches zrb; they cannot clean it. When you talk over zrb on speakers, your words and zrb's arrive in the same audio, and the transcript mixes them: "remind me to call my sister" comes back as "remind me to call it will be sunny in the morning". Echo cancellation takes zrb's voice out of the microphone before anything is transcribed. Each platform has its own, and headphones need none.
 
 | Platform | Echo cancellation | What to do |
-|---|---|---|
+| --- | --- | --- |
 | macOS | The system's voice processing (what calls use), which an app has to ask for | `ZRB_LLM_DICTATION_ECHO_CANCEL_ENABLED=on`, already on under `ZRB_LLM_VOICE=conversation` |
 | Linux | PulseAudio's or PipeWire's echo-cancel module, the WebRTC canceller browsers use. Off on most distributions | Load it, below. Nothing in zrb changes |
 | Windows | Many laptops' audio drivers cancel echo for every recording | Usually nothing; if zrb's words show up in yours, use headphones |
@@ -160,12 +179,14 @@ The canceller removes only what it played, so zrb's voice must reach the speaker
 - Leave `ZRB_LLM_DICTATION_DEVICE` empty, or name `ec_source` (or `pulse`); a `hw:` device skips the canceller.
 - zrb plays through the default speakers itself with `zrb[voice]`. Without it, a player program plays the speech, and `aplay` on a system whose ALSA default is not routed through PulseAudio or PipeWire skips the canceller.
 
-**Transcribing while you speak.** vosk transcribes an utterance as you say it, and the status bar shows the last words heard. Once you pause for half a second (`ZRB_LLM_DICTATION_MIN_SILENCE`) once words have been heard, the utterance ends. The other backends transcribe the whole utterance after it ends and always wait the full second.
+### What the microphone is doing
+
+vosk transcribes an utterance as you say it, and the status bar shows the last words heard. Once you pause for half a second (`ZRB_LLM_DICTATION_MIN_SILENCE`) after words have been heard, the utterance ends. The other backends transcribe the whole utterance after it ends and always wait the full second.
 
 A line above the status bar shows what the microphone is doing, while hands-free is on:
 
 | Badge | Meaning |
-|---|---|
+| --- | --- |
 | `🎤 listening` | Waiting for you to speak |
 | `👂 hearing you…` | You are speaking |
 | `👂 …run the tests` | The last words heard so far (vosk) |
@@ -181,7 +202,9 @@ A line above the status bar shows what the microphone is doing, while hands-free
 
 On-demand shows `🔴 recording…` and `📝 transcribing…` the same way.
 
-Available transcribers (each downloads its model once and reads from local cache afterward, showing `✅ <name> ready` or `❗ <name> failed to load`):
+### Choosing a transcriber
+
+Each downloads its model once and reads from local cache afterward, showing `✅ <name> ready` or `❗ <name> failed to load`:
 
 - **`vosk` (default, offline):** Transcribes live while you speak, but mangles technical terms.
 - **Local Pipecat services (offline, see [installs below](#your-own-backend)):** `whisper` (Faster-Whisper, multilingual, sized via `ZRB_LLM_DICTATION_STT_MODEL`: `tiny`, `base`, `small`, `medium`, `large-v3`), `moonshine` (lightest, CPU-only), and `funasr` (strongest on Chinese).
@@ -194,46 +217,107 @@ Speech starts off. Turn it on with `ZRB_LLM_SPEECH_ENABLED=on`, or with `/speech
 
 - the reply (not a sub-agent's), a sentence at a time,
 - a tool call that starts after a silence, so a long one is not silent,
-- "I need to write a file /tmp/a.py. I need your approval." when a tool waits for approval — not read if you answer first, and cut off if you answer while it is being read,
+- "I need to write a file /tmp/a.py. I need your approval." when a tool waits for approval: not read if you answer first, and cut off if you answer while it is being read,
 - a question the agent asks you.
 
-**Speaking when it is complete.** While speech is on, the agent answers with three fields — `spoken` for the ear, `body` for the screen, and `emotion` for the voice's tone. Code, tables and links stay in `body` and are never read. Detail can never be read aloud by mistake, because it is a separate field, not text marked inside the reply. The line is said a sentence at a time once the turn ends, so the caption steps with the voice rather than holding the reply whole; first audio still waits for the answer, because the line lives in the call's arguments and never streams as text. What the model writes while it works — "Let me check the tests first." — is prose, and is held until the tool call it introduces starts: a response is spoken only once it is known to be kept, so a draft the turn rejects is not heard once per attempt, and a prose answer is read once, at the end, as its opening.
+### Speaking when it is complete
 
-The screen keeps both halves: the reply is drawn as the spoken line in a blockquote, a rule, then `body` — so what was heard is still there to read back, and the transcript, `/save` and replay carry the same shape.
+While speech is on, the agent answers with three fields: `spoken` for the ear, `body` for the screen, and `emotion` for the voice's tone. Code, tables and links stay in `body` and are never read. Detail can never be read aloud by mistake, because it is a separate field, not text marked inside the reply.
 
-A model that keeps answering in prose instead of the three fields is asked again, up to `ZRB_LLM_TOOL_MAX_RETRIES` times. If it still never takes the shape, what it wrote in its last response is kept as the turn's answer and nothing is read aloud: the screen is not left with an error where the answer already was, and planning written while failing to answer is never said in the reply's voice.
+- The line is said a sentence at a time once the turn ends, so the caption steps with the voice rather than holding the reply whole. First audio still waits for the answer, because the line lives in the call's arguments and never streams as text.
+- What the model writes while it works ("Let me check the tests first.") is prose, and is held until the tool call it introduces starts. A response is spoken only once it is known to be kept, so a draft the turn rejects is not heard once per attempt, and a prose answer is read once, at the end, as its opening.
+- The screen keeps both halves: the reply is drawn as the spoken line in a blockquote, a rule, then `body`. What was heard is still there to read back, and the transcript, `/save` and replay carry the same shape.
+- A model that keeps answering in prose instead of the three fields is asked again, up to `ZRB_LLM_TOOL_MAX_RETRIES` times. If it still never takes the shape, what it wrote in its last response is kept as the turn's answer and nothing is read aloud. The screen is not left with an error where the answer already was, and planning written while failing to answer is never said in the reply's voice.
+- With speech off, the agent keeps the ordinary text answer and streams as before: this shape is the voice mode, not the chat mode.
+- With `ZRB_LLM_SPEECH_STREAM=off`, nothing is said before the turn ends: a line written before a tool call is not read at all, and the reply is read once.
+- While speech is on, the model is told its reply is heard, so it opens with the answer in a sentence or two and puts code and detail after it.
+- Switching speech off with `/speech` drops whatever has not been said yet.
 
-With speech off, the agent keeps the ordinary text answer and streams as before: this shape is the voice mode, not the chat mode.
+### Saying what it is doing
 
-With `ZRB_LLM_SPEECH_STREAM=off`, nothing is said before the turn ends: a line written before a tool call is not read at all, and the reply is read once. A structured reply's line always waits for the end — it is said a sentence at a time then.
+A tool call that starts after 8 seconds of silence (`ZRB_LLM_SPEECH_PROGRESS_INTERVAL`) is announced: "Running a command.", "Searching the code." Nothing is announced while zrb is speaking, and an announcement still waiting when its tool finishes is dropped. Take `progress` out of `ZRB_LLM_SPEECH_EVENTS` to turn it off.
 
-**Saying what it is doing.** A tool call that starts after 8 seconds of silence (`ZRB_LLM_SPEECH_PROGRESS_INTERVAL`) is announced: "Running a command.", "Searching the code." Nothing is announced while zrb is speaking, and an announcement still waiting when its tool finishes is dropped. Take `progress` out of `ZRB_LLM_SPEECH_EVENTS` to turn it off.
+### How it sounds
 
-While speech is on, the model is told its reply is heard, so it opens with the answer in a sentence or two and puts code and detail after it.
+- **Cloud voices.** The `openai` and `gemini` voices take a direction in plain words, `ZRB_LLM_SPEECH_STYLE`. By default it asks for a capable colleague talking you through the work: warm, clear, conversational, engaged but not theatrical. Change it to taste ("brisk and matter-of-fact", "calm and slow") or set it empty for the voice's default manner. The direction is never read aloud.
+- **Local engines** (`say`, `espeak-ng`, Termux) ignore the style; `ZRB_LLM_SPEECH_RATE` and the voice are what you can change.
+- **Streaming start.** The `openai` backend starts playing as the audio arrives, through a player that reads standard input (`paplay`, `aplay` or `ffplay`), so a long reply starts as soon as a short one does. With `ZRB_LLM_SPEECH_WAV_PLAYER` set, or only `afplay`, it waits for the whole file.
+- **Local neural voices.** Three run through Pipecat, each needing the package it ships in ([the installs](#your-own-backend)). `ZRB_LLM_SPEECH_BACKEND=piper` is the lightest and has the widest voice catalogue, `kokoro` is a fixed list of neural voices rather than a catalogue, and `pocket` clones a voice from a sample or a `.wav` you name. Their model downloads on first use and runs offline afterwards, and a service whose package is missing says which package to install instead of failing on a module import.
 
-Switching speech off with `/speech` drops whatever has not been said yet.
+### Sessions and hooks
 
-**How it sounds.** The `openai` and `gemini` voices take a direction in plain words, `ZRB_LLM_SPEECH_STYLE`. By default it asks for a capable colleague talking you through the work: warm, clear, conversational, engaged but not theatrical. Change it to taste ("brisk and matter-of-fact", "calm and slow") or set it empty for the voice's default manner. The direction is never read aloud. The local engines (`say`, `espeak-ng`, Termux) ignore it; their `ZRB_LLM_SPEECH_RATE` and voice are what you can change.
-
-The `openai` backend starts playing as the audio arrives, through a player that reads standard input (`paplay`, `aplay` or `ffplay`), so a long reply starts as soon as a short one does. With `ZRB_LLM_SPEECH_WAV_PLAYER` set, or only `afplay`, it waits for the whole file.
-
-Three local voices run through Pipecat, each needing the package it ships in ([the installs](#your-own-backend)): `ZRB_LLM_SPEECH_BACKEND=piper` is the lightest and has the widest voice catalogue, `kokoro` is a fixed list of neural voices rather than a catalogue, and `pocket` is the one that clones a voice from a sample or a `.wav` you name. Their model downloads on first use and runs offline afterwards, and a service whose package is missing says which package to install instead of failing on a module import.
-
-Each chat session gets its own speaker, microphone and hands-free flag, so one session switching speech off does not silence the next. Two zrb processes still take turns rather than talk over each other, through a lock file that a session claims while it is speaking and releases when it is closed.
-
-Speech rides on the hook subsystem, so it needs hooks on: with `ZRB_HOOKS_ENABLED=off` nothing is spoken, and enabling speech says so. Each session's speaker, microphone and hooks are closed when that session ends — on exit in the terminal, on removal in the web chat — so a long-lived server does not accumulate them.
+- Each chat session gets its own speaker, microphone and hands-free flag, so one session switching speech off does not silence the next.
+- Two zrb processes still take turns rather than talk over each other, through a lock file that a session claims while it is speaking and releases when it is closed.
+- Speech rides on the [hook subsystem](hooks.md), so it needs hooks on: with `ZRB_HOOKS_ENABLED=off` nothing is spoken, and enabling speech says so.
+- Each session's speaker, microphone and hooks are closed when that session ends (on exit in the terminal, on removal in the web chat), so a long-lived server does not accumulate them.
 
 ## Talking with zrb
 
-`/speech` and `/handsfree` together make a voice conversation: you speak, and zrb answers aloud as it writes. To start every session that way:
+`/speech` and `/handsfree` together make a voice conversation: you speak, and zrb answers aloud as it writes. The `ZRB_LLM_VOICE` preset switches them on together:
+
+- **`conversation`**: replies read aloud, hands-free listening and barge-in. The default barge-in hold stays on, so zrb pauses quickly while it determines whether the sound was an interruption or its own voice.
+- **`turns`**: zrb and you take turns. Speech is on and dictation stays hands-free, but the microphone is deaf while zrb speaks.
+- **`speak`**: replies are read aloud, and you start each recording with `/voice`.
+
+```bash
+ZRB_LLM_VOICE=conversation zrb llm chat
+```
+
+Or set the pieces yourself:
 
 ```bash
 ZRB_LLM_SPEECH_ENABLED=on ZRB_LLM_DICTATION_MODE=hands_free zrb llm chat
 ```
 
-Add `ZRB_LLM_DICTATION_BARGE_IN_ENABLED=on` to talk over it, on speakers or headphones (see barge-in under [Dictation](#dictation)).
+Add `ZRB_LLM_DICTATION_BARGE_IN_ENABLED=on` to talk over it, on speakers or headphones (see [Talking over zrb](#talking-over-zrb-barge-in)). For the quickest replies, use vosk for dictation (it transcribes while you speak and ends an utterance half a second after you finish) and a fast model. Each part's delay can be tuned with the variables above.
 
-For the quickest replies, use vosk for dictation (it transcribes while you speak and ends an utterance half a second after you finish) and a fast model. Each part's delay can be tuned with the variables above.
+### Recipe: a fully local conversation
+
+A hands-free conversation on a noisy room microphone: Moonshine transcribes each finished utterance, Piper speaks locally, and barge-in stays possible without pausing speech on every loud sound.
+
+
+```bash
+pip install 'zrb[voice]'
+pip install 'pipecat-ai[moonshine]' 'pipecat-ai[piper]'
+
+ZRB_LLM_VOICE=conversation \
+ZRB_LLM_DICTATION_BARGE_IN_HOLD=off \
+ZRB_LLM_DICTATION_BACKEND=moonshine \
+ZRB_LLM_DICTATION_STT_MODEL=medium-streaming \
+ZRB_LLM_SPEECH_BACKEND=piper \
+ZRB_LLM_SPEECH_VOICE=en_US-kristin-medium \
+ZRB_LLM_DICTATION_WAKE_WORDS='hi,hai,hey,hei,嗨' \
+zrb llm chat
+```
+
+What each important setting does:
+
+| Setting | Why it is here |
+| --- | --- |
+| `ZRB_LLM_VOICE=conversation` | Enables speech, hands-free dictation, and barge-in as a preset |
+| `ZRB_LLM_DICTATION_BARGE_IN_HOLD=off` | Keeps barge-in without pausing speech whenever loud audio crosses the bar. A stop word or wake word stops zrb once the utterance is transcribed; it lands while you are still speaking only with `vosk` |
+| `ZRB_LLM_DICTATION_BACKEND=moonshine` | Uses a local Pipecat speech-to-text service, which transcribes a finished utterance |
+| `ZRB_LLM_DICTATION_STT_MODEL=medium-streaming` | Selects the Moonshine model variant to run |
+| `ZRB_LLM_SPEECH_BACKEND=piper` | Uses local text-to-speech instead of a cloud voice |
+| `ZRB_LLM_SPEECH_VOICE=en_US-kristin-medium` | Selects the Piper voice |
+| `ZRB_LLM_DICTATION_WAKE_WORDS=...` | Limits hands-free turns to utterances beginning with one of the configured spellings |
+
+**Live interruption needs `vosk`.** Moonshine, like the other Pipecat services and the cloud backends, transcribes the utterance after you stop speaking, so a stop word or a wake word takes effect only then. The barge-in it triggers still works, just a beat later. `vosk` is the only built-in backend that transcribes while you speak, so switch `ZRB_LLM_DICTATION_BACKEND` to `vosk` when a stop word must land the moment it is said. `ZRB_LLM_DICTATION_BARGE_IN_ENABLED=on` is not needed here because `conversation` already enables it.
+
+### Recipe: a noisy room with cloud transcription
+
+Keep local playback but use a hosted transcription backend when accuracy matters more than an offline setup:
+
+```bash
+ZRB_LLM_VOICE=conversation \
+ZRB_LLM_DICTATION_BARGE_IN_HOLD=off \
+ZRB_LLM_DICTATION_BACKEND=openai \
+ZRB_LLM_DICTATION_OPENAI_MODEL=gpt-4o-transcribe \
+ZRB_LLM_SPEECH_BACKEND=piper \
+zrb llm chat
+```
+
+Add `ZRB_LLM_DICTATION_WAKE_WORDS` in a shared room, and a language hint with `ZRB_LLM_DICTATION_LANGUAGE` when the transcription service supports it. [`examples/voice-interaction`](../../examples/voice-interaction/README.md) compares the backends on one clip.
 
 ## Emotion
 
@@ -256,9 +340,9 @@ CFG.LLM_SPEECH_ENABLED = True
 CFG.LLM_DICTATION_WAKE_WORDS = ["hey zed"]
 ```
 
-You can also set environment variables (`os.environ`), but direct assignment to `CFG` is cleaner and ensures the values are serialized correctly. Settings are read when the session starts, so changes after `import zrb` still apply.
+Direct assignment to `CFG` is cleaner than setting `os.environ` and ensures the values are serialized correctly. Settings are read when the session starts, so changes after `import zrb` still apply.
 
-**Everything is a setting.** Every word zrb listens for and every phrase it says, apart from the status-bar badges, is a variable in [LLM configuration § Voice and Camera](../configuration/llm-voice-camera.md#voice-and-camera):
+**Everything is a setting.** Every word zrb listens for and every phrase it says, apart from the status-bar badges, is a variable in [LLM Voice and Camera configuration](../configuration/llm-voice-camera.md#voice-and-camera):
 
 - **Words it listens for:** wake words, approve and deny words, stop words, and the polite words a yes or a no may carry. The defaults are English; set them for your language.
 - **What it says:** the approval request and each tool's action in it, every progress line and the tools it keeps quiet about, the question notice, and the note after a cut reply. The two per-tool tables are JSON objects of tool-name patterns (`{"Read": "Membaca berkas.", "*": "Memakai {tool}."}`).
@@ -267,21 +351,12 @@ You can also set environment variables (`os.environ`), but direct assignment to 
 
 ## Your own backend
 
-Each feature takes a backend name or an object implementing its interface:
-
-| Feature | Interface | Built-in names |
-|---|---|---|
-| Camera | `zrb.llm.presentation.camera.AnyCameraBackend` — `async capture(device) -> bytes \| None` | `auto`, `termux`, `ffmpeg`, `remote` |
-| Screenshot | `zrb.llm.presentation.screenshot.AnyScreenshotBackend` — `async capture(display) -> bytes \| None` (PNG or JPEG) | `auto`, `pillow`, `screencapture`, `powershell`, `powershell.exe`, `grim`, `gnome-screenshot`, `spectacle`, `scrot`, `import` |
-| Dictation | `zrb.llm.presentation.dictation.AnyDictationBackend` — `async transcribe(audio) -> str`; optionally `async create_stream() -> AnyTranscriptionStream \| None` | `vosk`, `openai`, `google`, `multimodal`, `sensevoice`, and the local Pipecat services `whisper`, `moonshine`, `funasr` |
-| Speech | `zrb.llm.presentation.speech.AnySpeechBackend` — `create_utterance(text) -> Utterance`; optionally `create_audio(text) -> SpeechAudio \| None` | `auto`, `termux`, `say`, `espeak-ng`, `openai`, `gemini`, and the local Pipecat services `kokoro`, `piper`, `pocket` |
-
-If a custom speech backend fails, zrb falls back to the local engine (`termux`, `say`, or `espeak-ng`). Audio passed to `transcribe` is 16 kHz mono 16-bit PCM (`zrb.llm.presentation.dictation.backend.wav.pcm16_to_wav_bytes` wraps it as WAV).
+Each feature takes a backend name or an object implementing its interface. The built-in names and the interface contracts are in [Programming the Voice → Backend interfaces](programming-the-voice.md#backend-interfaces). The Python extension points (your own speech backend, a registered Pipecat service, a page transport) are in [Programming the Voice](programming-the-voice.md).
 
 **The local Pipecat services.** `whisper`, `moonshine`, `funasr`, `kokoro`, `piper` and `pocket` run their model on your machine. The `zrb[voice]` extra brings Pipecat itself but none of their model packages, and each is a Pipecat extra of its own:
 
 | Name | Named by | Install |
-|---|---|---|
+| --- | --- | --- |
 | `whisper` | `ZRB_LLM_DICTATION_BACKEND` | `pip install 'pipecat-ai[whisper]'` |
 | `moonshine` | `ZRB_LLM_DICTATION_BACKEND` | `pip install 'pipecat-ai[moonshine]'` |
 | `funasr` | `ZRB_LLM_DICTATION_BACKEND` | `pip install 'pipecat-ai[funasr]'`, and PyTorch |
@@ -291,10 +366,24 @@ If a custom speech backend fails, zrb falls back to the local engine (`termux`, 
 
 Each model downloads once on first use and runs offline afterwards. `piper` carries wheels for Linux on glibc 2.17 and newer, both macOS architectures, and Windows; `moonshine` has no x86-64 macOS wheel; and none of the six ships a native-Termux wheel, so Termux keeps `vosk` for dictation and `termux`/`say`/`espeak-ng` for speech. `kokoro` cannot be installed on Python 3.14 at all (`kokoro-onnx` declares `requires_python <3.14`), so use `piper` or `pocket` there.
 
-**Extending in Python.** For worked Python examples — implementing `AnySpeechBackend`, registering custom Pipecat STT/TTS services (`stt_manager`/`tts_manager`), plugging in a custom page transport (`AnyPageTransport` / `use_page_transport`), or attaching voice and camera features to your own `LLMChatTask` — see **[Programming the Voice](programming-the-voice.md)**.
-
 ## On your own chat task
 
-A custom `LLMChatTask` gets none of these features until it calls `enable_camera`, `enable_screenshot`, `enable_dictation`, or `enable_speech` (`enable_speech` also works on `LLMTask` to speak its final reply). See [Programming the Voice → Attach voice to your own chat task](programming-the-voice.md#attach-voice-to-your-own-chat-task) for a full example, and [LLMChatTask → Triggers & Custom Commands](llmchat-task-reference.md#triggers--custom-commands) for the underlying extension points (`append_custom_command`, `append_trigger`, `append_hook_factory`, `append_stream_observer`).
+A custom `LLMChatTask` gets none of these features until it calls `enable_camera`, `enable_screenshot`, `enable_dictation` or `enable_speech` (`enable_speech` also works on `LLMTask` to speak its final reply). The full example is [Programming the Voice → Attach voice to your own chat task](programming-the-voice.md#attach-voice-to-your-own-chat-task). The underlying extension points (`append_custom_command`, `append_trigger`, `append_hook_factory`, `append_stream_observer`) are in [LLMChatTask → Triggers & Custom Commands](llmchat-task-reference.md#triggers--custom-commands).
+
+## Related
+
+- [Voice & Photo Troubleshooting](voice-troubleshooting.md): fixes for microphone, camera and audio problems by platform
+- [Programming the Voice](programming-the-voice.md): change the words zrb says and hears, write a backend, attach voice to your own task
+- [LLM Voice and Camera configuration](../configuration/llm-voice-camera.md): every voice and camera setting
+- [Chat](chat.md): the chat commands, including `/voice`, `/speech` and `/photo`
+- [Hooks](hooks.md): speech rides on hooks, and the `Emotion` event drives an avatar
+- [Approval](approval.md): what is read aloud for an approval, and `auto_approve("TakePhoto")`
+- [`examples/voice-interaction`](../../examples/voice-interaction/README.md): compare transcribers and test the microphone
+- [Plugins](plugins.md): `zrb.plugin.media` exports the speech and camera backends
+- [Custom UI](custom-ui.md): a UI shows the voice badges and carries input provenance
+- [Models](models.md): choose a model, provider or gateway
+- [Recipes](recipes.md): common changes to `zrb llm chat`, each in a few lines
+
+---
 
 🔖 [Documentation Home](../README.md) > [Agent](README.md) > Voice and Camera

@@ -2,9 +2,9 @@
 
 # Programming the Prompt
 
-Both `LLMTask` and `LLMChatTask` are "just" tasks, and everything the model reads is a value you supply — a string, a template, a Python callable, or a fully composed `PromptManager`. This page walks the **ladder**, from the one-liner you reach for 90% of the time up to a model-adaptive, multi-section prompt assembled at runtime.
+Everything the model reads is a value you supply: a string, a template, a Python callable, or a fully composed `PromptManager`. This page walks the **ladder**, from the one-liner you reach for most of the time up to a model-adaptive, multi-section prompt assembled at runtime. Climb only as far as your problem requires; each rung builds on the one below.
 
-Climb only as far as your problem requires; each rung builds on the one below.
+To change the built-in chat's persona or add an instruction without writing a task, see [Recipes](recipes.md#replace-the-persona).
 
 ---
 
@@ -19,7 +19,7 @@ Climb only as far as your problem requires; each rung builds on the one below.
 - [Rung 5 — composing sections with `PromptManager`](#rung-5--composing-sections-with-promptmanager)
 - [Rung 6 — sections that reflect live state](#rung-6--sections-that-reflect-live-state)
 - [Rung 7 — file-backed sections and profiles](#rung-7--file-backed-sections-and-profiles)
-- [See also](#see-also)
+- [Related](#related)
 
 ---
 
@@ -78,26 +78,24 @@ cli.add_task(
 
 Three sources are almost always what you want:
 
-- `{ctx.xcom['task-name'].pop()}` — an **upstream task's output** (see [XCom Deep Dive](../tasks/_merge-xcom-deep-dive.md)).
+- `{ctx.xcom['task-name'].pop()}` — an **upstream task's output** (see [Context and XCom](../tasks/context-and-xcom.md)).
 - `{ctx.input.some_input}` — a **declared CLI input**.
 - `{ctx.env.SOME_VAR}` — an **environment variable**.
 
-This is the tool-free way to hand the model everything it needs to decide. A `CmdTask` runs a command; its stdout stringifies straight into the prompt (a `CmdResult`'s `str()` is its `output`), and the LLM reasons over it — no custom tool required:
+This is the tool-free way to hand the model everything it needs to decide. A `CmdTask` runs a command, its stdout stringifies straight into the prompt (a `CmdResult`'s `str()` is its `output`), and the LLM reasons over it, with no custom tool:
 
 ```python
 from zrb import cli, CmdTask, LLMTask, Tpl
 
-# 1. A deterministic command produces context. Its output lands in XCom.
 diff = cli.add_task(CmdTask(name="collect-diff", cmd="git diff --staged"))
 
-# 2. The LLM reads that output straight from the template and decides.
 review = cli.add_task(
     LLMTask(
         name="review",
         upstream=[diff],  # guarantees `collect-diff` has run first
         message=Tpl(
-            "You are a code reviewer. Review the staged diff below and reply "
-            "with a bulleted list of concerns, or 'LGTM' if there are none.\n\n"
+            "Review the staged diff below and reply with a bulleted list of "
+            "concerns, or 'LGTM' if there are none.\n\n"
             "{ctx.xcom['collect-diff'].pop()}"
         ),
     )
@@ -106,7 +104,7 @@ review = cli.add_task(
 diff >> review
 ```
 
-`review`'s answer is itself pushed to XCom under `review`, so a downstream task consumes it exactly the same way — `fetch → reason → act`, with the LLM as the middle node. See [the pipeline-node pattern](llm-tasks.md#the-agent-as-a-pipeline-node) for the full three-step shape.
+`review`'s answer is itself pushed to XCom under `review`, so a downstream task consumes it the same way: fetch, reason, act, with the LLM as the middle node. The full three-step shape is in [Programming the Agent → The agent as a pipeline node](llm-tasks.md#the-agent-as-a-pipeline-node).
 
 > **Literal braces need nothing.** A prompt containing a code sample or a JSON blob is safe as a plain string — it is never rendered. Only reach for `Tpl` when you actually want substitution, and note that a `Tpl` is all-or-nothing: a template that interpolates *and* contains literal braces wants Rung 3's callable instead.
 
@@ -205,6 +203,8 @@ Three things are **not** sections:
 - **Per-tool rules** live in each tool's docstring, which pydantic-ai ships with the schema on every request.
 - **Volatile per-turn state** (time, git status, todos, worktree, interactivity) is injected into the latest user turn as a `<live-context>` block, so the cached system prompt stays byte-stable.
 
+**Project instruction files.** `project_context` inlines the `AGENTS.md`, `CLAUDE.md` or `GEMINI.md` nearest your working directory first, then broader ones, within a byte budget. A file that does not fit is listed by path instead. A file that only points at another (`CLAUDE.md` holding `@AGENTS.md`) is listed as a pointer. `README.md` is listed, never inlined. Files in your home directory are shown as user-level guidance. The budget and the on/off switch are in [LLM prompt settings](../configuration/llm-prompts.md).
+
 A `PromptManager` lets you control that assembly. Two independent levers:
 
 - **`prompts=[...]`** — extra content appended after the built-ins. This is exactly what `system_prompt` populates when you pass no `prompt_manager`.
@@ -229,7 +229,7 @@ cli.add_task(LLMChatTask(name="lean-chat", prompt_manager=pm))
 
 You can also set the order without touching code, via the `ZRB_LLM_INCLUDE_SECTIONS` env var (comma-separated, order-sensitive; see [LLM Configuration → Prompt Component Configuration](../configuration/llm-prompts.md#prompt-component-configuration)). A *new* name in `include_sections` resolves to nothing — it is ignored with a logged warning.
 
-**Task scope vs. registry scope.** Each task exposes its manager as `task.prompt_manager`. The same API exists at registry scope: `prompt_registry.set_prompts` / `append_prompt` in `zrb_init.py` changes the default **every** task starts from (`PromptManager(prompts=None)` defers there); giving a task its own `PromptManager(prompts=...)`, or mutating `task.prompt_manager`, overrides just that task. Each layer's append/remove ops stack on the one below — see [LLM Component Collections](component-registries.md).
+**Task scope vs. registry scope.** Each task exposes its manager as `task.prompt_manager`. The same API exists at registry scope: `prompt_registry.set_prompts` / `append_prompt` in `zrb_init.py` changes the default **every** task starts from (`PromptManager(prompts=None)` defers there); giving a task its own `PromptManager(prompts=...)`, or mutating `task.prompt_manager`, overrides just that task. Each layer's append/remove ops stack on the one below — see [LLM Component Registries](component-registries.md).
 
 ## Rung 6 — sections that reflect live state
 
@@ -303,13 +303,23 @@ See [Prompts](../architecture/2-extension-surface/prompts.md) for the design, an
 
 ---
 
-## See also
+## Related
 
-- [Programming the Agent](llm-tasks.md) — the full map: tools, hooks, dynamic prompts, history processors, agent-as-pipeline-node
-- [XCom Deep Dive](../tasks/_merge-xcom-deep-dive.md) — how task outputs flow into `{ctx.xcom[...]}`
-- [LLMChatTask API Reference](llmchat-task-reference.md) — the full constructor and builder API
-- [LLM Assistant & AI Tasks](chat.md) — TUI, `LLMTask`/`LLMChatTask` usage
-- [Extending the LLM](tools.md) — tools, sub-agents, context management
-- [Prompts](../architecture/2-extension-surface/prompts.md) — section resolution, profiles and the auto ladder
+- [Programming the Agent](llm-tasks.md): the map of everything you can change from Python, and the agent as a pipeline node
+- [Context and XCom](../tasks/context-and-xcom.md): how task outputs flow into `{ctx.xcom[...]}`
+- [LLMTask API Reference](llm-task-reference.md) and [LLMChatTask API Reference](llmchat-task-reference.md): constructor parameters and builder methods
+- [Chat](chat.md): the chat you are prompting, and `--profile`
+- [Recipes](recipes.md): replace the persona or append an instruction, as tested snippets
+- [LLM System Prompts configuration](../configuration/llm-prompts.md): the override chain, overridable names and `ZRB_LLM_INCLUDE_SECTIONS`
+- [LLM Component Registries](component-registries.md): `prompt_registry` and the `ZRB_LLM_PROMPT` twin
+- [Tools](tools.md#telling-the-llm-how-to-use-a-tool): per-tool guidance belongs in the docstring, cross-cutting rules in the prompt
+- [Models](models.md): the model class that `auto` reads to pick a profile
+- [Prompts architecture](../architecture/2-extension-surface/prompts.md): section resolution, profiles and the `auto` ladder
+- Runnable example: [`examples/live-context`](../../examples/live-context)
+- [Choosing Between Agent Harnesses](harness-comparison.md): how zrb's prompt granularity compares with other agents
+- [Built-in hooks](built-in-hooks.md): the hooks zrb ships and the settings that tune them
+- [Claude Code compatibility](claude-compatibility.md): which Claude Code files zrb reads, and the differences
+
+---
 
 🔖 [Documentation Home](../README.md) > [Agent](README.md) > Programming the Prompt

@@ -1,10 +1,8 @@
-🔖 [Documentation Home](../README.md) > [Contributing](./) > Maintainer Guide
+🔖 [Documentation Home](../README.md) > [Contributing](README.md) > Maintainer Guide
 
 # Maintainer Guide
 
-For developers who contribute to or maintain Zrb itself: environment, tests, doc style and the conventions that keep the gate green. Changelog and publishing are in [Releasing](releasing.md); import and profile measurement is in [Performance](performance.md); agent quality is in [Evaluating the Agent](evaluating-the-agent.md). Deep internals (context propagation, history sanitization) live in the technical specs linked below.
-
----
+How to work on zrb itself: set up the environment, run the tests and the gate, submit a change, and write tests that stay fast and deterministic. For the rules the gate enforces, see [Coding Conventions](coding-conventions.md) and [Framework Conventions](framework-conventions.md).
 
 ## Table of Contents
 
@@ -16,14 +14,9 @@ For developers who contribute to or maintain Zrb itself: environment, tests, doc
 - [Testing Strategies](#testing-strategies)
   - [Process-wide state and pytest-xdist](#process-wide-state-and-pytest-xdist)
   - [Fast and non-flaky tests](#fast-and-non-flaky-tests)
-- [Architecture & Philosophy](#architecture--philosophy)
-- [Context Propagation Internals](#context-propagation-internals)
-- [LLM History Sanitization Layer](#llm-history-sanitization-layer)
-- [Where the rest lives](#where-the-rest-lives)
+- [Related](#related)
 
-> 💡 **First time tracing a chat request?** Start with [LLM Chat Request Lifecycle](../architecture/chat-request-tour.md), which walks `zrb llm chat "..."` from CLI to UI streaming with file paths at each step. This guide goes deeper on individual internals.
-
----
+First time tracing a chat request? Start with the [Chat Request Tour](../architecture/chat-request-tour.md), which walks `zrb llm chat "..."` from the CLI to UI streaming with a file path at each step.
 
 ## Getting Started
 
@@ -92,15 +85,7 @@ The architecture tests are ordinary pytest files; each one's docstring states th
 
 ## Writing Docs
 
-Prose is one line per paragraph, with no wrapping at a fixed column. Markdown renders both forms identically, so this costs nothing at read time, and it makes an edit visible: a one-word change is a one-line diff instead of a re-wrapped ten-line block.
-
-- Write a paragraph, and a list item, as a single line; let the editor scroll.
-- Leave anything whose layout carries meaning exactly as it is: fenced blocks (diagrams, code, tables drawn in characters), markdown tables, headings, blockquotes, frontmatter, and a line ending in two spaces, which is a hard break the author asked for.
-- Review such a change with `git diff -w`, which shows text only. Reflowing joins nothing but whitespace between words, so the word sequence, the blank lines and every fenced block stay identical — that is the property to check, not the line count.
-
-Nothing enforces this. There is no reflow script and no CI gate, because a correct one is a Markdown block parser and the failures that come with getting it wrong are worse than a wrapped paragraph; the guard is a review comment. `docs/` was reflowed once so the tree starts from a consistent baseline.
-
-Two places stay out of scope, deliberately. `src/zrb/llm/contracts/shared/markdown/` is model-facing prompt text: its wording is pinned by ADR-0050 and its bytes are part of the cached prefix (ADR-0042), so a reformat there is a behaviour change, not a formatting one. Skill bodies and their companions under `src/zrb/llm_plugin/` are the same kind of text.
+Docs have their own page: [Writing Docs](writing-docs.md) holds the page skeleton, the bullets-versus-prose rules and the one-line-per-paragraph format.
 
 ---
 
@@ -138,20 +123,21 @@ Tests run across four xdist workers locally and on busy shared CI runners (Ubunt
 
 ---
 
-## Where the rest lives
+## Related
 
 | I want to… | Read |
 | --- | --- |
+| Branch, open a PR and get it green | [Agent Workflow](agent-workflow.md) |
 | Write a changelog entry, compact a version line, publish | [Releasing](releasing.md) |
 | Measure imports or profile the CLI | [Performance](performance.md) |
 | Judge the agent's results, or run a one-on-one session | [Evaluating the Agent](evaluating-the-agent.md) |
 | Know which pattern my code should follow | [Which pattern do I reach for?](which-pattern.md) |
 | Read the coding rules | [Coding Conventions](coding-conventions.md) |
-| Read core philosophy (`asyncio`, `Any*`, data flow) | [Architecture, Philosophy, & Conventions](../architecture/_merge-philosophy.md) |
-| Understand a subsystem's design | [Architecture](../architecture/README.md) |
-| Read `ContextVar` and history-sanitization specs | [Context Propagation](../technical-specs/context-propagation.md), [LLM History Sanitization](../technical-specs/llm-history-sanitization.md) |
+| Write or restructure a docs page | [Writing Docs](writing-docs.md) |
+| Understand the design and the forces behind it | [Architecture](../architecture/README.md) |
+| Read the `ContextVar` and history-sanitization specs | [Context Propagation](../technical-specs/context-propagation.md), [LLM History Sanitization](../technical-specs/llm-history-sanitization.md) |
 | Find a file, or start from a symptom | [Code Map](code-map.md), [Change Map](../architecture/change-map.md) |
 
 ---
 
-🔖 [Documentation Home](../README.md) > [Contributing](./) > Maintainer Guide
+🔖 [Documentation Home](../README.md) > [Contributing](README.md) > Maintainer Guide

@@ -1,4 +1,4 @@
-🔖 [Documentation Home](../README.md) > [Contributing](./) > Which pattern do I reach for?
+🔖 [Documentation Home](../README.md) > [Contributing](README.md) > Which pattern do I reach for?
 
 # Which pattern do I reach for?
 
@@ -45,8 +45,17 @@ The rules for a part, in full:
 
 This section is the canonical statement of the rule; ADR-0032 records the decision and [Coding Conventions](coding-conventions.md#the-shape-of-the-code) gives the short form. Do not paraphrase loosely — the no-private-crossing rule is enforced by `test/architecture/test_boundaries.py::test_no_part_reaches_another_objects_private_state`, so getting the wording wrong sends someone into a failing test with no explanation. The `_base_` rule has no test; it is held in review.
 
-See also: [Framework Conventions (R1–R13)](framework-conventions.md).
+## Related
+
+- [Framework Conventions (R1–R13)](framework-conventions.md): the test-enforced rules behind the rows
+- [Coding Conventions](coding-conventions.md): naming, imports, layout and tests
+- [Code Map](code-map.md): where the module for a new piece of code belongs
+- [Extending zrb](../extending-zrb.md): the user-facing extension points, when you are extending rather than changing zrb
+- [ADR index](../adr/README.md): the reasoning behind each row
+- [Glossary](glossary.md): Mixin, part, registry and seam defined
+- [Maintainer Guide](maintainer-guide.md): running the tests that enforce each row
+- [Context Propagation](../technical-specs/context-propagation.md): the `ContextVar` layers, when you add ambient state
 
 ---
 
-🔖 [Documentation Home](../README.md) > [Contributing](./) > Which pattern do I reach for?
+🔖 [Documentation Home](../README.md) > [Contributing](README.md) > Which pattern do I reach for?

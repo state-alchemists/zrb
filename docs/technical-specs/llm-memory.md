@@ -2,28 +2,47 @@
 
 # LLM Memory (Technical Specification)
 
-**Status: accepted and implemented.** The code lives in `src/zrb/llm/contracts/memory/` with its tools in `src/zrb/llm/capabilities/tool/memory/`; §11 records the six places where building it changed this document. It replaced the journal system, whose code was deleted in 3.33.0. What outlives it is the notes directory: an existing `~/.zrb/llm-notes` is read into the store once, and [the notes layout](llm-context.md) is documented for that reason.
+The exact design of zrb's persistent agent memory: what the agent knows about the user, the work and itself, carried from one session to the next. This page holds the tables, file formats and edge cases. For what memory does for you, see [Context and Memory](../agent/context-and-memory.md); for the setting rows, see [LLM Conversation Context](../configuration/llm-context.md#memory--notes-storage).
 
-A persistent memory for the agent: what it knows about the user, about the work, and about itself, carried from one session to the next. The design is built on one rule:
+The code lives in `src/zrb/llm/contracts/memory/`, with its tools in `src/zrb/llm/capabilities/tool/memory/`. The decision record is [ADR-0052](../adr/adr-0052.md). An existing `~/.zrb/llm-notes` directory is read into the store once; its layout is in [LLM Notes Directory](llm-context.md).
+
+The design is built on one rule:
 
 > **Retrieval is four fixed layers, plus a cue.** Writing is two verbs.
 
-Everything lives inside those six slots — including the diary, which is a `remember` kind rather than a fourth tool. Everything that could not be placed in one of them was cut (see §10).
-
----
+Everything lives inside those six slots, including the diary, which is a `remember` kind rather than a fourth tool. Everything that could not be placed in one of them was cut (see §10).
 
 ## Table of Contents
 
+- [At a glance](#at-a-glance)
 - [1. Principles](#1-principles)
 - [2. Folder Structure](#2-folder-structure)
 - [3. File Formats](#3-file-formats)
+  - [3.1 A fact](#31-a-fact--factsidmd) · [3.2 A loop](#32-a-loop--factsidmd-with-kind-loop) · [3.3 A diary entry](#33-a-diary-entry--journaldaysyyyy-mm-ddmd-with-kind-diary) · [3.4 A week note](#34-a-week-note--journalweeksyyyy-wwwmd-with-kind-week) · [3.5 The core](#35-the-core--projected-per-turn-never-a-file) · [3.6 The log](#36-the-log--logyyyy-mm-ddmd) · [3.7 Git](#37-git)
 - [4. Retrieval](#4-retrieval)
+  - [4.1 The four layers](#41-the-four-layers) · [4.2 Session start](#42-what-the-model-sees-at-session-start) · [4.3 Render algorithms](#43-render-algorithms) · [4.4 The session delta](#44-the-session-delta) · [4.5 Search](#45-search) · [4.6 Recall by cue](#46-recall-by-cue) · [4.7 Recall by name at tool time](#47-recall-by-name-at-tool-time) · [4.8 The week note](#48-the-week-note)
 - [5. Writing](#5-writing)
+  - [5.1 The tool surface](#51-the-tool-surface) · [5.2 `remember`](#52-remember) · [5.3 `forget`](#53-forget) · [5.4 Lifecycle](#54-lifecycle)
 - [6. The Reviewer](#6-the-reviewer)
 - [7. Mechanics](#7-mechanics)
+  - [7.1 Session lifecycle](#71-session-lifecycle) · [7.2 Concurrency and atomicity](#72-concurrency-and-atomicity) · [7.3 Degradation](#73-degradation) · [7.4 Security](#74-security) · [7.5 Observability](#75-observability--what-usage-reports)
 - [8. Configuration](#8-configuration)
 - [9. Migration and Non-Goals](#9-migration-and-non-goals)
 - [10. What Was Deliberately Cut](#10-what-was-deliberately-cut)
+- [Related](#related)
+
+## At a glance
+
+| I want to know… | Go to |
+| --- | --- |
+| What a fact, loop, diary entry or week note looks like on disk | [§3 File Formats](#3-file-formats) |
+| What the model sees at the start of a session | [§4.2](#42-what-the-model-sees-at-session-start) |
+| How a search is scored, or how recall fires | [§4.5](#45-search), [§4.6](#46-recall-by-cue), [§4.7](#47-recall-by-name-at-tool-time) |
+| Why a `Remember` call was refused | [§5.2](#52-remember) |
+| What the reviewer writes, and when | [§6](#6-the-reviewer) |
+| What happens on a crash, a missing file or concurrent writers | [§7](#7-mechanics) |
+| Which settings exist | [§8](#8-configuration) |
+| Why something was left out | [§9.2](#92-non-goals), [§10](#10-what-was-deliberately-cut) |
 
 ---
 
@@ -86,7 +105,7 @@ Events → days → weeks → years → beliefs → essentials.
 
 The persona is not in the memory directory on purpose: it is a prompt section, it survives a profile switch, and nothing in this system can reach it. Identity proposals arrive as facts tagged `identity-proposal` and a human merges them.
 
-**Why the diary is not a section of the log.** An append-only stream and a rewritten section in one file collide. The journal's day file documented the result: a handover owned everything from its heading to the next one, so a day line placed past it was deleted by the next handover rewrite, and four pieces of code — an append helper, a handover stripper, an insert-after-entries step and a "recovered from a handover" marker — existed only to stop one shape from eating the other. Splitting the two files deletes that entire class of bug: `log/` is only appended, `journal/days/` is only rewritten, and neither can consume the other's content.
+**Why the diary is not a section of the log.** An append-only stream and a rewritten section in one file collide: a handover owning everything from its heading to the next would delete any log line placed past it on the next rewrite. Guarding against that takes an append helper, a handover stripper, an insert-after-entries step and a recovery marker, all to stop one shape from eating the other. Two files remove the whole class of bug: `log/` is only appended, `journal/days/` is only rewritten, and neither can consume the other's content.
 
 ---
 
@@ -119,7 +138,7 @@ refused. Related: [[deploy-pipeline]]
 | `kind` | yes | `fact` \| `loop` \| `learning` \| `diary` | `loop` renders in its own section and closes with `forget`; `learning` is a fact earned by meeting the same pattern again, and renders only when pinned; `diary` has its own shape (§3.3) and its own directory. |
 | `scope` | no | `*` (global) or hierarchical path (`org/project/service`) | Isolates project-specific facts, `Diary.handovers` entries, and `log/` lines from unrelated repositories. Sessions project global (`*`) plus inherited ancestor facts via a runtime two-tier core view (full-core lending when one tier is empty, `cap // 2` split when both are populated), and automatic recall, tool cues, `SearchMemory` (facts and logs), and turn deltas all filter by the active scope. Daily/weekly/yearly narrative files (`journal/{days,weeks,years}/`) remain your global personal timeline. |
 | `status` | yes | `active` \| `retired` | Only `active` renders and, by default, only `active` is searched. |
-| `pin` | no | `true` \| `false` | `true` ⇒ the claim is projected into `## Always` of the core block. Ignored for `loop`; **refused** for `diary`. |
+| `pin` | no | `true` \| `false` | `true` ⇒ the claim is projected into `## Always` of the core block. Tri-state on write: omitted keeps the stored value, `false` unpins. Ignored for `loop`; **refused** for `diary`. |
 | `tags` | no | comma list | Free vocabulary, searchable, zero code. This is where `person`, `lesson`, `identity-proposal` live. |
 | `cues` | no | comma list | The exact names the claim is about — a directory, a service, a task id. Searchable on their own, and rendered after the claim on the same line when `closed_set` is `true`, so a shortened sentence does not lose them; a claim that counts its members ("six directories") must list every one **and** pass `closed_set`, or the write is refused — a count whose names the block does not show is a count nobody can act on. **Refused** for `diary`. |
 | `closed_set` | no | `true` \| `false` | `true` ⇒ `cues` is exhaustive: a name outside the list is excluded, not merely unlisted, and the block says so on the line. Required for a claim that counts its members — a count is a closed set by definition, and the block cannot show a set it was not told is one. |
@@ -188,11 +207,19 @@ turn only.
 
 Every field above is written as one frontmatter line and read back the same way, so the line-break rule is not the handover's business alone: `claim_error` refuses a claim carrying any character the reader splits on, and the writer refuses a break in any field at all rather than produce a file no reader can parse.
 
-A second session on the same day `remember`s into the same file and merges — which is what adding to a diary is. Omitted fields keep their stored values, so a session that only appends a paragraph cannot wipe the handover. `body_mode="a"` is how that paragraph is added without reading the day back: the join happens inside the store's lock, one blank line apart, because only the lock knows what the day already says.
+How a diary write behaves:
 
-A rewrite is the one diary write that can lose another's work. It replaces the whole page, and whoever wrote it read the day some seconds earlier — long enough for a second session to append a paragraph that the rewrite then replaces with a copy that never held it. `body_digest` names the body that was read; the store compares it under the lock, against the body being replaced, and refuses a stale rewrite with the day as it is now, so the caller merges instead of overwriting. An append carries no digest: it is measured against the day as it stands, which the lock already guarantees.
+- **A second session merges.** Two sessions on the same day `remember` into the same file, which is what adding to a diary is. Omitted fields keep their stored values, so a session that only appends a paragraph cannot wipe the handover.
+- **An append is joined inside the lock.** `body_mode="a"` adds a paragraph one blank line apart without reading the day back, because only the lock knows what the day already says. It carries no digest: it is measured against the day as it stands.
+- **A rewrite needs a digest.** A rewrite replaces the whole page, and whoever wrote it read the day some seconds earlier, long enough for another session to append a paragraph the rewrite would erase. `body_digest` names the body that was read. The store compares it under the lock and refuses a stale rewrite with the day as it is now, so the caller merges instead of overwriting.
+- **One-line fields.** Every field is written as one frontmatter line and read back the same way. `claim_error` refuses a claim carrying any character the reader splits on, and the writer refuses a break in any field rather than produce a file no reader can parse.
 
-Two further refusals sit on the same write, because a page can always be shortened for the wrong reason. **A rewrite that names no page at all is refused.** The first diary write of a session reads nothing, so it has no digest to send, and a replace carrying none cannot be told from a compaction by a page it never opened: both length rules pass — one asks whether the body fits the cap, the other whether it freed anything — because neither compares the two pages. **A rewrite may not open the day later than the day opened.** A compaction keeps every moment and shortens the detail, so the hour the day began at survives it; the check reads the earliest `HH:MM` each body names, and a page that opens at 17:54 in place of one that opened at 06:37 is a new page wearing the day's name. A body naming no hour is passed by both, having no opening to keep. What neither rule can check is what a rewrite kept: that is the writer's judgement, which is why the reviewer's prompt still states it and why the tool only refuses the shapes where the judgement is not needed.
+Two more refusals sit on a rewrite, because a page can always be shortened for the wrong reason:
+
+- **A rewrite that names no page is refused.** The first diary write of a session reads nothing, so it has no digest. A replace carrying none cannot be told from a compaction of a page it never opened: both length rules pass, because neither compares the two pages.
+- **A rewrite may not open the day later than the day opened.** A compaction keeps every moment and shortens the detail, so the hour the day began at survives it. The check reads the earliest `HH:MM` each body names, and a page that opens at 17:54 in place of one that opened at 06:37 is a new page wearing the day's name. A body naming no hour passes, having no opening to keep.
+
+What neither rule can check is what a rewrite kept. That is the writer's judgement, which is why the reviewer's prompt still states it and why the tool only refuses the shapes where judgement is not needed.
 
 ### 3.4 A week note — `journal/weeks/<YYYY-Www>.md` with `kind: week`
 
@@ -366,7 +393,7 @@ render_core_view(facts, cap, today, offset):
     return {text, pins, pins_cut, shown, hidden, pin_chars, cap}
 ```
 
-Two tiers, two rules. A pinned claim is reserved: it is rendered first and cut last, so a busy week of loops can never push a belief out — that is what the flat cut did, and nothing said so when it happened. The reservation is against loops, not against the cap: a store that arrived already larger than the cap (a migrated one) is still cut at the cap, and `pins_cut` counts what went, which is the figure the delta catches up on.
+Two tiers, two rules. A pinned claim is reserved: it is rendered first and cut last, so a busy week of loops can never push a belief out. The reservation is against loops, not against the cap: a store that arrived already larger than the cap (a migrated one) is still cut at the cap, and `pins_cut` counts what went, which is the figure the delta catches up on.
 
 Open loops past the reserve **rotate** instead of being dropped. Oldest-first cutting hides exactly the threads that have waited longest and can least move themselves, so the window starts at a caller-owned `offset` and takes what fits. A loop too long for the remaining room is skipped rather than ending the window: one oversized line must not hide the eight short ones behind it, and it stays in `hidden` where the note names it. The cursor lives in `.state/loop-rotation.json`, keyed by the store rather than the conversation, and advances by the number of loops the block showed — so the windows cover every loop over a session or two, and a loop is never silently absent.
 
@@ -378,7 +405,7 @@ render_window_note(view):
      more — they return in a later window, so none is lost."
 ```
 
-`chars` here is what the block spends, not what the store would cost if nothing rotated: `core_budget` (which measures the whole store against the cap and reports every rotated loop as cut) stays where it belongs, on the write-time refusal. `cut` is the only statement that a claim was dropped, and now it can only be a pin — a rotated loop is named in the note instead of vanishing.
+`chars` here is what the block spends, not what the store would cost if nothing rotated: `core_budget` (which measures the whole store against the cap and reports every rotated loop as cut) stays where it belongs, on the write-time refusal. `cut` is the only statement that a claim was dropped, and it can only be a pin — a rotated loop is named in the note instead of vanishing.
 
 ### 4.4 The session delta
 
@@ -390,7 +417,12 @@ The core is emitted once, so a fact learned at turn 4 is invisible at turn 5. Ea
 </memory-delta>
 ```
 
-Rule: facts whose `updated` is later than the session's first turn, at most 3 lines and 400 chars, skipped when empty. This is the one piece that keeps a session from answering as though it had never recorded what it just recorded.
+Rules:
+
+- **A set of versions, not a timestamp.** The rendered block records `id@updated` for every fact it showed, and the delta is every fact not in that set. A clock comparison would miss a fact recorded in the same second as the block, and deduplicating by id alone would freeze out a correction, because a revised claim must be shown again.
+- **Small.** At most 3 lines and 400 chars, skipped when empty.
+
+This is the one piece that keeps a session from answering as though it had never recorded what it just recorded.
 
 ### 4.5 Search
 
@@ -512,7 +544,7 @@ Three tools. Two of them write.
 | Tool | Capability | Signature |
 |---|---|---|
 | `search` | `READ` | `search(query, scope="facts", limit=10)` |
-| `remember` | `EDIT` | `remember(id, claim=None, kind="fact", pin=False, tags=None, applies_when=None, source=None, handover=None, body=None, body_mode=None, body_digest=None)` |
+| `remember` | `EDIT` | `remember(id, claim=None, kind="fact", pin=None, tags=None, applies_when=None, source=None, handover=None, body=None, body_mode=None, body_digest=None)` |
 | `forget` | `EDIT` | `forget(id, reason)` where `reason ∈ {wrong, stale, done}` |
 
 There is no `read`, `log`, `handover`, `diary`, `supersede`, `delete`, `pin`, or `list` tool. Each is either already possible (`read`) or is a `remember` call with a different `kind` (diary, handover).
@@ -520,12 +552,12 @@ There is no `read`, `log`, `handover`, `diary`, `supersede`, `delete`, `pin`, or
 ### 5.2 `remember`
 
 ```
-remember(id, claim=None, kind="fact", pin=False, tags=None, applies_when=None,
+remember(id, claim=None, kind="fact", pin=None, tags=None, applies_when=None,
          source=None, handover=None, body=None, body_mode=None, body_digest=None):
     require kind in {fact, loop, diary}
     require one_sentence(claim, max=160) unless claim is None
     if kind == "diary":
-        require iso_date(id); require pin is False
+        require iso_date(id); require pin is not True
         require claim is not None or journal/days/<id>.md exists    # a new day needs one
         require body_mode is None or body_mode in {"w", "a"}   # diary only
         require body_mode != "a" or body.strip()
@@ -539,44 +571,36 @@ remember(id, claim=None, kind="fact", pin=False, tags=None, applies_when=None,
         require body is None or len(body) <= 8000
         path = facts/<id>.md
 
-    old    = read(path)                              # None when new
-    fields = merge(old.fields, given)                # unspecified fields keep their old values
-    body   = old.body + "\n\n" + body if body_mode == "a" else (body or old.body)
-    require body_mode != "a" or len(body) <= DIARY_MAX         # the whole it becomes
-    if body_mode == "w" and old is not None:                   # a replace of an existing day
-        require body_digest == digest(old.body)                # the page this caller read
-        require len(body) < COMPACT_AT                         # a rewrite lands under the point
-        opened = first_hour(old.body)
-        require opened is None or first_hour(body) is None     # and keeps the morning it opened
-                          or first_hour(body) >= opened
-    fields.status = "active"; fields.updated = now()
-    core   = render_scoped_core_view(load_all() + this fact, …)   # computed BEFORE anything is written
-    if len(core) > CORE_MAX:
-        raise Refusal(deficit, current_core=core)      # nothing was written
-    with lock():
+    with lock():                                     # read, merge, cap check and write are one transaction
+        old    = read(path)                          # None when new
+        fields = merge(old.fields, given)            # unspecified fields keep their old values
+        body   = old.body + "\n\n" + body if body_mode == "a" else (body or old.body)
+        require body_mode != "a" or len(body) <= DIARY_MAX         # the whole it becomes
+        if body_mode == "w" and old is not None:                   # a replace of an existing day
+            require body_digest == digest(old.body)                # the page this caller read
+            require len(body) < COMPACT_AT                         # a rewrite lands under the point
+            opened = first_hour(old.body)
+            require opened is None or first_hour(body) is None     # and keeps the morning it opened
+                              or first_hour(body) >= opened
+        fields.status = "active"; fields.updated = now()
+        core   = render_scoped_core_view(load_all() + this fact, …)   # computed BEFORE anything is written
+        if len(core) > CORE_MAX:
+            raise Refusal(deficit, current_core=core)  # nothing was written
         write_atomic(path, fields, body)
         git_commit(f"remember: {id}")
     return f"Remembered {id} ({len(core)}/{CORE_MAX} chars)"
 ```
 
-A replace of an existing day is the only write that can lose another session's
-paragraph, so it carries three requirements and refuses rather than repairs: the
-digest names the body the caller read, the rewrite lands below the compaction
-point from either side, and it does not open the day later than the day opened.
-Each is checked under the lock, against the body being replaced, and a refusal
-returns the day as it now stands so the caller merges instead of overwriting.
-The length rules above are the ones a replace would otherwise skip.
+Two rules shape the write:
 
-The append join runs inside the lock, not before it: the day it is joining is the
-store's to read, and a session that reads it itself pays for the whole body in
-its own context to produce two lines — the cost this flag exists to remove. The
-cap is then checked on the merged whole, so a short paragraph that would push a
-long day over it is refused with the number it would become, rather than written
-and discovered by whoever reads it next.
+- **The lock wraps read and write.** Two sessions revising one subject would otherwise both read the old claim, and the second write would drop the first's revision. Taking the lock before the read, and checking the cap inside it, also means two writes cannot each pass the cap and jointly exceed it.
+- **A replace of an existing day refuses rather than repairs.** It is the only write that can lose another session's paragraph, so it carries three requirements, each checked under the lock against the body being replaced: the digest names the body the caller read, the rewrite lands below the compaction point from either side, and it does not open the day later than the day opened. A refusal returns the day as it now stands, so the caller merges instead of overwriting.
+
+The append join also runs inside the lock. A session that reads the day itself pays for the whole body in its own context to produce two lines, the cost `body_mode="a"` exists to remove. The cap is then checked on the merged whole, so a short paragraph that would push a long day over it is refused with the number it would become.
 
 Five properties follow from computing the core before writing:
 
-- **Dedup is by identity, not similarity.** One subject, one file; one day, one diary entry. No duplicate-detection code exists.
+- **Dedup is by identity, not similarity.** One subject, one file; one day, one diary entry. No duplicate-detection code exists, so the model's choice of id matters: `staging-ssh-port` and `ssh-port-staging` are still two files. The reviewer's search-before-add is a heuristic, not a guarantee.
 - **Revision is a merge.** Omitted fields are preserved, so a session that only appends a diary paragraph cannot silently drop the handover, and a reviewer that restates a claim cannot silently drop the pin. `claim` follows the same rule for a diary that already exists — a handover that moved is not a new answer to what the day was — and is required only where there is nothing to keep: a new day, or any fact.
 - **Overflow is atomic.** When the core is full, *nothing* is written, and the refusal is actionable:
 
@@ -590,6 +614,7 @@ current_core: [ … ]
 
 - **Pin changes re-render, other writes do not.** A fact nobody pins costs one file and no core bytes; a diary entry never costs core bytes at all.
 - **One verb, four acts.** A fact, a loop, a diary entry, and a handover are the same call with different fields, so there is one validation path, one refusal vocabulary, and one commit rule.
+- **`body_mode` names the field, not the call.** `remember` writes a claim, a handover, a body and frontmatter in one breath, and only the body accumulates, so only the body gets a mode. `"w"` (replace, the default) and `"a"` (append) keep the Write tool's vocabulary, and `None` keeps the merge rule: a caller that says nothing about the body changes nothing about it.
 
 ### 5.3 `forget`
 
@@ -608,7 +633,7 @@ forget(id, reason):
 
 The file stays. Retiring a claim never removes evidence, and `search(scope="retired")` is how the agent answers "I thought X — why did I stop thinking X?" The retired claim leaves the core because the projection keeps only `is_active` entries — there is no second file to rewrite.
 
-`retired_by` is the one field no caller may set. Before it existed, a conversation's `forget` and the memory reviewer's produced the same commit and the same `source:`, so the number of loops the reviewer closes on its own was unanswerable; the field is read from the component running the call, which is `hook_agent` inside an agent hook and `main_agent` in the conversation.
+`retired_by` is the one field no caller may set. It is read from the component running the call (`hook_agent` inside an agent hook, `main_agent` in the conversation), so the number of loops the reviewer closes on its own is answerable.
 
 ### 5.4 Lifecycle
 
@@ -637,7 +662,17 @@ This is where ~90% of writes come from. The foreground model writes memory only 
 | Inputs | The batch's transcripts, one per turn, the current core, today's diary entry, the last 20 log lines, the persona |
 | Effect | Optionally remembers, forgets, writes today's diary, or revises its handover |
 
-Turns are read in batches because a run's prompt, tool rounds and reasoning are a fixed cost and its normal answer is "nothing". A completed turn waits in its conversation's receipt, `journal/sessions/<hash16>.md` (`memory_review_batch.py`, `memory_review_queue.py`, `receipt.py`): a gitignored, owner-only Markdown page holding a `## YYYY-MM-DD HH:MM–HH:MM` section per turn — each section carries its own day and its own review status, because a batch is one turn's claim and not its neighbour's — distilled to the last ask, the last reply (with common secret shapes redacted on write) and the tools that ran — no tool arguments and no tool results — and written back as `status: consolidated` once every turn on it has been reviewed, so it survives the process as the session's record until `LLM_MEMORY_RECEIPT_RETENTION_DAYS` (3, `0` keeps every receipt) prunes it without baking ephemeral conversation text into git history. A receipt whose page holds a turn still waiting is never pruned. A turn also leaves the wait when the date changes between two waiting turns, at a compaction (`PostCompact`), a quiet spell (`Idle`), the quit (`SessionEnd`, within `HOOKS_EXIT_TIMEOUT`) and the start of the next interactive session, which replays every queue an ended conversation left before its first memory block (`replay_memory_reviews`). Every review reads its batch's day as today (`store.as_of`), so a retirement, a loop's age and a log line written by a replay carry the day the turns ran, not the day it ran. The reviewer's prompt reads its batch as receipts, each under a `### Receipt i of n` heading, and its note dates the batch by its whole span. A sub-agent's events carry `nested_run` and neither join nor flush the batch. See [Batching the reviewer](../agent/hooks.md#batching-the-reviewer).
+Turns are read in batches because a run's prompt, tool rounds and reasoning are a fixed cost and its normal answer is "nothing".
+
+- **The receipt.** A completed turn waits in its conversation's receipt, `journal/sessions/<hash16>.md` (`memory_review_batch.py`, `memory_review_queue.py`, `receipt.py`): a gitignored, owner-only Markdown page holding a `## YYYY-MM-DD HH:MM–HH:MM` section per turn. Each section carries its own day and review status, because a batch is one turn's claim and not its neighbour's.
+- **What a section keeps.** The last ask, the last reply (common secret shapes redacted on write) and the tools that ran, with no tool arguments and no tool results.
+- **Retention.** The receipt is written back as `status: consolidated` once every turn on it has been reviewed, and `LLM_MEMORY_RECEIPT_RETENTION_DAYS` (3, `0` keeps every receipt) prunes it later, so ephemeral conversation text never enters git history. A receipt whose page holds a turn still waiting is never pruned.
+- **When a turn leaves the wait.** When the date changes between two waiting turns; at a compaction (`PostCompact`); at a quiet spell (`Idle`); at the quit (`SessionEnd`, within `HOOKS_EXIT_TIMEOUT`); and at the start of the next interactive session, which replays every queue an ended conversation left before its first memory block (`replay_memory_reviews`).
+- **The batch's day.** Every review reads its batch's day as today (`store.as_of`), so a retirement, a loop's age and a log line written by a replay carry the day the turns ran, not the day it ran.
+- **The prompt.** It reads the batch as receipts, each under a `### Receipt i of n` heading, and its note dates the batch by its whole span.
+- **Sub-agents.** A sub-agent's events carry `nested_run` and neither join nor flush the batch.
+
+See [Batching the reviewer](../agent/built-in-hooks.md#batching-the-reviewer).
 
 The log line is not the reviewer's. A completed turn's event line is written by `memory-event-log`, a hook with no model behind it, registered whenever memory is on: a turn is worth a line whether or not it is worth re-reading, and `LLM_MEMORY_REVIEWER_ENABLED=off` must stop the per-turn model call without stopping the day's record.
 
@@ -715,7 +750,7 @@ Compaction re-emits the core and recent block, because a summary that drops the 
 - One `memory/.lock` per write **transaction** (entry + commit), `flock`, 30 s timeout. The reviewer and a foreground tool can never interleave inside a transaction.
 - Every file is written to `<path>.tmp` and `os.replace`d — a crash cannot truncate an entry or a diary.
 - Log lines are appended under the store's lock: `append_log` reads the day file, drops any blank line an older writer left, and writes the whole file back. The lock, not `O_APPEND`, is what makes two writers correct — and it is held anyway, because the same write is committed to git in the same transaction. A day file is created on its first line and has no generated section and no merge step.
-- **One writer process is no longer required.** The lock makes concurrent writers correct, a diary rewrite is guarded by its digest, and the core is projected per session rather than shared, so two agents in one directory cannot overwrite each other's view. What a directory shared across devices still costs is history: appends merge in git, deletes and rewrites do not.
+- **Several writer processes are safe.** The lock makes concurrent writers correct, a diary rewrite is guarded by its digest, and the core is projected per session rather than shared, so two agents in one directory cannot overwrite each other's view. What a directory shared across devices still costs is history: appends merge in git, deletes and rewrites do not.
 
 ### 7.3 Degradation
 
@@ -759,7 +794,9 @@ The store writes no event log, so `/usage` reads two sources and keeps them labe
 
 Two conditions bound what the section may say. `LLM_MEMORY_ENABLED=off` removes it whole — the switch promises a session that reads no memory, and `/usage` is a reader like any other, so it reports neither the core nor the store. A window with **no recorded runs** still reports the store, because the table describes runs and a store needs none to exist; `writes` and `recall` stay absent there, since they count the window.
 
-Two lines the Journal section had are absent rather than zeroed. A search's **outcome** is recorded nowhere — the log keeps tool *names*, never results — so "found nothing" cannot be counted. The reviewer's own run never reaches the usage log either, because `_record_run_usage` is called from `completion.py` and a hook agent calls `agent.run()` directly, so there is no reviewer line to draw.
+Two lines are absent rather than zeroed. A search's **outcome** is recorded nowhere — the log keeps tool *names*, never results — so "found nothing" cannot be counted. The reviewer's own run never reaches the usage log either, because `_record_run_usage` is called from `completion.py` and a hook agent calls `agent.run()` directly, so there is no reviewer line to draw.
+
+To watch the memory's health, read the refusal rate and the core occupancy. A core that shrinks because pinning became expensive would look exactly like a core that is doing its job.
 
 ---
 
@@ -790,11 +827,7 @@ Two lines the Journal section had are absent rather than zeroed. A search's **ou
 | `LLM_MEMORY_REVIEWER_BATCH_TURNS` | `3` | Turns read per reviewer run; `1` is one run per turn |
 | `LLM_MEMORY_LOCK_TIMEOUT` | `30` | Seconds a write waits for the lock |
 
-Four rows are still the design rather than the code: `LLM_MEMORY_HANDOVER_LOOKBACK_DAYS`,
-`LLM_MEMORY_DELTA_PER_TURN`, `LLM_MEMORY_SEARCH_LIMIT` and `LLM_MEMORY_CLAIM_MAX_CHARS`
-are constants in the modules that use them today.
-The two that a session meets at write time — the diary body and the handover — are
-settings, because they are the two a growing day actually runs into.
+Four rows are constants in the modules that use them, not settings: `LLM_MEMORY_HANDOVER_LOOKBACK_DAYS`, `LLM_MEMORY_DELTA_PER_TURN`, `LLM_MEMORY_SEARCH_LIMIT` and `LLM_MEMORY_CLAIM_MAX_CHARS`. The two limits a session meets at write time, the diary body and the handover, are settings, because they are the two a growing day actually runs into. The full table of settings is in [LLM Conversation Context](../configuration/llm-context.md#memory--notes-storage).
 
 ---
 
@@ -841,7 +874,7 @@ Category indexes, backlinks, HUD rendering, the `repo:` scope, `superseded_by` a
 
 ## 10. What Was Deliberately Cut
 
-Each of these existed in the journal system (whose code was removed in 3.33.0), in Hermes Agent, or in an earlier revision of this document, and each was cut for a stated reason.
+Each of these was considered and left out, for the reason given.
 
 | Cut | Why |
 |---|---|
@@ -849,8 +882,8 @@ Each of these existed in the journal system (whose code was removed in 3.33.0), 
 | Reciprocal backlink writer | Obsidian derives backlinks from `[[links]]`. This removes an entire subsystem. |
 | `applies_when` expiry engine (digests, checkouts, `file:`/`version:`/`setting:` evaluators) | Measured: 11 notes of 327 carry a checkable condition (3%), and none of those was authored because a tool asked for one. The field survives as prose a reviewer can act on; the evaluator does not. |
 | `importance`, freshness decay, pins-versus-cap eviction policy | Only needed when selection is automatic. Here selection *is* the pin, and the cap is enforced by refusal. |
-| Deriving a day's theme from `project:` counts | Kept only as the fallback for a day with no diary. An authored `claim` beats a heuristic that exists because the day file never said what the day was. |
-| `[handover]` as a marker on a log line (an earlier revision of this spec) | A handover is state to be rewritten; a log line is an event never to be rewritten. It is now a field on the day, which also removes `WriteDayHandover` and the marker parser. |
+| Deriving a day's theme from `project:` counts | An authored `claim` beats a heuristic that exists because the day file never said what the day was. |
+| `[handover]` as a marker on a log line | A handover is state to be rewritten; a log line is an event never to be rewritten. It is a field on the day instead, so no marker parser exists. |
 | One log file per month | The day is the unit of this store: the log, the diary, and the git diff all key on it. Monthly files also make retention impossible — you cannot expire part of a month. |
 | A `diary` tool | `remember(kind="diary")`. One file shape does not need a fourth verb. |
 | `confidence` field | Required-but-unenforced fields get filled with prose and never read. `source:` carries the same information for free. |
@@ -860,63 +893,18 @@ Each of these existed in the journal system (whose code was removed in 3.33.0), 
 | `LogActivity` as a model-facing tool | The reviewer replays the transcript it already has. This removes a per-turn instruction tax from the system prompt. |
 | A `read` tool | Paths in search results are readable with `Read`. |
 
-## 11. As Implemented
+## Related
 
-Six things changed while building it, each for a reason found in the code rather
-than in the design.
+- [ADR-0052](../adr/adr-0052.md): the decision record for the memory store
+- [Context and Memory](../agent/context-and-memory.md): how a conversation's context and memory work, for users
+- [LLM Conversation Context](../configuration/llm-context.md#memory--notes-storage): the memory settings
+- [Hooks](../agent/hooks.md): the reviewer, recall and week hooks in practice
+- [Hooks (architecture)](../architecture/2-extension-surface/hooks.md): how hooks run, including the memory hooks
+- [Tools (architecture)](../architecture/2-extension-surface/tools.md): how `Remember`, `Forget` and `SearchMemory` are registered
+- [History & Compaction](../architecture/3-peripheral-flow/history-and-compaction.md): why the block is re-emitted after a compaction
+- [LLM Notes Directory](llm-context.md): the legacy layout the store reads once
+- [Evaluating the Agent](../contributing/evaluating-the-agent.md#replaying-the-memory-reviewer): measuring a reviewer change on real turns
 
-1. **The write takes the lock before the read.** §5.2 reads the entry, merges,
-   then takes the lock. Two sessions revising one subject would both read the old
-   claim, and the second write would drop the first's revision — the journal's own
-   defect. `store.locked()` now wraps read, merge, render, cap check, write and
-   commit as one critical section, and the cap is checked inside it so two writes
-   cannot each pass and jointly exceed it.
-2. **The default directory carries a version** (`~/.zrb/llm-notes/memory-v2`). One writer
-   process per directory is not how zrb is used: a session opens worktrees, fans
-   out sub-agents, and this machine has two installs that both default here. The
-   lock makes concurrent writers correct; the version segment keeps an older
-   install from reading a newer format as its own.
-3. **The id is a subject, but the model chooses it.** Dedup is by identity, so
-   `staging-ssh-port` and `ssh-port-staging` are still two files. That is far
-   cheaper drift than the journal's — one merge commit instead of three hundred
-   unmergeable notes — but the reviewer's search-before-add is a heuristic, not a
-   guarantee, and §5.2's "no duplicate-detection code exists" should be read that
-   way.
-4. **The log line is written by a hook, not by the reviewer.** The model never
-   writes the log: §5.1 has three tools and none of them logs. `memory-event-log`
-   appends one line from the user's message and the reply's own first sentence
-   (with `<live-context>` stripped, secrets redacted, and instruction channels
-   withheld), which is what a hook on a conversation event can honestly describe,
-   and it is registered whenever memory is on — so
-   `LLM_MEMORY_REVIEWER_ENABLED=off` stops the model call without stopping the
-   record. `memory-interrupt-log` writes the same kind of line for a cancelled
-   turn. The diary stays the reviewer's to author, because a day is not something a
-   hook can infer. The week note went the same way as the log line, one rung up: a
-   week is inferable — it is its days — so `memory-week` reads them and asks the
-   model for one sentence, and the trigger is the calendar rather than a model
-   noticing.
-5. **The delta is a set of versions, not a timestamp.** §4.4 compares `updated`
-   against the session's first turn. A fact recorded in the same second as the
-   block is neither before nor after by a clock, and a revised claim must be shown
-   again — the journal measured that deduplicating by slug alone freezes out every
-   correction. The rendered block records `id@updated` for every fact it saw, and
-   the delta is what is not in that set.
-6. **`pin` is tri-state and a diary body is required only on creation.** A
-   boolean `pin=False` cannot mean both "leave it" and "unpin it", so the tool
-   takes `True | None | False`; and a second session appending to today's entry
-   need not re-send the paragraph it is not changing.
-7. **`body_mode` names the field, not the call.** `mode`, `write_mode` and
-   `save_mode` all describe the whole `remember`, which writes a claim, a
-   handover, a body and frontmatter in one breath — only the body accumulates, so
-   only the body gets a mode. `"w"` (replace, the default) and `"a"` (append) keep
-   the Write tool's vocabulary where that vocabulary is true, and `None` keeps the
-   merge rule: a caller that says nothing about the body changes nothing about it.
-
-Measured cost of the first release: the block is the core (≤4,000 characters) plus
-`## Recent` (≤1,600), paid once per conversation under the prompt cache; the delta
-is at most three lines; the reviewer is one small-model run per batch of completed turns
-whose normal answer is "nothing". Instrumentation to watch: refusal rate and core
-occupancy. A core that shrinks because pinning became expensive would look exactly
-like a core that is doing its job.
+---
 
 🔖 [Documentation Home](../README.md) > [Technical Specs](README.md) > LLM Memory

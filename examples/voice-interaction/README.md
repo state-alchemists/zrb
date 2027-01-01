@@ -1,5 +1,7 @@
 # Voice interaction
 
+Docs: [Voice and Camera](../../docs/agent/voice-and-camera.md)
+
 Talk to zrb and hear it answer. Replies, approval prompts and questions are read aloud, and in hands-free mode you can answer them by voice.
 
 ```bash

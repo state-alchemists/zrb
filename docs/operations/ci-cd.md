@@ -1,33 +1,24 @@
-🔖 [Documentation Home](../README.md) > [Operations](README.md) > CI/CD Integration
+🔖 [Documentation Home](../README.md) > [Operations](README.md) > CI/CD
 
-# CI/CD Integration for Zrb Projects
+# CI/CD Integration
 
-Zrb tasks run in CI/CD pipelines as ordinary commands. The sections below wire them into GitHub Actions, GitLab CI/CD and Bitbucket Pipelines.
-
----
+Zrb tasks run in a pipeline as ordinary commands. Read this page to wire them into GitHub Actions, GitLab CI/CD or Bitbucket Pipelines with the official Docker image, and to know how zrb behaves when nobody is at a terminal.
 
 ## Table of Contents
 
-- [Using the Official Docker Image](#1-using-the-official-zrb-docker-image)
-- [GitHub Actions](#2-github-actions)
-- [GitLab CI/CD](#3-gitlab-cicd)
-- [Bitbucket Pipelines](#4-bitbucket-pipelines)
-- [Choosing the Right Zrb Image Version](#5-choosing-the-right-zrb-image-version)
-- [Quick Reference](#quick-reference)
+- [How do I set up the image and my tasks?](#how-do-i-set-up-the-image-and-my-tasks)
+- [How does zrb behave without a terminal?](#how-does-zrb-behave-without-a-terminal)
+- [GitHub Actions](#github-actions)
+- [GitLab CI/CD](#gitlab-cicd)
+- [Bitbucket Pipelines](#bitbucket-pipelines)
+- [Which image tag should I use?](#which-image-tag-should-i-use)
+- [Related](#related)
 
----
+## How do I set up the image and my tasks?
 
-## 1. Using the Official Zrb Docker Image
+Run zrb in CI with the official image, `stalchmst/zrb`. Tags are on [Docker Hub](https://hub.docker.com/r/stalchmst/zrb/tags). Examples below write `latest` as a placeholder; pin a release in production, see [Which image tag should I use?](#which-image-tag-should-i-use).
 
-The recommended way to run Zrb commands in a CI/CD environment is by using the official Docker image: `stalchmst/zrb`.
-
-> ⚠️ **Important:** Always pin a specific 4.x release tag (e.g., `stalchmst/zrb:<version>`, where `<version>` is the release you tested against) for reproducible production builds, rather than using `latest`. The examples below use `latest` as a placeholder.
-
-Find available tags on [Docker Hub](https://hub.docker.com/r/stalchmst/zrb/tags).
-
-### Define Your Tasks First
-
-The `zrb test` and `zrb lint` commands used throughout this guide are not built into Zrb — they're your own project's tasks. Define them once in your project's `zrb_init.py`, naming them exactly `test` and `lint`:
+The `zrb test` and `zrb lint` commands in this page are not built into zrb. They are your project's own tasks, so define them in `zrb_init.py` under exactly those names:
 
 ```python
 from zrb import cli, CmdTask
@@ -36,11 +27,15 @@ cli.add_task(CmdTask(name="test", cmd="pytest"))
 cli.add_task(CmdTask(name="lint", cmd="flake8 ."))
 ```
 
-Swap `pytest` / `flake8 .` for whatever your project actually uses. The image installs zrb without any development tools, so `pytest` and `flake8` are **not** in it: install your project's test dependencies in the pipeline first (for example `pip install -r requirements-dev.txt`), or have the task do it (`cmd="pip install pytest && pytest"`). Skip this file and both `zrb test` and `zrb lint` fail with an unknown-subcommand error and exit non-zero, so the CI step goes red instead of silently passing.
+- **Swap the commands** for whatever your project uses.
+- **The image has no dev tools.** `pytest` and `flake8` are not in it. Install your test dependencies in the pipeline first (`pip install -r requirements-dev.txt`), or let the task do it (`cmd="pip install pytest && pytest"`).
+- **Without the file**, `zrb test` and `zrb lint` fail with an unknown-subcommand error and a non-zero exit, so the step goes red instead of silently passing.
 
-### `ZRB_INIT_STRICT` Already Covers You Here
+## How does zrb behave without a terminal?
 
-A `zrb_init.py` that raises while loading is reported to stderr. Whether startup continues depends on who is reading: at a terminal you can see the error and rerun, so zrb continues. In CI nobody is watching stderr in time, so zrb aborts — `ZRB_INIT_STRICT` defaults to `auto` and resolves that from whether stderr is a terminal. Without that, the failure is only visible in the log:
+**A broken `zrb_init.py` aborts the job.** A `zrb_init.py` that raises while loading is reported to stderr. At a terminal zrb then continues, because you can read the error and rerun. In CI nobody is watching, so zrb aborts instead. `ZRB_INIT_STRICT` defaults to `auto`, which resolves that from whether stderr is a terminal.
+
+Without it, a half-loaded file is dangerous:
 
 ```python
 # zrb_init.py
@@ -49,33 +44,27 @@ config = yaml.safe_load(open("ci.yaml"))   # raises: file missing on this runner
 cli.add_task(CmdTask(name="test", cmd=config["test_cmd"]))
 ```
 
-`deploy` was registered before the exception, so `zrb deploy` runs and exits `0` even though the rest of the file never loaded, leaving the error only in the log. `test` was never registered, so `zrb test` fails with an unknown-subcommand error. A pipeline that runs only the tasks that happened to register before the failure can stay green while the init file is broken — which is what `ZRB_INIT_STRICT` closes.
+`deploy` registered before the exception, so `zrb deploy` runs and exits `0` while the rest of the file never loaded. `test` never registered, so `zrb test` fails. A pipeline that runs only the tasks that happened to register can stay green on a broken init file.
 
-With `ZRB_INIT_STRICT` on, startup fails hard instead: Zrb still attempts every init source and prints every failure, so one run tells you about all of them — then exits `1` before running your command. Pin it explicitly at the job level if you would rather not depend on the stderr reading:
+With strict mode on, zrb still tries every init source and prints every failure, so one run reports them all. Then it exits `1` before running your command. To not depend on the stderr check, pin it at the job level:
 
 ```yaml
 env:
   ZRB_INIT_STRICT: "1"
 ```
 
-### Inputs Read From Stdin
+**Inputs come from stdin.** Without a terminal, an input that would prompt reads one line from stdin instead, so answers can be piped in: `printf 'v1.2\n' | zrb release`. Once stdin is exhausted, each remaining input takes its default, or fails naming the `--flag` to pass.
 
-Without a terminal, an input that would prompt reads one line from stdin instead, so answers can be piped in (`printf 'v1.2\n' | zrb release`). Once stdin is exhausted, each remaining input takes its default, or fails naming the `--flag` to pass. CI runners give stdin no data, so this needs no setup. A caller that keeps stdin open without writing to it (a harness spawning zrb with a pipe) makes zrb wait for that line: pass every value as a `--flag`, or run with `< /dev/null`.
+- CI runners give stdin no data, so this needs no setup.
+- A caller that keeps stdin open and never writes to it, such as a harness spawning zrb with a pipe, makes zrb wait for that line. Pass every value as a `--flag`, or run with `< /dev/null`.
 
-Exit codes follow the shell convention: a failed task exits non-zero, and a run stopped by Ctrl+C or `SIGTERM` exits `130` or `143`, with running commands stopped.
+**Exit codes follow the shell convention.** A failed task exits non-zero. A run stopped by Ctrl+C or `SIGTERM` exits `130` or `143`, and running commands are stopped.
 
----
+`ZRB_INIT_STRICT` and its values are documented in [File Discovery & Loading](../configuration/env-vars.md#file-discovery--loading).
 
-## 2. GitHub Actions
+## GitHub Actions
 
-GitHub Actions allow you to automate workflows directly within your GitHub repository.
-
-### Setup
-
-1. Create directory: `.github/workflows/`
-2. Create workflow file: `ci.yml`
-
-### Example Workflow
+Create `.github/workflows/ci.yml`:
 
 ```yaml
 name: Zrb CI Pipeline
@@ -90,48 +79,42 @@ jobs:
   run-zrb-tasks:
     runs-on: ubuntu-latest
     container:
-      image: stalchmst/zrb:latest  # Pin a 4.x release tag in production
+      image: stalchmst/zrb:latest  # pin a release tag in production
 
     steps:
       - name: Check out repository code
         uses: actions/checkout@v4
 
-      - name: Show Environment Info
+      - name: Show environment info
         run: |
-          echo "🏃 Triggered by: ${{ github.actor }}"
-          echo "🎉 Event: ${{ github.event_name }}"
-          echo "🌲 Branch/Ref: ${{ github.ref }}"
+          echo "Triggered by: ${{ github.actor }}"
+          echo "Event: ${{ github.event_name }}"
+          echo "Branch/Ref: ${{ github.ref }}"
           zrb version
         shell: bash
 
-      - name: Run Tests
-        run: zrb test 
+      - name: Run tests
+        run: zrb test
         shell: bash
 
-      - name: Run Lint
+      - name: Run lint
         run: zrb lint
         shell: bash
 ```
 
-### GitHub Actions Reference
-
-| Key | Description |
-|-----|-------------|
-| `on` | Triggers (push, pull_request) |
-| `container.image` | Docker image to use |
+| Key | Meaning |
+| --- | --- |
+| `on` | What triggers the workflow (push, pull request) |
+| `container.image` | The Docker image every step runs in |
 | `steps[].run` | Shell commands to execute |
-| `shell: bash` | Ensure bash shell in container |
+| `shell: bash` | Forces bash inside the container |
 
----
+## GitLab CI/CD
 
-## 3. GitLab CI/CD
-
-GitLab CI/CD uses a `.gitlab-ci.yml` file in the root of your repository.
-
-### Example Pipeline
+Create `.gitlab-ci.yml` at the repository root:
 
 ```yaml
-image: stalchmst/zrb:latest  # Pin a 4.x release tag in production
+image: stalchmst/zrb:latest  # pin a release tag in production
 
 stages:
   - setup
@@ -139,104 +122,89 @@ stages:
   - lint
 
 before_script:
-  - echo "🚀 Starting CI/CD pipeline..."
+  - echo "Starting CI/CD pipeline..."
   - zrb version
 
 show_info:
   stage: setup
   script:
-    - echo "🏃 Triggered by: $GITLAB_USER_LOGIN"
-    - echo "🌲 Branch: $CI_COMMIT_REF_NAME"
+    - echo "Triggered by: $GITLAB_USER_LOGIN"
+    - echo "Branch: $CI_COMMIT_REF_NAME"
 
 run_tests:
   stage: test
   script:
-    - echo "🧪 Running tests..."
     - zrb test
 
 run_linting:
   stage: lint
   script:
-    - echo "✨ Running linters..."
     - zrb lint
 ```
 
-### GitLab CI/CD Reference
+| Key | Meaning |
+| --- | --- |
+| `image` | The Docker image for all jobs |
+| `stages` | The order of execution |
+| `before_script` | Commands run before each job |
+| `variables` | CI/CD variables; use them for secrets |
 
-| Key | Description |
-|-----|-------------|
-| `image` | Docker image for all jobs |
-| `stages` | Order of execution |
-| `before_script` | Commands before each job |
-| `variables` | CI/CD variables (use for secrets) |
+## Bitbucket Pipelines
 
----
-
-## 4. Bitbucket Pipelines
-
-Bitbucket Pipelines uses a `bitbucket-pipelines.yml` file.
-
-### Example Pipeline
+Create `bitbucket-pipelines.yml` at the repository root:
 
 ```yaml
-image: stalchmst/zrb:latest  # Pin a 4.x release tag in production
+image: stalchmst/zrb:latest  # pin a release tag in production
 
 pipelines:
   default:
     - step:
-        name: "Show Environment Info"
+        name: "Show environment info"
         script:
-          - echo "🚀 Starting CI/CD pipeline..."
+          - echo "Starting CI/CD pipeline..."
           - zrb version
-          - echo "🌲 Branch: $BITBUCKET_BRANCH"
+          - echo "Branch: $BITBUCKET_BRANCH"
 
     - step:
-        name: "Run Tests"
+        name: "Run tests"
         script:
-          - echo "🧪 Running tests..."
           - zrb test
 
     - step:
-        name: "Run Lint"
+        name: "Run lint"
         script:
-          - echo "✨ Running linters..."
           - zrb lint
 ```
 
-### Bitbucket Pipelines Reference
-
-| Key | Description |
-|-----|-------------|
-| `image` | Docker image for all steps |
-| `pipelines.default` | Default pipeline on every push |
-| `step.name` | Descriptive step name |
+| Key | Meaning |
+| --- | --- |
+| `image` | The Docker image for all steps |
+| `pipelines.default` | The pipeline that runs on every push |
+| `step.name` | A label for the step |
 | `step.script` | Shell commands |
 
----
+## Which image tag should I use?
 
-## 5. Choosing the Right Zrb Image Version
+Pin a specific release and update it on purpose.
 
-> 💡 **Best Practice:** Pin your CI/CD pipeline to a specific version.
+| Tag | Pros | Cons |
+| --- | --- | --- |
+| `stalchmst/zrb:<version>` | Reproducible builds | You update it by hand |
+| `stalchmst/zrb:latest` | Always the newest | Can break without warning |
 
-| Approach | Pros | Cons |
-|----------|------|------|
-| `stalchmst/zrb:<version>` | Reproducible builds | Manual updates needed |
-| `stalchmst/zrb:latest` | Always newest | May break unexpectedly |
+Move the tag deliberately, after reading [Upgrading](upgrading.md).
 
-Update the version tag deliberately when ready to adopt newer features or fixes.
+## Related
 
----
-
-## Quick Reference
-
-| Platform | Config File | Image |
-|----------|-------------|-------|
-| GitHub Actions | `.github/workflows/ci.yml` | `stalchmst/zrb:VERSION` |
-| GitLab CI/CD | `.gitlab-ci.yml` | `stalchmst/zrb:VERSION` |
-| Bitbucket | `bitbucket-pipelines.yml` | `stalchmst/zrb:VERSION` |
-
-`ZRB_INIT_STRICT` defaults to `auto` and turns itself on wherever stderr is not a terminal, so a partially-loaded `zrb_init.py` is exit `1` on every platform above without any configuration. Set it to `1` explicitly to pin that. See [Environment Variables](../configuration/env-vars.md#file-discovery--loading).
+- [Operations](README.md) — the other pages on running zrb for a team
+- [Installation → Run zrb in Docker](../get-started/installation.md#run-zrb-in-docker) — the image variants and `docker run` options
+- [File Discovery & Loading](../configuration/env-vars.md#file-discovery--loading) — `ZRB_INIT_STRICT` in full
+- [Inputs](../tasks/inputs.md) — how an input is read from a flag, a position or a prompt
+- [Defining Tasks](../tasks/defining-tasks.md) — write the `test` and `lint` tasks
+- [Upgrading](upgrading.md) — what to check before moving the image tag
+- [Logging](logging.md) — keep the log lines a pipeline would otherwise lose
+- [Web UI](web-ui.md) — run tasks and chat from a browser
 
 ---
 
-🔖 [Documentation Home](../README.md) > [Operations](README.md) > CI/CD Integration
+🔖 [Documentation Home](../README.md) > [Operations](README.md) > CI/CD

@@ -1,5 +1,7 @@
 # Async Task Example
 
+Docs: [Python and Shell Tasks](../../docs/tasks/python-and-shell-tasks.md)
+
 Shows how to create async tasks with `asyncio`.
 
 ## Basic Async Task

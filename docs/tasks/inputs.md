@@ -1,28 +1,23 @@
 🔖 [Documentation Home](../README.md) > [Tasks](README.md) > Inputs
 
-# User Inputs (Input)
+# Inputs
 
-Inputs let you pass parameters to your tasks, whether from a user typing on the command line or from another task.
-
-Inputs are distinct from environment variables; think of them as function arguments for your tasks, designed for values that change with each run.
-
-> ⚠️ **Important:** Inputs are inherited transitively. If Task B depends on Task A, Task B has access to all inputs defined by Task A. When you run Task B, the CLI will prompt for the required inputs of *both* tasks. Where two tasks declare the same input name, the upstream declaration is the one used.
-
----
+Inputs are the parameters of a task, the values that change with each run: a name to greet, a port, a flag. They come from a user on the command line, from a prompt, or from another task. They are distinct from [environment variables](environments.md), which configure a task rather than drive one run.
 
 ## Table of Contents
 
-- [Basic Usage](#basic-usage)
-- [Providing Inputs](#providing-inputs)
-- [Available Input Types](#available-input-types)
-- [Input Type Reference](#input-type-reference)
-- [BoolInput Behavior](#boolinput-behavior)
+- [How do I declare an input?](#how-do-i-declare-an-input)
+- [How do I give a value to an input?](#how-do-i-give-a-value-to-an-input)
+- [Which input types exist?](#which-input-types-exist)
+- [How does `BoolInput` read the command line?](#how-does-boolinput-read-the-command-line)
+- [What does every input accept?](#what-does-every-input-accept)
+- [How do I edit a long value in my editor?](#how-do-i-edit-a-long-value-in-my-editor)
+- [How do I write my own input type?](#how-do-i-write-my-own-input-type)
+- [Related](#related)
 
----
+## How do I declare an input?
 
-## Basic Usage
-
-Let's create a task that says hello to a specific person.
+Pass `input=` a single input or a list, and read the value from `ctx.input.<name>`.
 
 ```python
 from zrb import cli, CmdTask, StrInput, Tpl
@@ -34,51 +29,48 @@ cli.add_task(
       StrInput(name="name", description="The name to greet"),
       StrInput(name="prefix", description="A title to use", default="Mr./Ms."),
     ],
-    # Access inputs via {ctx.input.<name>}
     cmd=Tpl("echo 'Hello {ctx.input.prefix} {ctx.input.name}'"),
   )
 )
 ```
 
----
+Inputs are inherited transitively. If task B depends on task A, B can read every input A declares, and running B prompts for the inputs of both. Where two tasks declare the same name, the upstream declaration wins. An input name with dashes is also readable in snake_case: `is-admin` is `ctx.input.is_admin`.
 
-## Providing Inputs
+## How do I give a value to an input?
 
-Zrb gives you three ways to provide inputs:
+There are three ways.
 
-### 1. Command-Line Flags
+### Command-line flags
 
-Zrb automatically generates CLI flags based on the input names.
+zrb generates a flag for every input name.
 
 ```bash
 zrb hello --name Edward --prefix Mr.
-# Output: Hello Mr. Edward
+# Hello Mr. Edward
 ```
 
-How the arguments are read:
-
 | Form | Meaning |
-|---|---|
+| --- | --- |
 | `--name Edward` | `name` = `Edward` |
-| `--name=Edward` | Same; use it when the value starts with `-` |
+| `--name=Edward` | The same; use it when the value starts with `-` |
 | `--verbose` (followed by another flag or nothing) | `verbose` = `"true"` |
 | `-v` | `v` = `"true"`. A single dash never takes a value, so `-name Edward` sets `name` to `"true"` and leaves `Edward` positional |
-| `-h` / `--help` | Print the task's description and inputs instead of running it |
+| `-h`, `--help` | Print the task's description and inputs instead of running it |
 
 A double-dash flag takes the next argument as its value whenever that argument does not start with `-`. So a `BoolInput` flag followed by a positional value consumes it: `zrb hello --verbose Edward` tries to parse `Edward` as a boolean and fails. Put positional values first (`zrb hello Edward --verbose`), or give the flag an explicit value (`--verbose true Edward`).
 
-### 2. Positional Arguments
+### Positional arguments
 
-By default (`allow_positional_parsing=True` on every input), you can also supply values positionally, in the order the inputs were declared — no flag names needed.
+Every input has `allow_positional_parsing=True` by default, so values can also come in declaration order, with no flag names.
 
 ```bash
 zrb hello Edward Mr.
-# Output: Hello Mr. Edward
+# Hello Mr. Edward
 ```
 
-### 3. Interactive Prompt
+### Interactive prompt
 
-If you run the task without providing its inputs on the command line, Zrb uses `prompt_toolkit` to prompt you for each missing one — including inputs that have a default, unless you set `always_prompt=False` on them (then the default is used silently).
+Run the task without the inputs and zrb prompts for each missing one with `prompt_toolkit`. That includes inputs that have a default, unless you set `always_prompt=False` on them (the default is then used silently).
 
 ```bash
 $ zrb hello
@@ -89,27 +81,19 @@ Hello Dr. Edward
 
 The prompt shows the input's `prompt=` text, falling back to its name, and a default in brackets (Enter accepts it).
 
----
+## Which input types exist?
 
-## Available Input Types
+Use these concrete classes. Do not use the abstract `AnyInput` base.
 
-Zrb provides concrete input classes for different data types. Always use these specific classes rather than the abstract `AnyInput` base class.
-
-| Input Type | Description | Use Case |
-|------------|-------------|----------|
-| `StrInput` | Standard string text | Names, messages, paths |
-| `IntInput` | Integer validation | Counts, ports, iterations |
-| `FloatInput` | Floating-point numbers | Ratios, thresholds |
-| `BoolInput` | Boolean flags | Enable/disable options |
-| `PasswordInput` | Hidden input | Passwords, secrets, API keys |
-| `OptionInput` | Selection from list | Predefined choices |
+| Type | Holds | Typical use |
+| --- | --- | --- |
+| `StrInput` | A string | Names, messages, paths |
+| `IntInput` | An integer | Counts, ports |
+| `FloatInput` | A float | Ratios, thresholds |
+| `BoolInput` | A boolean | Enable or disable options |
+| `PasswordInput` | A hidden string | Passwords, API keys |
+| `OptionInput` | One of a list | Predefined choices |
 | `TextInput` | Multi-line text, edited in your editor | Commit messages, long prompts |
-
----
-
-## Input Type Reference
-
-### Comprehensive Example
 
 ```python
 from zrb import Task, StrInput, IntInput, FloatInput, BoolInput, PasswordInput, OptionInput, cli
@@ -127,44 +111,46 @@ task = cli.add_task(
                 name="role",
                 description="Primary system role",
                 options=["viewer", "editor", "owner"],
-                default="viewer"
-            )
+                default="viewer",
+            ),
         ],
-        action=lambda ctx: ctx.print(f"Creating user {ctx.input.username}...")
+        action=lambda ctx: ctx.print(f"Creating user {ctx.input.username}..."),
     )
 )
 ```
 
----
-
-## BoolInput Behavior
-
-`BoolInput` has specific command-line behavior.
+## How does `BoolInput` read the command line?
 
 | To set | Command | Result |
-|--------|---------|--------|
-| `True` | `zrb create-user --username alice --is-admin` | Flag present = `True` |
-| `False` | `zrb create-user --username alice --is-admin false` | Explicit value required |
+| --- | --- | --- |
+| `True` | `zrb create-user --username alice --is-admin` | The flag alone means `True` |
+| `False` | `zrb create-user --username alice --is-admin false` | An explicit value is required |
 
-> ⚠️ **Note:** The `--no-<flag>` syntax is **not** supported. Use `--flag false` instead.
+The `--no-<flag>` form is not supported. Use `--flag false`.
 
----
+## What does every input accept?
 
-## Quick Reference
+Every input takes `name` (required) plus the parameters below.
 
-Every input takes `name` (required) plus `description`, `prompt`, `default`, `allow_empty`, `allow_positional_parsing`, and `always_prompt`. Type-specific extras:
+| Parameter | Meaning |
+| --- | --- |
+| `description` | Help text shown by `--help`. The name when unset |
+| `prompt` | Text of the interactive prompt. The name when unset |
+| `default` | Value used when none is given: a literal, a `Tpl`, or a callable taking `ctx` |
+| `allow_empty` | Whether an empty answer is accepted. Default `False`: the prompt repeats until something is entered |
+| `allow_positional_parsing` | Whether the value may be given as a bare positional argument. Default `True` |
+| `always_prompt` | Whether to prompt even when a default exists. Default `True`; set `False` for inputs whose default is nearly always right |
 
-| Input Type | Extra Parameters |
-|------------|------------------|
-| `StrInput`, `IntInput`, `FloatInput`, `BoolInput`, `PasswordInput` | — |
-| `OptionInput` | `options` (the allowed values) |
+Type-specific extras:
+
+| Type | Extra parameters |
+| --- | --- |
+| `OptionInput` | `options`, the allowed values |
 | `TextInput` | `editor`, `extension`, `comment_start`, `comment_end` |
 
-An input name with dashes is also readable in snake_case: `is-admin` is `ctx.input.is_admin`.
+## How do I edit a long value in my editor?
 
-### `TextInput` in Your Editor
-
-`TextInput` opens a temporary file in `editor` (default `ZRB_EDITOR`; when neither is set it prompts inline). `extension` names the temporary file, which drives syntax highlighting. The prompt is written at the top of the file as a comment, using `comment_start` and `comment_end`, which are inferred from `extension` (`# ` for `.py`/`.rb`/`.sh`, `<!-- ... -->` for `.md`/`.html`, `//` otherwise) unless given. The prompt line is removed from the value you save.
+`TextInput` opens a temporary file in `editor` (default `ZRB_EDITOR`; when neither is set it prompts inline). `extension` names the temporary file, which drives syntax highlighting. The prompt is written at the top of the file as a comment, using `comment_start` and `comment_end`, which are inferred from `extension` (`# ` for `.py`, `.rb` and `.sh`, `<!-- ... -->` for `.md` and `.html`, `//` otherwise) unless you give them. The prompt line is removed from the value you save.
 
 ```python
 from zrb import CmdTask, TextInput, Tpl, cli
@@ -178,9 +164,9 @@ cli.add_task(
 )
 ```
 
-### Custom Input Types
+## How do I write my own input type?
 
-Subclass `BaseInput` (`from zrb import BaseInput`). Every value arrives as a string; override `_parse_str_value(str_value)` to convert it (raise `ValueError` to reject it) and `_expected_value_description()` to name what is accepted in the error message:
+Subclass `BaseInput` (`from zrb import BaseInput`). Every value arrives as a string. Override `_parse_str_value(str_value)` to convert it, raising `ValueError` to reject it, and `_expected_value_description()` to name what is accepted in the error message.
 
 ```python
 from zrb import BaseInput
@@ -196,6 +182,21 @@ class PortInput(BaseInput):
     def _expected_value_description(self) -> str:
         return "a port number between 1 and 65535"
 ```
+
+Use it like any other input: `input=PortInput(name="port", default="8080")`.
+
+## Related
+
+- [Environments](environments.md) — the other parameter object: configuration a task reads rather than values that change per run
+- [Defining tasks](defining-tasks.md) — the `input` parameter among the others
+- [Context and XCom](context-and-xcom.md) — `ctx.input` and how `Tpl` reads it
+- [Dependencies and flow](dependencies-and-flow.md) — how inputs flow along `upstream` edges, and `run(kwargs=...)`
+- [Triggers and schedulers](triggers-and-schedulers.md) — a `Callback` fills a task's inputs from an event
+- [Web UI](../operations/web-ui.md) — inputs rendered as form fields
+- [Examples: basic-task](../../examples/basic-task/README.md) — inputs with defaults, runnable
+- [CI/CD](../operations/ci-cd.md) — run zrb tasks in a pipeline
+- [CLI and groups](cli-and-groups.md) — organize tasks as commands
+- [File operations](file-operations.md) — generate files from templates and sync them
 
 ---
 

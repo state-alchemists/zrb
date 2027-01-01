@@ -1,27 +1,32 @@
 🔖 [Documentation Home](../README.md) > [Operations](README.md) > White-labeling
 
-# White-labeling: Creating a Custom CLI
+# White-labeling: Your Own CLI
 
-Package your Zrb tasks and configuration into a Python library and you get a custom, branded command-line interface running on the Zrb engine.
-
-That is how a company distributes internal tooling: users type `acme-cli` instead of `zrb`.
-
----
+Package your tasks into a Python library and ship a branded command on the zrb engine, so users type `acme` instead of `zrb`. This is how a company distributes internal tooling. Read this page when you want your own command name, banner and environment prefix.
 
 ## Table of Contents
 
-- [Project Setup](#1-project-setup)
-- [Define Your Tasks](#2-define-your-tasks)
-- [Create the Entry Point](#3-create-the-custom-entry-point-__main__py)
-- [Link the Command](#4-link-the-command)
-- [Install and Run](#5-install-and-run)
-- [Quick Reference](#quick-reference)
+- [What do I change, and how?](#what-do-i-change-and-how)
+- [Step 1: create the package](#step-1-create-the-package)
+- [Step 2: define your tasks](#step-2-define-your-tasks)
+- [Step 3: write the entry point](#step-3-write-the-entry-point)
+- [Step 4: link the command](#step-4-link-the-command)
+- [Step 5: install and run](#step-5-install-and-run)
+- [Reference: the branding variables](#reference-the-branding-variables)
+- [Related](#related)
 
----
+## What do I change, and how?
 
-## 1. Project Setup
+| You want to change | Use |
+| --- | --- |
+| The command name, description and banner | `<PREFIX>_ROOT_GROUP_NAME`, `<PREFIX>_ROOT_GROUP_DESCRIPTION`, `<PREFIX>_BANNER` |
+| The prefix of every zrb variable (`ZRB_*` becomes `ACME_*`) | `_ZRB_ENV_PREFIX` |
+| Which built-in tasks show up | `<PREFIX>_BUILTIN_TASKS_ENABLED` |
+| The tasks your users get | Import your task modules before calling `serve_cli()` |
 
-Create a new Python package using Poetry:
+All of it is set in the process environment before `serve_cli()` runs, from your package's entry point.
+
+## Step 1: create the package
 
 ```bash
 poetry new acme-cli
@@ -29,11 +34,9 @@ cd acme-cli
 poetry add zrb
 ```
 
----
+## Step 2: define your tasks
 
-## 2. Define Your Tasks
-
-Create your specialized tasks inside your package (`acme_cli/tasks.py`):
+Register tasks on `cli`, exactly as in a `zrb_init.py`:
 
 ```python
 # acme_cli/tasks.py
@@ -43,101 +46,103 @@ from zrb.runner.cli import cli
 deploy_prod = cli.add_task(
     CmdTask(
         name="deploy-prod",
-        cmd="echo 'Deploying to Acme Corp Production!'"
+        cmd="echo 'Deploying to Acme Corp Production!'",
     )
 )
 ```
 
----
+## Step 3: write the entry point
 
-## 3. Create the Custom Entry Point (`__main__.py`)
-
-This file overrides Zrb's default environment configurations to re-brand the CLI, load your tasks, and then invoke the Zrb runner.
+`__main__.py` sets the branding variables, loads your tasks so they register, and then starts zrb's runner.
 
 ```python
 # acme_cli/__main__.py
 import os
+
 from zrb.runner.cli import cli
 
-# 1. Import your tasks so they register with the 'cli' object
-import acme_cli.tasks 
+# Import your tasks so they register with the `cli` object
+import acme_cli.tasks
+
 
 def run_acme_cli():
-    # 2. White-label configuration overrides
-    
-    # Change the env prefix: ZRB_LOGGING_LEVEL becomes ACME_LOGGING_LEVEL
-    os.environ["_ZRB_ENV_PREFIX"] = "ACME" 
-    
-    # Rebrand the root command name
+    # The prefix: ZRB_LOGGING_LEVEL becomes ACME_LOGGING_LEVEL
+    os.environ["_ZRB_ENV_PREFIX"] = "ACME"
+
+    # The root command
     os.environ["ACME_ROOT_GROUP_NAME"] = "acme"
     os.environ["ACME_ROOT_GROUP_DESCRIPTION"] = "Acme Corp Internal Tools"
-    
-    # Custom ASCII Banner
+
+    # The banner
     os.environ["ACME_BANNER"] = """
-      ___                       
-     / _ \\                      
-    / /_\\ \\ ___ _ __ ___   ___  
-    |  _  |/ __| '_ ` _ \\ / _ \\ 
-    | | | | (__| | | | | |  __/ 
-    \\_| |_/\\___|_| |_| |_|\\___| 
+      ___
+     / _ \\
+    / /_\\ \\ ___ _ __ ___   ___
+    |  _  |/ __| '_ ` _ \\ / _ \\
+    | | | | (__| | | | | |  __/
+    \\_| |_/\\___|_| |_| |_|\\___|
     Acme Corp Automation v1.0
     """
 
-    # 2b. Your own ACME_* variables that sit close to a real setting's name
+    # Your own ACME_* variables that sit close to a real setting's name
     # (ACME_LLM_PROXY_BASE_URL beside ACME_LLM_BASE_URL). Comma-separated,
-    # without the prefix, exact or with a '*' glob: this keeps the startup
+    # without the prefix, exact or with a '*' glob. This keeps the startup
     # mistyped-variable warning from calling them typos of a setting.
     os.environ["ACME_PROJECT_ENV_KEYS"] = "LLM_PROXY_*,LLM_PLUGIN_DIR"
 
-    # 3. Invoke the main Zrb engine
+    # Start the zrb engine
     from zrb.__main__ import serve_cli
+
     serve_cli()
+
 
 if __name__ == "__main__":
     run_acme_cli()
 ```
 
----
+## Step 4: link the command
 
-## 4. Link the Command
-
-If using Poetry, update your `pyproject.toml` to link the command name to your entry point:
+With Poetry, point a script name at the entry point in `pyproject.toml`:
 
 ```toml
 [tool.poetry.scripts]
 acme = "acme_cli.__main__:run_acme_cli"
 ```
 
----
-
-## 5. Install and Run!
-
-Install your package locally:
+## Step 5: install and run
 
 ```bash
 poetry install
-```
-
-Now, instead of `zrb`, you have a fully branded CLI.
-
-```bash
 acme deploy-prod
 ```
 
-This runs your custom task directly. Your custom "Acme" banner is displayed when `acme` is invoked bare (no task name), i.e. running just `acme` shows the group info screen with the banner; running a specific task like `acme deploy-prod` goes straight to task execution and does not print the banner. Either way, the help menus reference `acme` instead of `zrb`, and your custom tasks are ready to go.
+- **Bare `acme`** shows the group info screen with your banner.
+- **`acme deploy-prod`** goes straight to the task and prints no banner.
+- **Help menus** say `acme`, not `zrb`.
 
----
+## Reference: the branding variables
 
-## Quick Reference
+| Variable | Meaning |
+| --- | --- |
+| `_ZRB_ENV_PREFIX` | The prefix for every variable, such as `ACME` |
+| `<PREFIX>_ROOT_GROUP_NAME` | The command name |
+| `<PREFIX>_ROOT_GROUP_DESCRIPTION` | The command description |
+| `<PREFIX>_BANNER` | The ASCII banner |
+| `<PREFIX>_BUILTIN_TASKS_ENABLED` | `on` by default, so your CLI still lists every zrb builtin group (`llm`, `git`, `util`, ...). Set `off` to show only your tasks |
+| `<PREFIX>_PROJECT_ENV_KEYS` | Your own variables close to a real setting's name, so the mistyped-variable warning leaves them alone. Comma-separated, without the prefix: exact (`LLM_PLUGIN_DIR`) or a `*` glob (`LLM_PROXY_*`). It silences the warning only; a name listed here never becomes a suggestion for another variable |
 
-| Environment Variable | Description |
-|---------------------|-------------|
-| `_ZRB_ENV_PREFIX` | Prefix for all env vars (e.g., `ACME`) |
-| `<PREFIX>_ROOT_GROUP_NAME` | CLI command name |
-| `<PREFIX>_ROOT_GROUP_DESCRIPTION` | CLI description |
-| `<PREFIX>_BANNER` | ASCII art banner |
-| `<PREFIX>_BUILTIN_TASKS_ENABLED` | `on` by default, so the branded CLI still lists every zrb builtin group (`llm`, `git`, `util`, …). Set it to `off` to show only your own tasks |
-| `<PREFIX>_PROJECT_ENV_KEYS` | Your own variables that sit close to a real setting's name, so the startup mistyped-variable warning leaves them alone. Comma-separated, without the prefix: exact (`LLM_PLUGIN_DIR`) or a `*` glob (`LLM_PROXY_*`). Silence only — a name listed here never becomes a suggestion for another variable |
+The unprefixed versions (`ZRB_ROOT_GROUP_NAME`, `ZRB_BANNER`, `ZRB_PROJECT_ENV_KEYS`) are in [Core Configuration](../configuration/env-vars.md#core-configuration).
+
+## Related
+
+- [Operations](README.md) — the other pages on running zrb for a team
+- [Core Configuration](../configuration/env-vars.md#core-configuration) — the settings the prefix applies to
+- [CLI and Groups](../tasks/cli-and-groups.md) — the `cli` object and how tasks attach to it
+- [Defining Tasks](../tasks/defining-tasks.md) — write the tasks you ship
+- [Web UI](web-ui.md) — rebrand the browser interface too
+- [Extending zrb](../extending-zrb.md) — other ways to change zrb without forking it
+- [Choosing a harness](../agent/harness-comparison.md) — when zrb fits, compared with other agent harnesses
+- [Configuration](../configuration/README.md) — how settings are read, and which page has each one
 
 ---
 

@@ -1,5 +1,7 @@
 # Programmable Live Context Example
 
+Docs: [Programming the Prompt](../../docs/agent/prompts.md)
+
 This example demonstrates `prompt_manager.add_live_context(name, provider)` — injecting volatile, per-turn runtime state into the agent's `<live-context>` block.
 
 ## System Prompt vs Live Context

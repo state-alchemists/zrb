@@ -1,5 +1,7 @@
 # Telegram + CLI Chat Example
 
+Docs: [Custom UI](../../docs/agent/custom-ui.md)
+
 This example provides **CLI + Telegram dual mode** chat. Both Telegram and terminal receive all messages and can respond.
 
 ## Setup

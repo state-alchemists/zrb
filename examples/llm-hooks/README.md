@@ -1,5 +1,7 @@
 # LLM Hook Examples
 
+Docs: [Hooks](../../docs/agent/hooks.md)
+
 This example demonstrates the zrb hook system for LLM chat sessions.
 
 ## What Are Hooks?

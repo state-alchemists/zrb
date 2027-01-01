@@ -1,12 +1,61 @@
-🔖 [Documentation Home](../README.md) > [Agent](README.md) > Plugin API
+🔖 [Documentation Home](../README.md) > [Agent](README.md) > Plugins
 
-# The Plugin API: `zrb.plugin`
+# Plugins
+
+Package a capability once and share it: skills, sub-agents and hooks as a plain directory, or tools, triggers, models and chat customizations as an installed Python package. This page covers both kinds and tells you which to pick.
+
+## Table of Contents
+
+- [Which kind of plugin](#which-kind-of-plugin)
+- [Directory plugins: skills, agents and hooks](#directory-plugins-skills-agents-and-hooks)
+- [Python plugins: the `zrb.plugin` API](#python-plugins-the-zrbplugin-api)
+  - [Loading a plugin](#loading-a-plugin)
+  - [Check the version first](#check-the-version-first)
+  - [Customizing the chat: `on_chat`](#customizing-the-chat-on_chat)
+  - [One example for each kind of plugin](#one-example-for-each-kind-of-plugin)
+  - [What `zrb.plugin` offers](#what-zrbplugin-offers)
+  - [Version policy](#version-policy)
+  - [Keeping a plugin on the API](#keeping-a-plugin-on-the-api)
+- [Related](#related)
+
+## Which kind of plugin
+
+| I want to share… | Use | Mechanism |
+| --- | --- | --- |
+| Skills, sub-agents or hooks written as files, including Claude Code plugins | A **directory plugin** | Add its parent directory to `ZRB_LLM_PLUGIN_DIRS` |
+| A tool, a trigger, a model getter, a chat customization, or anything needing Python | A **Python plugin** | An installed package named in `ZRB_INIT_MODULES`, importing only from `zrb.plugin` |
+| One tool or hook for one project | Neither | Write it in `zrb_init.py` ([Tools](tools.md), [Hooks](hooks.md#define-hooks-in-python)) |
+
+## Directory plugins: skills, agents and hooks
+
+Set `ZRB_LLM_PLUGIN_DIRS` to a colon-separated (semicolon on Windows) list of paths:
+
+```bash
+export ZRB_LLM_PLUGIN_DIRS="/opt/zrb-plugins:/home/user/my-plugins"
+```
+
+Each listed path is a directory **of** plugins. A plugin is a subdirectory carrying a `.claude-plugin/plugin.json` manifest; its `skills/` and `agents/` are loaded:
+
+```text
+/opt/zrb-plugins/
+└── my-plugin/
+    ├── .claude-plugin/plugin.json
+    ├── skills/
+    └── agents/
+```
+
+- **Claude's own layouts are read too.** zrb reads a plugin checked out directly, a plugin a marketplace checkout publishes under `plugins/<plugin>/` (the marketplace manifest's `source` decides; a marketplace may also publish skills from its own root), and an installed plugin unpacked under `cache/`.
+- **Installed plugins are located through `installed_plugins.json`.** It records the `installPath`, because the cache path carries a version directory no fixed pattern can guess. When a marketplace checkout and an installed copy publish the same skill, the installed copy wins.
+- **Hooks are the exception.** They are read from `hooks.json` and `hooks/` directly under each listed path, not from inside each plugin ([Hooks → Where hooks live](hooks.md#where-hooks-live)).
+- **Plugins inside a config directory** (`<config dir>/plugins/<plugin>/skills/` and `agents/`) are found the same way; discovery paths are on [Skills](skills.md) and [Sub-agents](sub-agents.md).
+
+## Python plugins: the `zrb.plugin` API
 
 A plugin is code that lives in its own repository and extends zrb: a tool, a hook, a skill, a trigger, a model, a face for the chat. `zrb.plugin` is the one module a plugin imports from. Its names are promised to keep working under a version number, so a plugin does not break when zrb moves a class from one directory to another.
 
 Reach for it instead of `zrb.llm.capabilities.hook` or `zrb.llm.engine.agent`: those paths are zrb's internals and change whenever a layer is reshaped. A plugin that imported them carried a `try`/`except ImportError` ladder per name; with `zrb.plugin` it carries none. The design is recorded in [ADR-0092](../adr/adr-0092.md).
 
-## Loading a plugin
+### Loading a plugin
 
 `ZRB_INIT_MODULES` takes importable module names, comma-separated (a colon also separates them). zrb imports each one at startup, before the `zrb_init.py` files it discovers (see [Environment Variables](../configuration/env-vars.md)).
 
@@ -20,7 +69,7 @@ zrb llm chat
 
 Naming the package rather than a module inside it keeps one entry point and leaves the package free to add modules around it. Any importable module is legal here, including a submodule, when a package wants its `__init__.py` to stay cheap.
 
-### Keep the package importable without zrb
+#### Keep the package importable without zrb
 
 A package that also ships a console command of its own has to import on a machine where zrb is absent. Keep the registration in a private module and import it only when the facade is there:
 
@@ -40,7 +89,7 @@ Code that is not an importable package goes in `ZRB_INIT_SCRIPTS` as an absolute
 
 A plugin that raises while loading is reported with its file, line and exception type, and zrb carries on. Set `ZRB_INIT_STRICT` to make the failure fatal.
 
-## Check the version first
+### Check the version first
 
 Call `require_plugin_api` before anything else the plugin imports from zrb:
 
@@ -58,7 +107,7 @@ zrb-nudge needs zrb plugin API 1.3, but zrb 4.19.1 provides 1.0. Upgrade zrb.
 
 `require_plugin_api` lives in the module that loads nothing else, so the check works even on a zrb whose other names have changed. `PLUGIN_API_VERSION` is the `(major, minor)` pair zrb provides.
 
-## Customizing the chat: `on_chat`
+### Customizing the chat: `on_chat`
 
 `zrb llm chat` is registered as a stand-in that loads the real chat task, with pydantic-ai behind it, only when a command addresses it. A plugin that imported the task to add a tool would undo that, and every `zrb` command would pay for it. `on_chat` hands over the work instead of the task:
 
@@ -75,9 +124,9 @@ on_chat(add_tools)
 
 The callback runs once, in registration order, when the task loads, before anyone else sees it. If the task has already loaded, it runs at once. Annotate the parameter with `LLMChatTask` (exported from `zrb.plugin` for that) when you want completion on it. The same mechanism is described in [ADR-0031](../adr/adr-0031.md).
 
-## One example for each kind of plugin
+### One example for each kind of plugin
 
-### A tool
+#### A tool
 
 ```python
 from zrb.plugin import Capability, auto_approve, on_chat, tag
@@ -101,7 +150,7 @@ on_chat(add_ticket_tool)
 
 `tag` states what the tool may do, so plan mode and the permission policy can judge it; an untagged tool is `Capability.UNKNOWN`, which plan mode denies. `auto_approve(name)` approves calls without asking; leave it out for a tool that writes. `read_file_tool` and `run_shell_command_tool` are zrb's own `Read` and `Shell`, for a plugin that hands them to a sub-agent it builds.
 
-### A hook
+#### A hook
 
 ```python
 from zrb.plugin import HookContext, HookEvent, HookManager, HookResult, on_chat
@@ -119,7 +168,7 @@ on_chat(lambda task: task.append_hook_factory(register_greeting))
 
 `HookConfig`, `HookType` and `AgentHookConfig` describe a hook declared as data (a command, a prompt or an agent) rather than a Python callable. `get_current_hook_manager()` returns the manager of the run that is executing, for code that fires or registers a hook from inside a tool.
 
-### A skill
+#### A skill
 
 ```python
 from pathlib import Path
@@ -137,7 +186,7 @@ skill_registry.add_skill(
 
 A plugin registers a skill through `skill_registry`, the shared registry every chat reads. It does not use the skill manager, which is how zrb reads the registry back and may change shape.
 
-### A trigger
+#### A trigger
 
 A trigger is a callable returning an async iterable; every item it yields becomes a user turn. It yields what the user would have typed:
 
@@ -161,7 +210,7 @@ on_chat(lambda task: task.append_trigger(stand_up_reminder))
 
 `TriggerInput` is text with attachments and an `InputProvenance`, which says where the turn came from, so the chat does not treat a reminder as the user's own words. `TriggerMessage` is the lighter text-plus-attachments item, and a trigger that answers a pending approval or question yields a `TriggerReply`.
 
-### A model getter
+#### A model getter
 
 ```python
 from zrb.plugin import model_resolver
@@ -180,9 +229,9 @@ model_resolver.model_getter = get_model
 
 zrb resolves every model name through `model_resolver`. Wrap the getter that is there, so two plugins compose, and return `model` unchanged for a name that is not yours. `ModelResolver` is the type, for annotations.
 
-## What `zrb.plugin` offers
+### What `zrb.plugin` offers
 
-### `zrb.plugin`
+#### `zrb.plugin`
 
 | Name | What it is |
 | --- | --- |
@@ -210,7 +259,7 @@ zrb resolves every model name through `model_resolver`. Wrap the getter that is 
 
 Where a name is also a top-level `zrb` export, `zrb.plugin.X is zrb.X`.
 
-### `zrb.plugin.ui`
+#### `zrb.plugin.ui`
 
 For a plugin that puts the chat's questions somewhere else, such as a speech bubble or a phone.
 
@@ -221,7 +270,7 @@ For a plugin that puts the chat's questions somewhere else, such as a speech bub
 | `StdUI` | The plain-terminal UI, as a fallback to delegate to |
 | `AnyUI` | The UI contract (the same object as `zrb.AnyUI`) |
 
-### `zrb.plugin.media`
+#### `zrb.plugin.media`
 
 For a plugin that gives zrb a voice, an ear or an eye.
 
@@ -233,7 +282,7 @@ For a plugin that gives zrb a voice, an ear or an eye.
 | `get_talk_command` | The command that starts and stops an on-demand recording (`/voice` unless renamed); empty if none |
 | `get_remote_voice_url` | The face server's URL when the voice lives there, otherwise `None` |
 
-## Version policy
+### Version policy
 
 `PLUGIN_API_VERSION` is `(major, minor)`:
 
@@ -244,7 +293,7 @@ For a plugin that gives zrb a voice, an ear or an eye.
 
 Names a plugin needs that are not here yet are added in a minor release. Open an issue or a pull request that adds the name to the facade, and regenerate `test/plugin_api_snapshot.json` with the minor bump.
 
-## Keeping a plugin on the API
+### Keeping a plugin on the API
 
 A plugin that imports a deep `zrb.llm...` path again will break again. A test in the plugin's own repository can fail the build when one slips in:
 
@@ -283,6 +332,20 @@ def test_the_plugin_imports_only_the_plugin_api():
 
 Utilities that have nothing to do with the chat (`zrb.util.file`, `zrb.git.commands`) are not part of this API; allow the ones you use by name.
 
+## Related
+
+- [Skills](skills.md): the `SKILL.md` format and discovery paths a directory plugin ships into
+- [Sub-agents](sub-agents.md): the `AGENT.md` format a directory plugin ships into
+- [Hooks](hooks.md): hook locations and `HookContext` / `HookResult`, which `zrb.plugin` re-exports
+- [Tools](tools.md): write the tool a plugin registers
+- [Permissions](permissions.md): `Capability` and `tag`, which a plugin tool needs so plan mode can judge it
+- [Approval](approval.md): `auto_approve` and the approval channel contract a plugin can implement
+- [Custom UI](custom-ui.md): the UI contract behind `zrb.plugin.ui`
+- [Voice and Camera](voice-and-camera.md): the speech and camera backends behind `zrb.plugin.media`
+- [Claude Code Compatibility](claude-compatibility.md): what differs from Claude Code plugins
+- [Environment Variables](../configuration/env-vars.md): `ZRB_INIT_MODULES`, `ZRB_INIT_SCRIPTS`, `ZRB_INIT_STRICT`
+- [Programming the Voice](programming-the-voice.md): write the speech, dictation or transport backend a plugin registers
+
 ---
 
-🔖 [Documentation Home](../README.md) > [Agent](README.md) > Plugin API
+🔖 [Documentation Home](../README.md) > [Agent](README.md) > Plugins

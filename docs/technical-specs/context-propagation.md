@@ -4,7 +4,7 @@
 
 Zrb threads execution state through async coroutines with `contextvars.ContextVar` instead of explicit parameters. Every public ambient `ContextVar` is indexed in `src/zrb/contextvars.py`, split into five layers; the few private ones, which only their own module reads, are listed under [Private Variables](#private-variables). `test/architecture/test_contextvar_registry_complete.py` walks `src/zrb` for `ContextVar(` definitions and fails on one that is in neither place. Update this page whenever you add, remove, or rename one.
 
-For the design rationale in brief, see [Implicit State via ContextVars](../architecture/_merge-philosophy.md#implicit-state-via-contextvars); for where the agent-run variables are bound during a chat request, see [LLM Chat Request Lifecycle](../architecture/chat-request-tour.md).
+The design rationale is [ADR-0004](../adr/adr-0004.md), and [The System](../architecture/0-system/system.md) shows where ambient state fits. For where the agent-run variables are bound during a chat request, see the [Chat Request Tour](../architecture/chat-request-tour.md).
 
 ---
 
@@ -20,6 +20,7 @@ For the design rationale in brief, see [Implicit State via ContextVars](../archi
 - [Known Inefficiency: env Dict Copy](#known-inefficiency-env-dict-copy)
 - [Gotcha: asyncio.create_task() and Context Timing](#gotcha-asynciocreate_task-and-context-timing)
 - [Gotcha: ThreadPoolExecutor Does Not Copy the Context](#gotcha-threadpoolexecutor-does-not-copy-the-context)
+- [Related](#related)
 
 ---
 
@@ -87,29 +88,29 @@ What the scope's fields hold, and the getter that reads each:
 
 ## RunScope: the One Typed Carrier
 
-A run's per-run state used to be a dozen variables, with partial copies in `RunEnvironment`, `AuthoritySnapshot` and the tuple `resolve_context_dependencies` returns, and "nested" inferred from a non-empty run-scope string. `RunScope` is one frozen dataclass holding all of it:
+A run's per-run state is one frozen dataclass, `RunScope`. It holds the UI, confirmation, approval, hook, limiter and model state, and the run's place in the tree of runs, so "nested" is read from `parent`, not inferred:
 
 ```python
 @dataclass(frozen=True, eq=False)
 class RunScope:
     ui; tool_confirmation; yolo; approval_channel; hook_manager; limiter
     model; small_model; multimodal_model
-    run_id: str                  # was current_agent_run_scope
-    parent: RunScope | None      # the run this one started inside; replaces the nested flag
+    run_id: str
+    parent: RunScope | None      # the run this one started inside
     turn_id: str
     # is_nested == (parent is not None)
 ```
 
 `_bind_run_context` builds it and binds `current_run_scope`, with `parent` the enclosing run's scope, so a sub-agent chains to its delegator, and that one to its own. A run marked `nested` with no run bound (a live sub-agent's continuation after its delegator ended) takes `UNBOUND_PARENT_RUN` as its parent, so `nested` still reads as "has a parent". A run explicitly marked top-level has none, even inside another run. Permission, sandbox and agent mode are not in it: they change mid-run (`gates.py`), so they stay ambient.
 
-**The scope is the only carrier.** The per-field variables the scope replaced (`current_ui`, `current_tool_confirmation`, `current_yolo`, `current_approval_channel`, `current_hook_manager`, `current_llm_limiter`, `current_model`, `current_small_model`, `current_multimodal_model`, `current_agent_run_scope`, `current_nested_run`, `current_turn_id`) are gone, from `agent_state.py` and from `zrb.contextvars`.
+**The scope is the only carrier.** There is no per-field variable for the UI, confirmation, yolo flag, approval channel, hook manager, limiter, models, run id, nesting or turn id: each is a field of the scope, read through a typed getter.
 
 - The typed getters (`get_current_ui`, `get_current_yolo`, `get_current_turn_id`, `get_run_hook_manager`, `get_run_llm_limiter`, the model getters, `get_current_agent_run_scope`, `is_current_run_nested`, ...) read the scope and answer the field's default when none is bound. `resolve_context_dependencies`, `TurnCursor` and the turn trace read through them like any other caller.
 - `override_run_scope(**fields)` binds a copy of the current scope with those fields changed, for the `with` block. It is the one way to change what the getters answer, inside a run (the hook executor hiding the UI, tool confirmation and approval channel from a hook, a hook's agent marking itself nested, a sub-agent resuming under `AuthoritySnapshot`'s captured handler and channel, `session_model_scope`) and outside one. Outside a run it copies `UNBOUND_PARENT_RUN`, a scope of defaults, so a field nobody set reads as its default there too; a task naming its turn's id before the run exists and the idle-compaction model scope do this. A scope bound outside a run has an empty `run_id` and no parent, so a run started inside it is still top-level unless marked nested.
 - `AuthoritySnapshot` is not derived from the scope: half of it is policy, which is not in the scope, and `yolo` may be an explicit override. It captures through the getters, so what it holds agrees with the scope.
-- `test/architecture/test_run_scope_is_the_only_carrier.py` fails if a removed variable is defined, imported, exported or named again anywhere under `src/zrb`.
+- `test/architecture/test_run_scope_is_the_only_carrier.py` fails if a per-field variable for scope state is defined, imported, exported or named anywhere under `src/zrb`.
 
-**Breaking, for an embedder.** Code that bound or read one of the removed variables (`zrb.contextvars.current_ui` and the rest) must read the getter and bind with `override_run_scope`; `current_run_scope` and every getter stay exported. `zrb.llm.capabilities.approval.current_approval_channel`, a second route to one of them, is removed too. The `zrb.plugin` surface does not change.
+**For an embedder.** Read a field through its getter and bind a change with `override_run_scope`. `current_run_scope` and every getter are exported from `zrb.contextvars`; the `zrb.plugin` surface reaches them the same way.
 
 `test/llm/engine/agent/run/test_run_scope.py` holds the agreement: every getter and the scope agree in a top-level run, a nested run, an `AuthoritySnapshot` rebind, a narrowed hook scope and a scope bound outside a run.
 
@@ -213,6 +214,17 @@ executor.submit(contextvars.copy_context().run, callable, *args)
 Copy what is safe to use from the other thread, not everything. The hook executor runs each **command** hook in an event loop of its own, so it clears the scope's `ui`, `tool_confirmation` and `approval_channel`, on it and on every parent scope (`without_caller_authority`), in the copy (`_copy_context_for_hook`): all three are driven from the caller's loop, and a hook tool reaching one would cross threads.
 
 An **agent** hook is the exception, and it runs on the caller's loop (`ThreadPoolHookExecutor.run_inline`). It is a model call, and the run's model carries an HTTP client whose connections belong to the loop that opened them — the run's own. pydantic-ai keeps such a client while its loop still runs, which it is while a `Stop` hook is dispatched, so a judge on a pool thread sent its first request over another loop's socket and died with `<asyncio.locks.Event ...> is bound to a different event loop`; the gate logged it as "not blocking" and the turn ended unjudged. Nothing on that path blocks, so the pool bought it nothing: `wait_for` supplies the same timeout, and the three values above are bound to `None` for the length of the call instead of cleared from a copy. Rebuilding the model on the hook's loop is not an alternative — a name, a key and a base URL do not make an equivalent provider, which is what an Azure endpoint and its API version show.
+
+## Related
+
+- [The System](../architecture/0-system/system.md): where ambient state sits among the parts
+- [Sub-agents](../architecture/2-extension-surface/sub-agents.md): how a delegated run inherits authority
+- [Chat Request Tour](../architecture/chat-request-tour.md): where each variable is bound in one request
+- [ADR-0004](../adr/adr-0004.md): why ambient state travels in `ContextVar`s
+- [Which pattern do I reach for?](../contributing/which-pattern.md): adding a new ambient variable
+- [Bootstrap](../architecture/0-system/bootstrap.md): what is registered at import
+- [Maintainer Guide](../contributing/maintainer-guide.md): process-wide test state, including `ContextVar`s
+- [Context and XCom](../tasks/context-and-xcom.md): read inputs and pass values between tasks
 
 ---
 

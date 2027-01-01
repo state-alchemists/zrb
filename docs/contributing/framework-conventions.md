@@ -1,4 +1,4 @@
-🔖 [Documentation Home](../README.md) > [Contributing](./) > Framework Conventions
+🔖 [Documentation Home](../README.md) > [Contributing](README.md) > Framework Conventions
 
 # Framework Conventions (R1–R13)
 
@@ -20,13 +20,19 @@ These are the rules a zrb component must follow to be predictable. Each is enfor
 | **R12** | Every registry has exactly one canonical instance, module-level, exported from `zrb/__init__.py`. No private second registry for the same family. `CFG` is the only exported `*_config` object, except `web_auth_config`. | `architecture/test_mutation_surface.py::test_there_is_exactly_one_configuration_object`, `::test_managers_expose_the_same_roster_api` |
 | **R13** | An on/off setting is named for what it switches and ends in `_ENABLED` (`LLM_REWIND_ENABLED`, not `LLM_ENABLE_REWIND` or `LLM_REWIND`). A predicate (`IS_TERMUX`) and a mode whose name is the choice itself (`LLM_SPEECH_STREAM`) are not switches and keep their name. Renaming a knob keeps the old name as a deprecated alias until the next major: still read, still settable, warned about once — never a silent break. The next major retires it into `config/retired.py`, which names the setting to use instead at startup, so no old name lives forever. | `architecture/test_switch_knobs_are_named_enabled.py`, `config/test_config_env_warnings.py` |
 
-See also: [Which pattern do I reach for?](which-pattern.md) — a lookup table for picking the right rule/pattern when adding new code.
-
 ## R7, two specific cases
 
 - **Search directories.** Every manager that scans a filesystem (`HookManager`, `SkillManager`, `SubAgentManager`) exposes exactly one settable `search_dirs` property: reading it returns the explicit override if one was set (at construction or by assignment), else the computed defaults; there is no separate `get_search_directories()`. `SubAgentManager`'s `root_dir` — a *different* concept, the scan root, not a search directory — is `scan_root`, so it cannot be confused with `search_dirs`.
 - **Component slot vs. collection.** A settable property (`history_manager`, `prompt_manager`), not a `set_X()` method, when the slot holds exactly one thing. `set_X()` is for *collections* — it means "replace the whole list" (ADR-0071 Part 2) — so a single-value slot never gets both. Two collections (`ui_factories`, `approval_channels`) already had a settable plural property before this rule existed; R7 keeps that property as their "replace wholesale" spelling rather than adding a `set_X()` that would just be a second name for the same thing.
 
+## Related
+
+- [Which pattern do I reach for?](which-pattern.md): a lookup table for picking the right rule when adding code
+- [Coding Conventions](coding-conventions.md): style, naming, imports and tests around these rules
+- [Maintainer Guide → Running Tests](maintainer-guide.md#running-tests): what to do when a ratchet fails
+- [Architecture → Context](../architecture/README.md#context): the design forces these rules protect
+- [Change Map](../architecture/change-map.md): from a symptom or intent to the file
+
 ---
 
-🔖 [Documentation Home](../README.md) > [Contributing](./) > Framework Conventions
+🔖 [Documentation Home](../README.md) > [Contributing](README.md) > Framework Conventions

@@ -1,5 +1,7 @@
 # Model Tiering Example
 
+Docs: [Models](../../docs/agent/models.md)
+
 This example demonstrates `custom_model_names`, `model_getter`, and `model_renderer` to implement automatic model downgrading based on how many turns the chat has run.
 
 ## How It Works

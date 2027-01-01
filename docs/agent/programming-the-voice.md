@@ -4,13 +4,12 @@
 
 A voice assistant has three separate pieces: it hears speech, decides what the agent should do, and turns the agent's output into audio. Zrb exposes each piece independently. Use `DictationConfig` to program voice input, `SpeechConfig` to program spoken interaction, and `AnySpeechBackend` when you need to replace text-to-speech itself.
 
-This page is the practical companion to [Voice and Camera](voice-and-camera.md): it starts with working configurations, then shows the Python extension points. The exhaustive environment-variable reference is [LLM Configuration → Voice and Camera](../configuration/llm-voice-camera.md#voice-and-camera).
+This page is the extension guide: the Python extension points behind [Voice and Camera](voice-and-camera.md). For working environment-variable setups (a fully local conversation, a noisy room with cloud transcription) see [Voice and Camera → Talking with zrb](voice-and-camera.md#talking-with-zrb); every setting is in [LLM Configuration → Voice and Camera](../configuration/llm-voice-camera.md#voice-and-camera).
 
-## Table of contents
+## Table of Contents
 
-- [A local conversation](#a-local-conversation)
-- [Voice recipes](#voice-recipes)
 - [The three programming layers](#the-three-programming-layers)
+- [Backend interfaces](#backend-interfaces)
 - [Program voice input](#program-voice-input)
 - [Program spoken responses](#program-spoken-responses)
 - [Program audio rendering](#program-audio-rendering)
@@ -18,105 +17,30 @@ This page is the practical companion to [Voice and Camera](voice-and-camera.md):
 - [Use any Pipecat STT or TTS service](#use-any-pipecat-stt-or-tts-service)
 - [Custom page transport](#custom-page-transport)
 - [Choosing the right extension point](#choosing-the-right-extension-point)
-
-## A local conversation
-
-This is a practical starting point for a hands-free conversation on a noisy room microphone: Moonshine transcribes each finished utterance, Piper speaks locally, and barge-in stays possible without pausing speech on every loud sound.
-
-```bash
-pip install 'zrb[voice]'
-pip install 'pipecat-ai[moonshine]' 'pipecat-ai[piper]'
-
-ZRB_LLM_VOICE=conversation \
-ZRB_LLM_DICTATION_BARGE_IN_HOLD=off \
-ZRB_LLM_DICTATION_BACKEND=moonshine \
-ZRB_LLM_DICTATION_STT_MODEL=medium-streaming \
-ZRB_LLM_SPEECH_BACKEND=piper \
-ZRB_LLM_SPEECH_VOICE=en_US-kristin-medium \
-ZRB_LLM_DICTATION_WAKE_WORDS='hi,hai,hey,hei,嗨' \
-zrb llm chat
-```
-
-What each important setting does:
-
-| Setting | Why it is here |
-|---|---|
-| `ZRB_LLM_VOICE=conversation` | Enables speech, hands-free dictation, and barge-in as a preset. |
-| `ZRB_LLM_DICTATION_BARGE_IN_HOLD=off` | Keeps barge-in without pausing speech whenever loud audio crosses the bar. A stop word or wake word stops zrb once the utterance is transcribed; it lands while you are still speaking only with `vosk`. |
-| `ZRB_LLM_DICTATION_BACKEND=moonshine` | Uses a local Pipecat speech-to-text service, which transcribes a finished utterance. |
-| `ZRB_LLM_DICTATION_STT_MODEL=medium-streaming` | Selects the Moonshine model variant to run. |
-| `ZRB_LLM_SPEECH_BACKEND=piper` | Uses local text-to-speech instead of a cloud voice. |
-| `ZRB_LLM_SPEECH_VOICE=en_US-kristin-medium` | Selects the Piper voice. |
-| `ZRB_LLM_DICTATION_WAKE_WORDS=...` | Limits hands-free turns to utterances beginning with one of the configured spellings. |
-
-**Live interruption needs `vosk`.** Moonshine, like the other Pipecat services and the cloud backends, transcribes the utterance after you stop speaking, so a stop word or a wake word takes effect only then — the barge-in it triggers still works, just a beat later. `vosk` is the only built-in backend that transcribes while you speak, so switch `ZRB_LLM_DICTATION_BACKEND` to `vosk` when a stop word must land the moment it is said.
-
-`ZRB_LLM_DICTATION_BARGE_IN_ENABLED=on` is not needed in this recipe because `conversation` already enables it. You may include it when you want the command to state that choice explicitly:
-
-```bash
-ZRB_LLM_VOICE=conversation \
-ZRB_LLM_DICTATION_BARGE_IN_ENABLED=on \
-ZRB_LLM_DICTATION_BARGE_IN_HOLD=off \
-... \
-zrb llm chat
-```
-
-## Voice recipes
-
-### The simplest conversation
-
-Use the preset when the built-in defaults are suitable:
-
-```bash
-ZRB_LLM_VOICE=conversation zrb llm chat
-```
-
-It enables replies read aloud, hands-free listening, and barge-in. The default barge-in hold stays on, so zrb pauses quickly while it determines whether the sound was an interruption or its own voice.
-
-### Conversation without barge-in
-
-Use `turns` when you want zrb and the user to take turns:
-
-```bash
-ZRB_LLM_VOICE=turns zrb llm chat
-```
-
-Speech is enabled and dictation stays hands-free, but the microphone is deaf while zrb is speaking.
-
-### On-demand with spoken replies
-
-Use `speak` when you want replies read aloud but prefer to start each recording explicitly with `/voice`:
-
-```bash
-ZRB_LLM_VOICE=speak zrb llm chat
-```
-
-### A noisy room with cloud transcription
-
-Keep local playback but use a hosted transcription backend when accuracy is more important than an offline setup:
-
-```bash
-ZRB_LLM_VOICE=conversation \
-ZRB_LLM_DICTATION_BARGE_IN_HOLD=off \
-ZRB_LLM_DICTATION_BACKEND=openai \
-ZRB_LLM_DICTATION_OPENAI_MODEL=gpt-4o-transcribe \
-ZRB_LLM_SPEECH_BACKEND=piper \
-zrb llm chat
-```
-
-Add `ZRB_LLM_DICTATION_WAKE_WORDS` in a shared room. Add a language hint with `ZRB_LLM_DICTATION_LANGUAGE` when the transcription service supports it.
-
-For a fully local setup (no cloud calls once the models are downloaded), use [A local conversation](#a-local-conversation). [Voice and Camera → Your own backend](voice-and-camera.md#your-own-backend) lists the local services and their package names.
+- [Related](#related)
 
 ## The three programming layers
 
 | Layer | Responsibility | Main extension point |
-|---|---|---|
+| --- | --- | --- |
 | Voice input | Microphone mode, wake words, stop words, approval answers, and transcription | `DictationConfig` and `enable_dictation()` |
 | Spoken response | Which events are spoken and the words used for approvals, questions, and progress | `SpeechConfig` and its phrase mappings |
 | Audio rendering | Voice, rate, provider, playback, and pause/interruption behavior | `SpeechConfig` and `AnySpeechBackend` |
 
 The model prompt is a fourth, related concern. `system_prompt` and `PromptManager` program what the agent thinks and does; the `speech_structured` prompt only tells the model that its answer will be heard, so it names the line for the ear before code and tables. It does not choose the TTS voice or rewrite every response.
+
+## Backend interfaces
+
+Each feature takes a backend name or an object implementing its interface:
+
+| Feature | Interface | Built-in names |
+| --- | --- | --- |
+| Camera | `zrb.llm.presentation.camera.AnyCameraBackend` — `async capture(device) -> bytes \| None` | `auto`, `termux`, `ffmpeg`, `remote` |
+| Screenshot | `zrb.llm.presentation.screenshot.AnyScreenshotBackend` — `async capture(display) -> bytes \| None` (PNG or JPEG) | `auto`, `pillow`, `screencapture`, `powershell`, `powershell.exe`, `grim`, `gnome-screenshot`, `spectacle`, `scrot`, `import` |
+| Dictation | `zrb.llm.presentation.dictation.AnyDictationBackend` — `async transcribe(audio) -> str`; optionally `async create_stream() -> AnyTranscriptionStream \| None` | `vosk`, `openai`, `google`, `multimodal`, `sensevoice`, and the local Pipecat services `whisper`, `moonshine`, `funasr` |
+| Speech | `zrb.llm.presentation.speech.AnySpeechBackend` — `create_utterance(text) -> Utterance`; optionally `create_audio(text) -> SpeechAudio \| None` | `auto`, `termux`, `say`, `espeak-ng`, `openai`, `gemini`, and the local Pipecat services `kokoro`, `piper`, `pocket` |
+
+If a custom speech backend fails, zrb falls back to the local engine (`termux`, `say`, or `espeak-ng`). Audio passed to `transcribe` is 16 kHz mono 16-bit PCM (`zrb.llm.presentation.dictation.backend.wav.pcm16_to_wav_bytes` wraps it as WAV).
 
 ## Program voice input
 
@@ -215,7 +139,6 @@ import urllib.request
 from zrb.llm.presentation.speech import AnySpeechBackend, SpeechConfig, enable_speech
 from zrb.llm.presentation.speech.backend import create_wav_utterance
 
-
 class LocalTTS(AnySpeechBackend):
     def create_utterance(self, text: str):
         request = urllib.request.Request(
@@ -226,11 +149,10 @@ class LocalTTS(AnySpeechBackend):
         with urllib.request.urlopen(request, timeout=10) as response:
             return create_wav_utterance(response.read())
 
-
 enable_speech(chat, SpeechConfig(enabled=True, backend=LocalTTS()))
 ```
 
-A speech backend returns an utterance that zrb can queue, interrupt, and close. If it also provides renderable audio (`create_audio`), zrb can play that audio itself, which is what lets a barge-in pause it mid-sentence. See the complete backend contract and fallback behavior in [Voice and Camera → Your own backend](voice-and-camera.md#your-own-backend).
+A speech backend returns an utterance that zrb can queue, interrupt, and close. If it also provides renderable audio (`create_audio`), zrb can play that audio itself, which is what lets a barge-in pause it mid-sentence. The backend contract and fallback behavior are in [Backend interfaces](#backend-interfaces).
 
 ## Attach voice to your own chat task
 
@@ -291,18 +213,15 @@ This registers [Floe](https://docs.pipecat.ai/api-reference/server/services/tts/
 from zrb import stt_manager, tts_manager
 from zrb.llm.presentation.voice.spec import STTServiceSpec, TTSServiceSpec
 
-
 def create_floe_tts(config):
     from pipecat_floe import FloeTTSService  # imported only when selected
 
     return FloeTTSService(model="openai/tts-1", voice=config.voice or "alloy")
 
-
 def create_floe_stt(config):
     from pipecat_floe import FloeSTTService
 
     return FloeSTTService(model="deepgram/nova-3", language=config.language or "en")
-
 
 tts_manager.register(
     "floe",
@@ -346,7 +265,6 @@ import os
 from zrb import stt_manager
 from zrb.llm.presentation.voice.spec import STTServiceSpec
 
-
 def create_groq_stt(config):
     from pipecat.services.groq.stt import GroqSTTService
 
@@ -356,7 +274,6 @@ def create_groq_stt(config):
     if config.language:
         settings.language = config.language
     return GroqSTTService(api_key=os.environ["GROQ_API_KEY"], settings=settings)
-
 
 stt_manager.register(
     "groq",
@@ -371,7 +288,7 @@ stt_manager.register(
 ```
 
 | Spec field | Meaning |
-|---|---|
+| --- | --- |
 | `name` | The name the env var or `backend=` selects |
 | `factory` | Called with the resolved `SpeechConfig` or `DictationConfig` when the service is first needed; returns the Pipecat service. Read `config.voice`, `config.language` or `config.stt_model` from it so the usual settings keep working |
 | `provider` | A module that is importable only when the service can run. If it is missing, zrb names it instead of failing inside the factory. Name the provider's own package (`pipecat_floe`), or the Pipecat service module (`pipecat.services.groq.stt`) when the service needs nothing beyond `zrb[voice]` — not a package zrb always installs, such as `openai`, which would pass the check even without Pipecat |
@@ -390,7 +307,7 @@ zrb drives a service in its own small pipeline rather than a Pipecat transport.
 **Speech-to-text: segmented services fit as they are.** zrb cuts the microphone audio into finished utterances itself, sends one at a time framed by `VADUserStartedSpeakingFrame` and `VADUserStoppedSpeakingFrame`, and takes the first final `TranscriptionFrame` as the whole utterance. In Pipecat 1.14 these are segmented (`SegmentedSTTService`):
 
 | Provider | Class |
-|---|---|
+| --- | --- |
 | OpenAI | `pipecat.services.openai.stt.OpenAISTTService` |
 | Groq (Whisper) | `pipecat.services.groq.stt.GroqSTTService` |
 | ElevenLabs | `pipecat.services.elevenlabs.stt.ElevenLabsSTTService` |
@@ -409,7 +326,6 @@ A service that is not built on Pipecat at all is a different extension point: im
 ```python
 from zrb.llm.presentation.page_transport import use_page_transport
 
-
 class Radio:
     is_local = False
 
@@ -422,7 +338,6 @@ class Radio:
     def open_typed(self):
         return my_websocket_text_box()  # or None, for a page with no text box
 
-
 use_page_transport(Radio())
 ```
 
@@ -432,7 +347,7 @@ use_page_transport(Radio())
 ## Choosing the right extension point
 
 | If you want to… | Use… |
-|---|---|
+| --- | --- |
 | Change who the agent is or how it reasons | `system_prompt`, `PromptManager`, or a prompt file |
 | Add a wake word or change interruption words | `DictationConfig` |
 | Make the microphone transcribe with another service | A [registered Pipecat STT service](#use-any-pipecat-stt-or-tts-service), or an `AnyDictationBackend` for one outside Pipecat |
@@ -447,5 +362,18 @@ use_page_transport(Radio())
 | Rewrite every final response immediately before TTS | Currently use the prompt/backend boundaries; there is no general public speech-text transformation hook |
 
 For microphone setup, device permissions, and platform-specific failures, see [Voice & Photo Troubleshooting](voice-troubleshooting.md).
+
+## Related
+
+- [Voice and Camera](voice-and-camera.md): the user guide, setups for a local conversation, and the local-voice installs
+- [Voice & Photo Troubleshooting](voice-troubleshooting.md): microphone, camera and audio problems by platform
+- [LLM Voice and Camera configuration](../configuration/llm-voice-camera.md): every voice and camera setting
+- [LLMChatTask reference](llmchat-task-reference.md): triggers, custom commands and hook factories
+- [Hooks](hooks.md): speech and emotion ride on hooks
+- [Plugins](plugins.md): ship a voice backend as a Python plugin (`zrb.plugin.media`)
+- [`examples/voice-interaction`](../../examples/voice-interaction/README.md): a runnable voice setup
+- [LLM tasks](llm-tasks.md): program the agent in Python and put it in a pipeline
+
+---
 
 🔖 [Documentation Home](../README.md) > [Agent](README.md) > Programming the Voice

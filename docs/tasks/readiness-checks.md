@@ -2,81 +2,62 @@
 
 # Readiness Checks
 
-If Task A starts a database server, it never "finishes." Task B (run migrations) cannot simply wait for Task A to complete. Instead, Task B must wait for Task A to become **Ready**.
-
-Zrb handles this via the `readiness_check` parameter. A readiness check is a sub-task that runs concurrently alongside the main task. When the check succeeds, Zrb marks the main task as "ready" and immediately unblocks downstream successors.
-
----
+A task that starts a database server never finishes, so a task that runs migrations cannot wait for it to complete. It has to wait for the server to become ready. This page shows how to attach a readiness check to a long-running task, and how to tune or extend it.
 
 ## Table of Contents
 
-- [`HttpCheck`](#1-httpcheck)
-- [`TcpCheck`](#2-tcpcheck)
-- [Advanced Monitoring](#advanced-readiness-monitoring)
-- [Quick Reference](#quick-reference)
+- [How does a readiness check work?](#how-does-a-readiness-check-work)
+- [How do I wait for an HTTP endpoint?](#how-do-i-wait-for-an-http-endpoint)
+- [How do I wait for a TCP port?](#how-do-i-wait-for-a-tcp-port)
+- [How do I restart a service that crashes?](#how-do-i-restart-a-service-that-crashes)
+- [What are the readiness parameters?](#what-are-the-readiness-parameters)
+- [What do the checks themselves accept?](#what-do-the-checks-themselves-accept)
+- [How do I write my own check?](#how-do-i-write-my-own-check)
+- [Related](#related)
 
----
+## How does a readiness check work?
 
-## 1. `HttpCheck`
+Pass `readiness_check` a task (or a list). It runs concurrently with the main task. When it succeeds, zrb marks the main task ready and unblocks the tasks that depend on it. The main task's action keeps running in the background.
 
-`HttpCheck` verifies the readiness of an HTTP endpoint. It repeatedly polls a URL until it receives a `200 OK` status (or times out).
+| Check | Polls | Typical use |
+| --- | --- | --- |
+| `HttpCheck` | A URL, until it answers `200 OK` | Web servers, REST APIs, Vite or Next.js dev servers, integration-test fixtures |
+| `TcpCheck` | A host and port, until it accepts a connection | PostgreSQL (5432), MySQL (3306), Redis (6379), RabbitMQ, Kafka, binary services |
 
-### When to Use
+## How do I wait for an HTTP endpoint?
 
-| Use Case | Example |
-|----------|---------|
-| Web servers | Apache, Nginx, dev servers |
-| REST APIs | Backend services |
-| Frontend dev servers | Vite, Webpack, Next.js |
-| Integration tests | Wait for test fixtures |
-
-### Example
+Attach an `HttpCheck` to the task that starts the server.
 
 ```python
 from zrb import CmdTask, HttpCheck, cli
 
-# 1. Define the task that starts the server AND attach the check
 start_server = cli.add_task(
     CmdTask(
         name="start-server",
-        cmd="python -m http.server 8000",  # Long-running; the check decides when it is ready
+        cmd="python -m http.server 8000",  # long-running; the check decides when it is ready
         readiness_check=HttpCheck(
             name="check-server-status",
             url="http://localhost:8000",
-        )
+        ),
     )
 )
 
-# 2. Define the downstream task
 test_server = cli.add_task(
     CmdTask(
         name="test-server",
         cmd="curl http://localhost:8000",
-        upstream=[start_server]  # Waits for start_server to be READY
+        upstream=[start_server],  # waits for start_server to be READY
     )
 )
 ```
 
----
+## How do I wait for a TCP port?
 
-## 2. `TcpCheck`
-
-`TcpCheck` verifies that a TCP port on a host is open and accepting connections.
-
-### When to Use
-
-| Use Case | Example |
-|----------|---------|
-| Databases | PostgreSQL (5432), MySQL (3306), Redis (6379) |
-| Message queues | RabbitMQ, Kafka |
-| Custom protocols | Binary services |
-
-### Example
+Attach a `TcpCheck`.
 
 ```python
 from zrb import CmdTask, TcpCheck, cli
 
-# 1. Start the database and wait for port 5432
 start_db = cli.add_task(
     CmdTask(
         name="start-db",
@@ -85,27 +66,23 @@ start_db = cli.add_task(
             name="check-db-port",
             host="localhost",
             port=5432,
-        )
+        ),
     )
 )
 
-# 2. Run migrations only after the TCP port accepts connections
+# Runs only after the port accepts connections
 run_migrations = cli.add_task(
     CmdTask(
         name="run-migrations",
         cmd="alembic upgrade head",
-        upstream=[start_db]
+        upstream=[start_db],
     )
 )
 ```
 
----
+## How do I restart a service that crashes?
 
-## Advanced Readiness Monitoring
-
-By default, once a readiness check passes, Zrb assumes the service is up. However, services can crash.
-
-You can instruct Zrb to continuously monitor the service and restart the main task if it goes down:
+By default, once a check passes, zrb assumes the service stays up. Set `monitor_readiness` to keep checking in the background and restart the main task when it goes down.
 
 ```python
 from zrb import CmdTask, HttpCheck, cli
@@ -115,58 +92,93 @@ reliable_server = cli.add_task(
         name="start-server",
         cmd="python -m http.server 8000",
         readiness_check=HttpCheck(name="check", url="http://localhost:8000"),
-        
-        # Advanced Monitoring
-        monitor_readiness=True,       # Keep running HttpCheck in background
-        readiness_check_period=5.0,   # Check every 5 seconds
-        readiness_failure_threshold=3  # Restart after 3 failures
+        monitor_readiness=True,         # keep running the check in the background
+        readiness_check_period=5.0,     # check every 5 seconds
+        readiness_failure_threshold=3,  # restart after 3 consecutive failures
     )
 )
 ```
 
-A restart moves the task back out of ready. Once the restarted action completes, Zrb marks the task ready again, so a downstream that the graph reaches after that point still runs.
+A restart moves the task back out of ready. Once the restarted action completes, zrb marks the task ready again, so a downstream task that the graph reaches after that point still runs.
 
-### Readiness Parameters
+## What are the readiness parameters?
 
-Every task type accepts these except `HttpCheck` and `TcpCheck`, which *are* readiness checks and raise `TypeError` if given any of them (or `retries`, `retry_period`, `retry_if`):
+Every task type accepts these, except `HttpCheck` and `TcpCheck`. Those two are readiness checks themselves, and they raise `TypeError` if given any of these (or `retries`, `retry_period`, `retry_if`).
 
-| Parameter | Default | Description |
-|-----------|---------|-------------|
-| `readiness_check` | `None` | Task(s) that probe readiness (e.g., HTTP check) |
-| `readiness_check_delay` | `None` → 0.5s | Seconds to wait after starting the action before the first check. Unset, it comes from `ZRB_TASK_READINESS_DELAY` (milliseconds, default `500`) |
-| `readiness_check_period` | `5` | Seconds between checks while monitoring (`monitor_readiness=True`) |
+| Parameter | Default | Meaning |
+| --- | --- | --- |
+| `readiness_check` | none | Task(s) that probe readiness |
+| `readiness_check_delay` | `0.5` s (`ZRB_TASK_READINESS_DELAY`, in ms) | Seconds to wait after starting the action before the first check |
+| `readiness_check_period` | `5` | Seconds between checks while monitoring |
 | `readiness_failure_threshold` | `1` | While monitoring, consecutive failed checks before the action is restarted |
-| `readiness_timeout` | `None` → 60s | Seconds the readiness checks may take. Past it, the initial wait fails the task; a re-check round counts as one failure toward `readiness_failure_threshold` — see note below |
-| `monitor_readiness` | `False` | Keep checking periodically *after* ready, and restart the action if the checks start failing |
+| `readiness_timeout` | `60` s (`ZRB_TASK_READINESS_TIMEOUT`, in ms) | Seconds the checks may take. Past it, the initial wait fails the task, and a re-check round counts as one failure toward the threshold |
+| `monitor_readiness` | `False` | Keep checking after ready, and restart the action if the checks start failing |
 
-> **`readiness_timeout` caps both waits.** Left unset (`None`), it takes its value from the `ZRB_TASK_READINESS_TIMEOUT` environment variable (milliseconds), which defaults to `60000` — so a readiness check that never completes fails the task after 60s instead of hanging the run. Set the parameter per task, or the environment variable to change the default for every task. An explicit `0` (or a negative value) removes the cap, and a check that never returns then waits forever.
+`readiness_timeout` caps both waits. Left unset, it takes its value from `ZRB_TASK_READINESS_TIMEOUT`, so a check that never completes fails the task after 60 seconds instead of hanging the run. Set the parameter on one task, or the environment variable for every task:
 
----
+```bash
+ZRB_TASK_READINESS_TIMEOUT=120000 zrb start-server
+```
 
-## Quick Reference
+An explicit `0` (or a negative value) removes the cap, and a check that never returns then waits forever. The environment settings are documented in [Environment variables](../configuration/env-vars.md).
 
-| Check Type | Protocol | Example Use |
-|------------|----------|-------------|
-| `HttpCheck` | HTTP/HTTPS | Web servers, APIs |
-| `TcpCheck` | TCP | Databases, Redis, message queues |
+## What do the checks themselves accept?
 
-### HttpCheck Parameters
+| `HttpCheck` parameter | Default | Meaning |
+| --- | --- | --- |
+| `url` | `http://localhost` | URL to poll. A string, a `Tpl`, or a callable |
+| `http_method` | `GET` | HTTP method |
+| `interval` | `5` s (`ZRB_HTTP_CHECK_INTERVAL`, in ms) | Seconds between polls. Must be positive |
 
-| Parameter | Description | Default |
-|-----------|-------------|---------|
-| `url` | URL to check | `http://localhost` |
-| `http_method` | HTTP method | `GET` |
-| `interval` | Seconds between polls; must be positive | `5` (`ZRB_HTTP_CHECK_INTERVAL`, in ms) |
+| `TcpCheck` parameter | Default | Meaning |
+| --- | --- | --- |
+| `host` | `localhost` | Hostname |
+| `port` | `80` | Port number |
+| `interval` | `5` s (`ZRB_TCP_CHECK_INTERVAL`, in ms) | Seconds between polls. Must be positive |
 
-### TcpCheck Parameters
+- **A non-positive `interval` is a `ValueError`**, not a busy loop. Both checks sleep for the interval between attempts, so `0` or a negative value would return at once and hammer the endpoint. The error names the value and where it came from: the argument or the millisecond setting.
+- **A TCP connect is bounded at one second**, so a blackholed host is retried instead of waiting on the operating system.
 
-| Parameter | Description | Default |
-|-----------|-------------|---------|
-| `host` | Hostname | `localhost` |
-| `port` | Port number | `80` |
-| `interval` | Seconds between polls; must be positive | `5` (`ZRB_TCP_CHECK_INTERVAL`, in ms) |
+## How do I write my own check?
 
-> **A non-positive `interval` is a `ValueError`, not a busy loop.** Both checks sleep for the interval between attempts, so `0` or a negative value would make `asyncio.sleep` return at once and hammer the endpoint until it answers. The error names the value and where it came from — the `interval` argument or the millisecond setting (`ZRB_HTTP_CHECK_INTERVAL` / `ZRB_TCP_CHECK_INTERVAL`). Each TCP connect is also bounded at one second, so a blackholed host is retried instead of waiting on the OS.
+A check is an ordinary task that completes when the thing it watches is ready. `HttpCheck` and `TcpCheck` are `BaseTask` subclasses that poll in a loop inside `_exec_action` and return once they succeed. Write yours the same way (see [Custom tasks](custom-tasks.md)), then pass it as `readiness_check`:
+
+```python
+import asyncio
+import os
+
+from zrb import BaseTask, CmdTask, cli
+from zrb.context.any_context import AnyContext
+
+
+class FileExistsCheck(BaseTask):
+    def __init__(self, name: str, path: str, **kwargs):
+        super().__init__(name=name, **kwargs)
+        self._path = path
+
+    async def _exec_action(self, ctx: AnyContext):
+        while not os.path.exists(self._path):
+            await asyncio.sleep(1)
+
+
+cli.add_task(
+    CmdTask(
+        name="start-worker",
+        cmd="python worker.py",
+        readiness_check=FileExistsCheck(name="check-pid", path="/tmp/worker.pid"),
+    )
+)
+```
+
+## Related
+
+- [Defining tasks](defining-tasks.md) — the readiness parameters among the other task parameters
+- [Dependencies and flow](dependencies-and-flow.md) — how a downstream waits on `upstream` and what marks a task done
+- [Python and shell tasks](python-and-shell-tasks.md) — running a server that never exits
+- [Custom tasks](custom-tasks.md) — subclassing `BaseTask` for your own check
+- [Triggers and schedulers](triggers-and-schedulers.md) — a trigger with no check gets a no-op one; pass your own to wait for the listener
+- [Environment variables](../configuration/env-vars.md) — `ZRB_TASK_READINESS_TIMEOUT`, `ZRB_TASK_READINESS_DELAY`, `ZRB_HTTP_CHECK_INTERVAL`, `ZRB_TCP_CHECK_INTERVAL`
+- [Architecture: Task execution](../architecture/1-spine/task-execution.md) — how the executor tracks ready and done
 
 ---
 

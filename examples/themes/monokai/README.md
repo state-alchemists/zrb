@@ -1,5 +1,7 @@
 # Monokai Theme Example
 
+Docs: [Chat TUI Configuration](../../../docs/configuration/llm-tui.md)
+
 Demonstrates registering a **custom style theme** and selecting it with a single env var, using zrb's `ZRB_THEME` system.
 
 ## How it works

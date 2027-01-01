@@ -2,7 +2,9 @@
 
 # Change Map
 
-For when you already know what you want. The [tier pages](README.md) teach the system in order; this page skips to the file. It is the one to keep open while you work. Its sibling is the [Code Map](../contributing/code-map.md), which starts from a directory; this page starts from an intent or a symptom.
+Go from an intent or a symptom to the file that decides it. The [tier pages](README.md) teach the system in order; this page skips to the file, so keep it open while you work.
+
+There is one map per question: this page starts from an intent or a symptom, the [Code Map](../contributing/code-map.md) starts from a directory, and the [Feature Index](../contributing/feature-index.md) lists every file of one feature. To add behaviour without changing zrb itself, use [Extending zrb](../extending-zrb.md).
 
 ## Table of Contents
 
@@ -10,6 +12,7 @@ For when you already know what you want. The [tier pages](README.md) teach the s
 - [By symptom](#by-symptom)
 - [How to locate anything else](#how-to-locate-anything-else)
 - [The tests that pin behaviour](#the-tests-that-pin-behaviour)
+- [Related](#related)
 
 ## By intent
 
@@ -96,13 +99,16 @@ Read the test before changing an area; it is the precise statement of what the c
 
 A ratchet that fails on new code (test file size, broad `except`, private access from tests, complexity) names its rule in its docstring; the usual fix for each is in the table under [Maintainer Guide → Running Tests](../contributing/maintainer-guide.md#running-tests).
 
-## See Also
+## Related
 
-- [Architecture](README.md) — the tier index and the reading paths
-- [The System](0-system/system.md) — the parts and the rules that hold everywhere
-- [Architecture, Philosophy & Conventions](_merge-philosophy.md) — why the shape is this shape
-- [Framework Conventions](../contributing/framework-conventions.md) — the enforced code rules
-- [Coding Conventions](../contributing/coding-conventions.md) — style, naming, imports, tests and docs
-- [Where the code lives](../contributing/code-map.md) — the repository map
+- [Architecture](README.md): the tier index, the context and the reading paths
+- [The System](0-system/system.md): the parts and the rules that hold everywhere
+- [Code Map](../contributing/code-map.md): the same tree, by directory
+- [Feature Index](../contributing/feature-index.md): every file of one feature across layers
+- [Framework Conventions](../contributing/framework-conventions.md): the enforced code rules
+- [Coding Conventions](../contributing/coding-conventions.md): style, naming, imports, tests and docs
+- [Extending zrb](../extending-zrb.md): the user-facing side of these extension points
+
+---
 
 🔖 [Documentation Home](../README.md) > Architecture > Change Map
