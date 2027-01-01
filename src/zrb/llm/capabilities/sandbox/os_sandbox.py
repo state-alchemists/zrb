@@ -251,7 +251,7 @@ def _is_trusted_system_binary(binary: str) -> bool:
     if os.name != "posix":
         return True
     found_in = os.path.dirname(os.path.abspath(binary))
-    return _are_ancestors_root_locked(found_in) and _are_ancestors_root_locked(parent)
+    return _is_dir_chain_root_locked(found_in) and _is_dir_chain_root_locked(parent)
 
 
 def _is_root_locked(info: os.stat_result) -> bool:
@@ -259,7 +259,7 @@ def _is_root_locked(info: os.stat_result) -> bool:
     return info.st_uid == 0 and not info.st_mode & 0o022
 
 
-def _are_ancestors_root_locked(directory: str) -> bool:
+def _is_dir_chain_root_locked(directory: str) -> bool:
     """Whether *directory* and every directory above it are root-locked."""
     current = directory
     while True:

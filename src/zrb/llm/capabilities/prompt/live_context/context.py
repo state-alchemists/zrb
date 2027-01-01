@@ -38,6 +38,7 @@ from zrb.llm.contracts.shared.ambient_state import (
     get_active_worktree,
     get_current_working_dir,
     get_input_provenance,
+    get_session_ownership_key,
     in_working_dir,
     set_active_worktree,
     set_current_tool_session,
@@ -309,10 +310,16 @@ def _sandbox_change_lines(session_name: str) -> list[str]:
     The system prompt keeps the conversation's pinned Turn-1 verdict, so this is
     where a changed verdict is reported without invalidating the cached prompt
     prefix.
+
+    Turn 1 pins the verdict under the session's ownership key, which in web chat
+    is the chat session ID, not the display name *session_name*; the lookup has
+    to use that same key or a web chat never hears of a change.
     """
     if not session_name:
         return []
-    line = shell_containment_change_line(session_name, get_effective_sandbox_policy())
+    line = shell_containment_change_line(
+        get_session_ownership_key(session_name), get_effective_sandbox_policy()
+    )
     return [line] if line else []
 
 
