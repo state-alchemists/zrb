@@ -392,3 +392,12 @@ def test_a_failing_year_note_is_reported_rather_than_swallowed(monkeypatch, capl
         asyncio.run(memory_week.create_week_note_hook()(SimpleNamespace()))
 
     assert "the year note failed" in caplog.text
+
+
+def test_the_hook_outlasts_the_longer_of_the_two_notes():
+    """The executor cancels the whole hook, so its budget is the larger one."""
+    config = memory_week.create_week_note_hook_config()
+
+    assert config.timeout == max(
+        CFG.LLM_HOOK_MEMORY_WEEK_TIMEOUT, CFG.LLM_HOOK_MEMORY_YEAR_TIMEOUT
+    )

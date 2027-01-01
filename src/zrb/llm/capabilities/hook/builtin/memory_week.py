@@ -136,7 +136,11 @@ def create_week_note_hook_config() -> HookConfig:
         # material for. Long enough for a slow provider, short enough that a
         # first turn does not hang on one that is not answering — and it only
         # runs when a week is actually owed.
-        timeout=CFG.LLM_HOOK_MEMORY_WEEK_TIMEOUT,
+        #
+        # The executor cancels the *whole* hook at this budget, so it has to be
+        # the longer of the two: a week-sized budget would cut the year note short
+        # before its own timeout could fire. Each summary keeps its own.
+        timeout=max(CFG.LLM_HOOK_MEMORY_WEEK_TIMEOUT, CFG.LLM_HOOK_MEMORY_YEAR_TIMEOUT),
     )
 
 
