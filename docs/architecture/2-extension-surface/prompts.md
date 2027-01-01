@@ -121,7 +121,7 @@ Separately, before each turn `LLMTask` asks the manager for the live-context blo
 zrb llm system-prompt > /tmp/prompt.md
 ```
 
-That is the file a model which takes a system prompt *by path* should be handed — see [Claude Compatibility](../../llm/claude-compatibility.md) for what a CLI driver does with it. The per-turn `<live-context>` block is not in it: that is state, rendered into the latest user message, not instructions.
+That is the file a model which takes a system prompt *by path* should be handed — see [Claude Compatibility](../../agent/claude-compatibility.md) for what a CLI driver does with it. The per-turn `<live-context>` block is not in it: that is state, rendered into the latest user message, not instructions.
 
 ### Variations
 
@@ -154,7 +154,7 @@ That is the file a model which takes a system prompt *by path* should be handed 
 - [The LLM Turn](../1-spine/llm-turn.md) — where the composed prompt enters the run
 - [History & Compaction](../3-peripheral-flow/history-and-compaction.md) — how the memory block survives summarization
 - [Sub-agents](sub-agents.md) — inherited sections and a child's own prompt
-- [Programming the Prompt](../../llm/programming-the-prompt.md) — the user-facing guide to overriding and extending
+- [Programming the Prompt](../../agent/prompts.md) — the user-facing guide to overriding and extending
 - [LLM Configuration](../../configuration/llm-config.md) — section, directory and profile settings
 
 🔖 [Documentation Home](../../README.md) > [Architecture](../README.md) > Prompts

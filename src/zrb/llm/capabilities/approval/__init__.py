@@ -1,6 +1,6 @@
 """Multi-channel approval for tool calls.
 
-See `docs/llm/llm-custom-ui.md` ("Approval Channels") and
+See `docs/agent/custom-ui.md` ("Approval Channels") and
 `examples/chat-telegram/`, `examples/chat-sse/`.
 """
 

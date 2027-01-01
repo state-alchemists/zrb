@@ -44,6 +44,6 @@ source .venv/bin/activate
 ## References
 
 - Architecture overview and reading paths: [docs/architecture/README.md](docs/architecture/README.md)
-- LLM layering quick map: [docs/llm/quick-map.md](docs/llm/quick-map.md)
+- LLM layering quick map: [docs/contributing/_merge-quick-map.md](docs/contributing/_merge-quick-map.md)
 - ADR index: [docs/adr/README.md](docs/adr/README.md)
 - Contributing index: [docs/contributing/README.md](docs/contributing/README.md)

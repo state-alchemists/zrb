@@ -2,7 +2,7 @@
 
 This example demonstrates the **simplest** way to create a custom UI backend for Zrb's LLM Chat using `SimpleUI`. You only implement **2 methods** — `print()` and `get_input()` — and `SimpleUI` handles the message loop, command processing, and tool approvals for you.
 
-See [`zrb_init.py`](./zrb_init.py) for the full implementation.
+See [`zrb_init.py`](zrb_init.py) for the full implementation.
 
 ## Extension Levels
 

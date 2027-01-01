@@ -165,6 +165,6 @@ sequenceDiagram
 - [Tools](tools.md) — the shared providers a child's tools come from
 - [Tool Call & Approval](../3-peripheral-flow/tool-call-approval.md) — how a child's approvals reach the user
 - [Context Propagation](../../technical-specs/context-propagation.md) — `ContextVar` scoping and `AuthoritySnapshot`
-- [Programming the Agent](../../llm/programming-the-agent.md) — how to write an agent definition
+- [Programming the Agent](../../agent/llm-tasks.md) — how to write an agent definition
 
 🔖 [Documentation Home](../../README.md) > [Architecture](../README.md) > Sub-agents

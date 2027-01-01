@@ -158,8 +158,8 @@ The browser reads replies from the output queue through the open SSE stream. A P
 
 - [Task Execution](../1-spine/task-execution.md) — the engine every web run calls into
 - [Tool Call & Approval](tool-call-approval.md) — what the HTTP approval channel plugs into
-- [Web UI](../../advanced-topics/web-ui.md) — using and configuring the web UI
-- [Custom LLM UI](../../llm/llm-custom-ui.md) — writing a UI like `HTTPUI`
-- [LLM Chat Lifecycle](../../llm/llm-chat-lifecycle.md) — what one chat message does inside the task
+- [Web UI](../../operations/web-ui.md) — using and configuring the web UI
+- [Custom LLM UI](../../agent/custom-ui.md) — writing a UI like `HTTPUI`
+- [LLM Chat Lifecycle](../chat-request-tour.md) — what one chat message does inside the task
 
 🔖 [Documentation Home](../../README.md) > [Architecture](../README.md) > Web Requests

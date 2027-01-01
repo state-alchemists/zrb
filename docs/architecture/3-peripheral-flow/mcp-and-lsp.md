@@ -146,7 +146,7 @@ The chat task calls `lsp_manager.shutdown_all` when its session ends. The `atexi
 - [Tools](../2-extension-surface/tools.md) — the registry and the checkpoint these tools join
 - [Tool Call & Approval](tool-call-approval.md) — how an `UNKNOWN` tool is approved
 - [Sandbox Enforcement](sandbox-enforcement.md) — the write check an untagged tool gets
-- [MCP Support](../../llm/mcp-support.md) — setting up MCP servers
-- [LSP Support](../../llm/lsp-support.md) — installing and choosing language servers
+- [MCP Support](../../agent/mcp.md) — setting up MCP servers
+- [LSP Support](../../agent/lsp.md) — installing and choosing language servers
 
 🔖 [Documentation Home](../../README.md) > [Architecture](../README.md) > MCP & LSP Servers

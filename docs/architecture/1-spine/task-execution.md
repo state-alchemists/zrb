@@ -156,10 +156,10 @@ sequenceDiagram
 ## See Also
 
 - [The System](../0-system/system.md) — where the engine sits among the other parts
-- [Tasks & Execution Lifecycle](../../core-concepts/tasks-and-lifecycle.md) — writing pipelines, the user-facing view
-- [Custom Tasks](../../task-types/custom-tasks.md) — subclassing `BaseTask`
-- [Readiness Checks](../../task-types/readiness-checks.md) — `HttpCheck` and `TcpCheck`
-- [Session, Context & XCom](../../core-concepts/session-and-context.md) — the three state objects
+- [Tasks & Execution Lifecycle](../../tasks/defining-tasks.md) — writing pipelines, the user-facing view
+- [Custom Tasks](../../tasks/custom-tasks.md) — subclassing `BaseTask`
+- [Readiness Checks](../../tasks/readiness-checks.md) — `HttpCheck` and `TcpCheck`
+- [Session, Context & XCom](../../tasks/context-and-xcom.md) — the three state objects
 - [Web Requests](../3-peripheral-flow/web-requests.md) — the other way a task gets started
 
 🔖 [Documentation Home](../../README.md) > [Architecture](../README.md) > Task Execution

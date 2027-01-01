@@ -141,6 +141,6 @@ Two kinds of wiring look like registrations and are not on that list. The built-
 - [The LLM Turn](../1-spine/llm-turn.md) — what `run_agent` does once it has started
 - [Hooks](../2-extension-surface/hooks.md) — the hook manager the factories seed
 - [Tools](../2-extension-surface/tools.md) — the tool seed and the shared tool providers
-- [LLM Chat Request Lifecycle](../../llm/llm-chat-lifecycle.md) — a code tour of one chat message
+- [LLM Chat Request Lifecycle](../chat-request-tour.md) — a code tour of one chat message
 
 🔖 [Documentation Home](../../README.md) > [Architecture](../README.md) > Bootstrap

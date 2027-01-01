@@ -4,7 +4,7 @@ Backends and configs resolve on first access (PEP 562), so importing this module
 loads no `zrb.llm` module. The three `get_*` readers answer what a page needs to
 know about the voice features without the plugin importing their internals; each
 returns an empty value rather than raising when the feature is off.
-See `docs/llm/plugin-api.md`.
+See `docs/agent/plugins.md`.
 """
 
 from typing import TYPE_CHECKING

@@ -16,7 +16,7 @@ Where to look, in the order you will need it. This page is the task index: start
 | Write a changelog entry, compact a version line, or publish a release | [Releasing](releasing.md) |
 | Measure imports or profile a command | [Performance](performance.md) |
 | Judge the agent's results, or run a one-on-one session | [Evaluating the Agent](evaluating-the-agent.md) |
-| Understand the philosophy behind the codebase | [Architecture, Philosophy, & Conventions](architecture.md) |
+| Understand the philosophy behind the codebase | [Architecture, Philosophy, & Conventions](../architecture/_merge-philosophy.md) |
 | Understand how a subsystem is designed, part by part | [Architecture: The Design of Zrb](../architecture/README.md) |
 | Find out why something was decided, or record a new decision | [Architecture Decision Records](../adr/README.md) |
 | Go deep on context propagation, memory or history sanitization | [Context Propagation](../technical-specs/context-propagation.md), [LLM Memory](../technical-specs/llm-memory.md), [LLM History Sanitization](../technical-specs/llm-history-sanitization.md) |

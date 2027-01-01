@@ -5,7 +5,7 @@ setting. Before this package it reached into `zrb.llm.capabilities.tool_call.too
 `zrb.llm.engine.agent` and a dozen other paths that move whenever zrb reshapes
 a layer, and carried a compatibility ladder of `try`/`except ImportError` per
 name. `zrb.plugin` is the one place those names are promised to stay, under the
-version in `PLUGIN_API_VERSION` (see `docs/llm/plugin-api.md`).
+version in `PLUGIN_API_VERSION` (see `docs/agent/plugins.md`).
 
 Every name except the version trio resolves on first access (PEP 562), so
 `import zrb.plugin` loads no `zrb.llm` module: a plugin that only calls

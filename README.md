@@ -46,7 +46,7 @@ That's a full agent session: it reads and writes files, runs commands behind a p
 
 For most days, this is the whole product. Stop reading here if that's what you came for.
 
-> **No API key yet?** The task runner works without one. [Installation → Verify](docs/installation/installation.md#3-verify-installation) has a one-task `zrb_init.py` (`zrb hello`) that runs a plain shell command.
+> **No API key yet?** The task runner works without one. [Installation → Verify](docs/get-started/installation.md#3-verify-installation) has a one-task `zrb_init.py` (`zrb hello`) that runs a plain shell command.
 
 ---
 
@@ -84,7 +84,7 @@ zrb deploy
 
 This is the part no amount of prompt engineering reaches, and it's why the agent lives inside an automation framework instead of the other way around:
 
-- **The agent is one node, not the administrator.** Its answer flows downstream through [XCom](docs/core-concepts/session-and-context.md) and gets checked by the next step.
+- **The agent is one node, not the administrator.** Its answer flows downstream through [XCom](docs/tasks/context-and-xcom.md) and gets checked by the next step.
 - **Readiness is a loop, not a request.** `HttpCheck`/`TcpCheck` wait for a service to actually come up. "Wait until it's ready" is not a prompt-able behavior.
 - **Failure is a number.** Tasks exit with the underlying command's code, so CI can tell a lint failure from a deploy failure.
 - **Scheduled and triggered runs have no one to ask.** At 3am there is nobody to approve a tool call, so the boundaries have to be structural.
@@ -204,9 +204,9 @@ Zrb asks for the directory and diagram name; press **Enter** to accept the defau
 zrb server start
 ```
 
-Open `http://localhost:21213`. The server binds to `127.0.0.1` by default, so the UI is reachable only from the local machine. Full details: [Web UI Guide](docs/advanced-topics/web-ui.md).
+Open `http://localhost:21213`. The server binds to `127.0.0.1` by default, so the UI is reachable only from the local machine. Full details: [Web UI Guide](docs/operations/web-ui.md).
 
-> **Safety boundary:** Zrb's web UI can start and control automation tasks, so it is not intended to be exposed publicly without deliberate hardening. If you set `ZRB_WEB_HTTP_HOST` to a non-loopback address, enable authentication and replace the documented default admin password and secret key with unique values. The server refuses to start on a non-loopback bind without authentication or with the default credentials; see the [Web UI Guide](docs/advanced-topics/web-ui.md) before using a shared or public bind.
+> **Safety boundary:** Zrb's web UI can start and control automation tasks, so it is not intended to be exposed publicly without deliberate hardening. If you set `ZRB_WEB_HTTP_HOST` to a non-loopback address, enable authentication and replace the documented default admin password and secret key with unique values. The server refuses to start on a non-loopback bind without authentication or with the default credentials; see the [Web UI Guide](docs/operations/web-ui.md) before using a shared or public bind.
 
 ![Zrb Web UI](https://raw.githubusercontent.com/state-alchemists/zrb/main/_images/zrb-web-ui.png)
 
@@ -242,23 +242,23 @@ async def get_open_incidents(team: str) -> str:
 llm_chat.append_tool(tag(get_open_incidents, Capability.READ))
 ```
 
-More in [LLM Recipes](docs/llm/recipes.md): a gateway, the persona, skills, sub-agents, your own chat task.
+More in [LLM Recipes](docs/agent/recipes.md): a gateway, the persona, skills, sub-agents, your own chat task.
 
 ### The part nothing else does: the agent *is* a pipeline node
 
-Because an `LLMTask` is just a Zrb task, you can wire it between deterministic steps. Its answer flows downstream through [XCom](docs/core-concepts/session-and-context.md), and your tools can call straight into your codebase:
+Because an `LLMTask` is just a Zrb task, you can wire it between deterministic steps. Its answer flows downstream through [XCom](docs/tasks/context-and-xcom.md), and your tools can call straight into your codebase:
 
 ```python
 fetch_ticket >> triage_with_llm >> route_to_team
 ```
 
-👉 Full walkthrough and every hook in one place: **[Programming the Agent](docs/llm/programming-the-agent.md)**. Runnable example: **[`examples/agent-in-pipeline`](examples/agent-in-pipeline)**.
+👉 Full walkthrough and every hook in one place: **[Programming the Agent](docs/agent/llm-tasks.md)**. Runnable example: **[`examples/agent-in-pipeline`](examples/agent-in-pipeline)**.
 
 ---
 
 ## 🔧 Installation & Configuration
 
--   **[Installation Guide](docs/installation/installation.md)**: `pip`, the `install.sh` script, Docker images, and Android (Termux/Proot).
+-   **[Installation Guide](docs/get-started/installation.md)**: `pip`, the `install.sh` script, Docker images, and Android (Termux/Proot).
 -   **[Environment Variables & Overrides](docs/configuration/env-vars.md)**: every general environment variable.
 -   **[LLM Configuration](docs/configuration/llm-config.md)**: LLM provider, token budgets, and agent behavior, one page per feature.
 -   `zrb config explain [keyword]` prints every setting with its current value and whether it was set or defaulted.
@@ -267,7 +267,7 @@ fetch_ticket >> triage_with_llm >> route_to_team
 
 ## 🤝 CI/CD Integration
 
-See the [CI/CD Integration Guide](docs/advanced-topics/ci-cd.md) for examples with GitHub Actions, GitLab CI, and Bitbucket Pipelines.
+See the [CI/CD Integration Guide](docs/operations/ci-cd.md) for examples with GitHub Actions, GitLab CI, and Bitbucket Pipelines.
 
 ---
 
@@ -277,9 +277,9 @@ See the [CI/CD Integration Guide](docs/advanced-topics/ci-cd.md) for examples wi
 
 | You are… | Start with |
 |---|---|
-| New to zrb | [Installation](docs/installation/installation.md) → [your first task](docs/installation/installation.md#3-verify-installation) → [your first LLM chat](docs/installation/installation.md#first-llm-chat) |
-| Here for the agent | [LLM docs index](docs/llm/README.md) → [Programming the Agent](docs/llm/programming-the-agent.md) → [Permission Policy](docs/llm/permission-policy.md) |
-| Writing pipelines | [Tasks & Execution Lifecycle](docs/core-concepts/tasks-and-lifecycle.md) → [CLI and Groups](docs/core-concepts/cli-and-groups.md) → [Inputs](docs/core-concepts/inputs.md) |
+| New to zrb | [Installation](docs/get-started/installation.md) → [your first task](docs/get-started/installation.md#3-verify-installation) → [your first LLM chat](docs/get-started/installation.md#first-llm-chat) |
+| Here for the agent | [LLM docs index](docs/agent/README.md) → [Programming the Agent](docs/agent/llm-tasks.md) → [Permission Policy](docs/agent/permissions.md) |
+| Writing pipelines | [Tasks & Execution Lifecycle](docs/tasks/defining-tasks.md) → [CLI and Groups](docs/tasks/cli-and-groups.md) → [Inputs](docs/tasks/inputs.md) |
 | Configuring zrb | [Environment Variables](docs/configuration/env-vars.md), [LLM Configuration](docs/configuration/llm-config.md) |
 | Contributing | [Contributing](docs/contributing/README.md) → [Architecture](docs/architecture/README.md) → [ADRs](docs/adr/README.md) |
 

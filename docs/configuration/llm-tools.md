@@ -104,7 +104,7 @@ A screenshot is written to `~/.zrb/browser/screenshots/`, beside the browser pro
 
 ## LLM Hooks Configuration
 
-These knobs control the hook subsystem as a whole; each hook's own `enabled`/`timeout` fields and the hook file format are in the [Hooks Guide](../llm/hooks.md).
+These knobs control the hook subsystem as a whole; each hook's own `enabled`/`timeout` fields and the hook file format are in the [Hooks Guide](../agent/hooks.md).
 
 | Variable | Description | Default |
 |----------|-------------|---------|
@@ -112,7 +112,7 @@ These knobs control the hook subsystem as a whole; each hook's own `enabled`/`ti
 | `ZRB_HOOKS_DIRS` | Additional directories to scan for hook files (colon-separated; semicolon on Windows) | (empty) |
 | `ZRB_HOOKS_TIMEOUT` | Default timeout for hook execution (ms) | `30000` |
 | `ZRB_HOOKS_EXIT_TIMEOUT` | How long the chat TUI waits, as it exits, for hooks still running (ms): first a Stop hook Ctrl+C fired, then SessionEnd and detached (`async`) hooks sharing one budget. An agent hook gets no more than that, and the grace a cancelled hook gets to stop (up to 0.5 s) comes out of the same budget while any is left: a memory review cut here stays queued on disk | `2000` |
-| `ZRB_LLM_HOOKS` | Name allowlist for the hooks zrb dispatches — the env twin of `hook_registry`. Empty means all registered hooks; non-empty restricts dispatch to the named hooks. The built-in memory hooks have names of their own: an allowlist of `memory-reviewer` alone keeps the reviewer's model call and drops `memory-event-log` and `memory-interrupt-log`, so the day records nothing, drops `memory-recall`, `memory-cue` and `memory-cue-guard`, so a prompt and a tool call stop surfacing the claims they name, and drops `memory-week`, so no week is ever closed — name all of them. Finer edits (a hook with a matcher, command config) live in `zrb_init.py` via `hook_registry`. See [LLM Component Collections](./llm-collections.md). | (empty) |
+| `ZRB_LLM_HOOKS` | Name allowlist for the hooks zrb dispatches — the env twin of `hook_registry`. Empty means all registered hooks; non-empty restricts dispatch to the named hooks. The built-in memory hooks have names of their own: an allowlist of `memory-reviewer` alone keeps the reviewer's model call and drops `memory-event-log` and `memory-interrupt-log`, so the day records nothing, drops `memory-recall`, `memory-cue` and `memory-cue-guard`, so a prompt and a tool call stop surfacing the claims they name, and drops `memory-week`, so no week is ever closed — name all of them. Finer edits (a hook with a matcher, command config) live in `zrb_init.py` via `hook_registry`. See [LLM Component Collections](../agent/component-registries.md). | (empty) |
 
 `ZRB_HOOKS_ENABLED=off` disables the subsystem regardless of any `hooks.json`. `ZRB_LLM_HOOKS` filters on top of it: with the subsystem off, nothing fires even if a hook's name is allowed.
 
@@ -126,8 +126,8 @@ Where Zrb looks for skills and agents, and whether built-in ones load.
 | `ZRB_LLM_SEARCH_HOME_ENABLED` | Search home directory (`~/.claude/`, `~/.zrb/`) | `on` |
 | `ZRB_LLM_BUILTIN_SKILLS_ENABLED` | Load the built-in utility skills (`llm_plugin/skills`). Core skills (`core_skills/`) are always on; user/project/plugin skills are unaffected | `on` |
 | `ZRB_LLM_BUILTIN_AGENTS_ENABLED` | Load optional built-in sub-agents (`llm_plugin/agents`). Core agents (`core_agents/`) are always on; user/project/plugin agents are unaffected | `on` |
-| `ZRB_LLM_SKILLS` | Name allowlist for the visible skill catalogue — the env twin of `skill_registry`. Empty means all discovered + built-in skills; non-empty keeps only the named ones (`LLM_BUILTIN_SKILLS_ENABLED` still gates built-ins independently). See [LLM Component Collections](./llm-collections.md). | (empty) |
-| `ZRB_LLM_AGENTS` | Name allowlist for the sub-agent roster — the env twin of `sub_agent_registry`. Empty means all discovered + built-in agents; non-empty keeps only the named ones. See [LLM Component Collections](./llm-collections.md). | (empty) |
+| `ZRB_LLM_SKILLS` | Name allowlist for the visible skill catalogue — the env twin of `skill_registry`. Empty means all discovered + built-in skills; non-empty keeps only the named ones (`LLM_BUILTIN_SKILLS_ENABLED` still gates built-ins independently). See [LLM Component Collections](../agent/component-registries.md). | (empty) |
+| `ZRB_LLM_AGENTS` | Name allowlist for the sub-agent roster — the env twin of `sub_agent_registry`. Empty means all discovered + built-in agents; non-empty keeps only the named ones. See [LLM Component Collections](../agent/component-registries.md). | (empty) |
 | `ZRB_LLM_CONFIG_DIR_NAMES` | Config subdirectory names to look for in each dir (colon-separated; semicolon on Windows). An absolute path is a root of its own, scanned once in the home tier — `$CLAUDE_CONFIG_DIR` belongs here | `.claude:.zrb` |
 | `ZRB_LLM_BASE_SEARCH_DIRS` | Explicit base dirs containing `skills/`, `agents/`, `plugins/` | (empty) |
 | `ZRB_LLM_EXTRA_SKILL_DIRS` | Additional direct skill directories | (empty) |
@@ -184,7 +184,7 @@ from zrb import CFG
 CFG.LLM_LSP_PREFERRED_SERVERS = ["pyright", "gopls"]
 ```
 
-Empty (default) uses installation/registry order. See [LSP Support](../llm/lsp-support.md) for the full rules and a per-call override.
+Empty (default) uses installation/registry order. See [LSP Support](../agent/lsp.md) for the full rules and a per-call override.
 
 ## Git Worktrees
 
@@ -224,11 +224,11 @@ CFG.LLM_SHELL_JUDGE_ENABLED = "on"
 CFG.LLM_SHELL_JUDGE_AUTO_APPROVE_ENABLED = "on"
 ```
 
-The judge answers `safe`, `caution`, `dangerous`, or `unknown`. Only `safe` — *with a reason*, since a bare `SAFE:` is read as `unknown` — may skip a prompt, and only when nothing above it in the [precedence chain](../llm/permission-policy.md#the-precedence-chain) said ask: a permission `ask` you wrote, a `PreToolUse` hook's `permissionDecision: "ask"`, and a call carrying `dangerously_skip_sandbox` all still reach a person however ordinary the command is. A judge that times out (20 seconds) or fails answers `unknown`, and the prompt then says the command went unjudged.
+The judge answers `safe`, `caution`, `dangerous`, or `unknown`. Only `safe` — *with a reason*, since a bare `SAFE:` is read as `unknown` — may skip a prompt, and only when nothing above it in the [precedence chain](../agent/permissions.md#the-precedence-chain) said ask: a permission `ask` you wrote, a `PreToolUse` hook's `permissionDecision: "ask"`, and a call carrying `dangerously_skip_sandbox` all still reach a person however ordinary the command is. A judge that times out (20 seconds) or fails answers `unknown`, and the prompt then says the command went unjudged.
 
 It is **reasoning-blind** on purpose: it reads the command, the directory, whether the sandbox is off, and how many uncommitted files the repository holds. Not the conversation, not the assistant's own text. And it is not a security boundary — that is the [sandbox](llm-tools.md#sandbox-configuration); this is a prompt filter that fails closed. [ADR-0062](../adr/adr-0062.md) records the placement and the reasoning.
 
-Its spend shows in `/usage` as the `shell_judge` row of *Who spent it*. The prompt it produces is in [Customizing Tool Approval](../llm/tool-approval.md).
+Its spend shows in `/usage` as the `shell_judge` row of *Who spent it*. The prompt it produces is in [Customizing Tool Approval](../agent/approval.md).
 
 Inside a conversation, `/judge` (`ZRB_LLM_UI_COMMAND_JUDGE`) switches the first knob for that session, and `/judge on` / `/judge off` names the state. It cannot reach the second: a switch that lets a verdict skip the prompt removes a person from the loop, and that is a deployment's decision rather than a keystroke's. The choice is obeyed by the next judged command, including one inside a turn already running, and it leaves both settings as the deployment wrote them — a second session in the same process keeps its own.
 
@@ -242,11 +242,11 @@ When a verdict skips the prompt, the `PermissionRequest` hook never fires. Nothi
 export ZRB_LLM_TOOLS="Shell,Read,Write,Grep,Glob,TodoWrite"
 ```
 
-Names are the PascalCase tool names (the `Tool` column in [Built-in LLM Tools](../llm/extending-the-llm.md#built-in-llm-tools)). Per-run factory and toolset tools have no static name, so they are not filtered. To add or drop individual tools, use `tool_registry` in `zrb_init.py`; see [LLM Component Collections](./llm-collections.md).
+Names are the PascalCase tool names (the `Tool` column in [Built-in LLM Tools](../agent/tools.md#built-in-llm-tools)). Per-run factory and toolset tools have no static name, so they are not filtered. To add or drop individual tools, use `tool_registry` in `zrb_init.py`; see [LLM Component Collections](../agent/component-registries.md).
 
 ## Sandbox Configuration
 
-Filesystem containment for LLM tool calls: on by default, and one switch covers the file tools and spawned commands alike. Its five knobs — `ZRB_LLM_SANDBOX_ENABLED`, `ZRB_LLM_SANDBOX_WRITABLE_PATHS`, `ZRB_LLM_SANDBOX_DENY_READ_PATHS`, `ZRB_LLM_SANDBOX_FALLBACK`, `ZRB_LLM_SANDBOX_ALLOW_ESCAPE_ENABLED` — are documented with the model they configure in [Sandbox](../llm/sandbox.md#configuration).
+Filesystem containment for LLM tool calls: on by default, and one switch covers the file tools and spawned commands alike. Its five knobs — `ZRB_LLM_SANDBOX_ENABLED`, `ZRB_LLM_SANDBOX_WRITABLE_PATHS`, `ZRB_LLM_SANDBOX_DENY_READ_PATHS`, `ZRB_LLM_SANDBOX_FALLBACK`, `ZRB_LLM_SANDBOX_ALLOW_ESCAPE_ENABLED` — are documented with the model they configure in [Sandbox](../agent/sandbox.md#configuration).
 
 ---
 

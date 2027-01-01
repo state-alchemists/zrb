@@ -148,7 +148,7 @@ return HookResult.block(reason="I need more information before concluding.")
 ## Example Files
 
 - `zrb_init.py` — Programmatic hook registration
-- `.zrb/hooks.json` — JSON-based command hooks (several ship with `"enabled": false`), plus a worked agent-hook example (YAML is also supported — see [hooks.md](../../docs/llm/hooks.md))
+- `.zrb/hooks.json` — JSON-based command hooks (several ship with `"enabled": false`), plus a worked agent-hook example (YAML is also supported — see [hooks.md](../../docs/agent/hooks.md))
 - `.zrb/hooks/custom_hook.hook.py` — Python hook module (file-write logger, a 60-calls-per-minute tool rate limit, and an audit log appended to `~/.zrb/logs/audit.log` that records tool argument names, not values)
 
 ## Running
@@ -164,4 +164,4 @@ Then interact with the LLM and observe hook behavior.
 
 - `src/zrb/llm/capabilities/hook/contracts/types.py` — HookEvent enum
 - `src/zrb/llm/capabilities/hook/contracts/interface.py` — HookContext and HookResult classes
-- `docs/llm/hooks.md` — Full hooks documentation
+- `docs/agent/hooks.md` — Full hooks documentation

@@ -128,7 +128,7 @@ sequenceDiagram
 | A choice question | `ask_user_choice` | The terminals show an arrow-key picker; every other UI gets numbered text from `BaseUI` |
 | A `/btw` side question | `BaseUI` side-question methods, overridden by the terminal | The terminal shows the question and its answer in a panel above the input, holding the focus so `↑`/`↓` scroll the answer, and `Enter` or `Esc` closes it; every other UI renders both into the transcript ([ADR-0081](../../adr/adr-0081.md)) |
 | A shell command from the UI | `UI.run_interactive_command` | Hands the real terminal to the subprocess, then takes the screen back |
-| A custom backend | `create_ui_factory` | Pick a level (`SimpleUI`, `EventDrivenUI` or `BaseUI`) and write only that level's methods — see [Custom UI](../../llm/llm-custom-ui.md) |
+| A custom backend | `create_ui_factory` | Pick a level (`SimpleUI`, `EventDrivenUI` or `BaseUI`) and write only that level's methods — see [Custom UI](../../agent/custom-ui.md) |
 
 ### Change it here
 
@@ -149,6 +149,6 @@ sequenceDiagram
 - [Sub-agents](sub-agents.md) — where `BufferedUI` is created
 - [Web Requests](../3-peripheral-flow/web-requests.md) — the web runner behind `HTTPUI`
 - [Dictation & Barge-in](../3-peripheral-flow/dictation-barge-in.md) — an optional feature that reaches the UI only through generic hooks
-- [Custom UI](../../llm/llm-custom-ui.md) — how to build and register a backend
+- [Custom UI](../../agent/custom-ui.md) — how to build and register a backend
 
 🔖 [Documentation Home](../../README.md) > [Architecture](../README.md) > UI

@@ -156,10 +156,10 @@ When the run returns, `LLMTask` saves the new history. On an error or a cancel, 
 
 ## See Also
 
-- [LLM Chat Request Lifecycle](../../llm/llm-chat-lifecycle.md) — the tour from the CLI to the saved history
+- [LLM Chat Request Lifecycle](../chat-request-tour.md) — the tour from the CLI to the saved history
 - [History & Compaction](../3-peripheral-flow/history-and-compaction.md) — load, summarize, repair and save
 - [Tools](../2-extension-surface/tools.md) — how tools reach the agent
 - [Tool Call & Approval](../3-peripheral-flow/tool-call-approval.md) — what `process_deferred_requests` decides
-- [Hooks](../../llm/hooks.md) — `Stop`, `PreCompact` and the other lifecycle events
+- [Hooks](../../agent/hooks.md) — `Stop`, `PreCompact` and the other lifecycle events
 
 🔖 [Documentation Home](../../README.md) > [Architecture](../README.md) > The LLM Turn

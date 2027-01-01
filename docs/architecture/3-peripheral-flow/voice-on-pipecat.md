@@ -114,8 +114,8 @@ Each of these carries behaviour Pipecat has no notion of. Moving one into Pipeca
 ## See Also
 
 - [Dictation & Barge-in](dictation-barge-in.md) — what the guards decide, and how talking over zrb works
-- [Voice & Camera](../../llm/voice-camera.md) — setting voice up, from the user's side
-- [Programming the Voice](../../llm/programming-the-voice.md) — registering a custom service
+- [Voice & Camera](../../agent/voice-and-camera.md) — setting voice up, from the user's side
+- [Programming the Voice](../../agent/programming-the-voice.md) — registering a custom service
 - [UI](../2-extension-surface/ui.md) — the extension points voice installs through
 
 🔖 [Documentation Home](../../README.md) > [Architecture](../README.md) > Voice on Pipecat

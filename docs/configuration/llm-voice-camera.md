@@ -19,7 +19,7 @@ Dictation, spoken replies, the camera, and screenshots.
 
 ## Voice and Camera
 
-The optional features of `zrb llm chat`, each added with one call and read from these variables **when a session starts**, so `zrb_init.py` may change them after importing zrb. A setting passed to `CameraConfig`, `ScreenshotConfig`, `DictationConfig` or `SpeechConfig` in code wins over its variable; see [Voice and camera](../llm/voice-camera.md) for that, [Programming the Voice](../llm/programming-the-voice.md) for recipes and Python extension points, and [Voice & Photo Troubleshooting](../llm/voice-photo-troubleshooting.md) for platform setup. Audio dependencies (sounddevice, numpy, vosk) load only when the microphone first opens, costing nothing at startup.
+The optional features of `zrb llm chat`, each added with one call and read from these variables **when a session starts**, so `zrb_init.py` may change them after importing zrb. A setting passed to `CameraConfig`, `ScreenshotConfig`, `DictationConfig` or `SpeechConfig` in code wins over its variable; see [Voice and camera](../agent/voice-and-camera.md) for that, [Programming the Voice](../agent/programming-the-voice.md) for recipes and Python extension points, and [Voice & Photo Troubleshooting](../agent/voice-troubleshooting.md) for platform setup. Audio dependencies (sounddevice, numpy, vosk) load only when the microphone first opens, costing nothing at startup.
 
 ### Voice preset
 
@@ -53,11 +53,11 @@ export ZRB_LLM_FACE_SERVER_URL=http://127.0.0.1:7777   # the page has the microp
 
 `ZRB_LLM_VOICE_REMOTE_URL` and `ZRB_LLM_VOICE_REMOTE_TOKEN` are the former names; they are still read, and stop being read at the next major.
 
-A page whose routes or payload are not this server's is not a setting at all: a transport registered with `use_page_transport` supplies the microphone, the speaker and the text box, wins over `ZRB_LLM_FACE_SERVER_URL`, and is refused if it says `is_local` while that URL is set ([Voice and Camera → Your own backend](../llm/voice-camera.md#your-own-backend)).
+A page whose routes or payload are not this server's is not a setting at all: a transport registered with `use_page_transport` supplies the microphone, the speaker and the text box, wins over `ZRB_LLM_FACE_SERVER_URL`, and is refused if it says `is_local` while that URL is set ([Voice and Camera → Your own backend](../agent/voice-and-camera.md#your-own-backend)).
 
 ### Dictation (speech-to-text)
 
-`/voice` starts recording; a pause or `/voice` again stops it, and the transcript is submitted like a typed message. `/handsfree` switches to always listening: each utterance is submitted as a turn, or answers the tool approval or question being asked. With speech on too (`/speech`), that is a voice conversation (see [Voice and camera § Talking with zrb](../llm/voice-camera.md#talking-with-zrb)).
+`/voice` starts recording; a pause or `/voice` again stops it, and the transcript is submitted like a typed message. `/handsfree` switches to always listening: each utterance is submitted as a turn, or answers the tool approval or question being asked. With speech on too (`/speech`), that is a voice conversation (see [Voice and camera § Talking with zrb](../agent/voice-and-camera.md#talking-with-zrb)).
 
 Every duration below is in **seconds** (a `float`), unlike the millisecond knobs elsewhere in the configuration docs.
 
@@ -95,7 +95,7 @@ Every duration below is in **seconds** (a `float`), unlike the millisecond knobs
 | `ZRB_LLM_DICTATION_HUSH_WORDS` | Phrases that, said alone over zrb or while a turn runs with barge-in on, only quiet zrb's voice: the turn goes on and the words are sent nowhere. A stop word outranks one in both lists | `okay, ok, alright, got it, i got it, understood, i see, enough, that's enough` |
 | `ZRB_LLM_DICTATION_POLITE_WORDS` | Words a yes or a no may carry without changing it ("yes please", "no thanks"). Also set aside, with fillers ("uh", "hey") and a sentence said twice, before a stop or hush word is matched, so "stop please" and "wait wait" are stops | `please, thanks, thank, you` |
 | `ZRB_LLM_DICTATION_BLOCK_DURATION` | Seconds of audio per microphone block: the step every other listening duration is counted in, and how often speech is checked | `0.1` |
-| `ZRB_LLM_DICTATION_ECHO_CANCEL_ENABLED` | `on`: on macOS, the microphone opens through the system's voice processing (what calls use), which takes zrb's own voice out of it, so what you say over zrb is transcribed without zrb's words. It also evens out your level and quiets the room. Default microphone only: with `ZRB_LLM_DICTATION_DEVICE` set, or without `pyobjc-framework-AVFoundation` (part of `zrb[voice]`), the microphone opens as usual and zrb logs why. On Linux, load PulseAudio's or PipeWire's echo-cancel module instead ([Hearing zrb in what you say](../llm/voice-camera.md#hearing-zrb-in-what-you-say)) | `off`; `on` under `ZRB_LLM_VOICE=conversation` |
+| `ZRB_LLM_DICTATION_ECHO_CANCEL_ENABLED` | `on`: on macOS, the microphone opens through the system's voice processing (what calls use), which takes zrb's own voice out of it, so what you say over zrb is transcribed without zrb's words. It also evens out your level and quiets the room. Default microphone only: with `ZRB_LLM_DICTATION_DEVICE` set, or without `pyobjc-framework-AVFoundation` (part of `zrb[voice]`), the microphone opens as usual and zrb logs why. On Linux, load PulseAudio's or PipeWire's echo-cancel module instead ([Hearing zrb in what you say](../agent/voice-and-camera.md#hearing-zrb-in-what-you-say)) | `off`; `on` under `ZRB_LLM_VOICE=conversation` |
 | `ZRB_LLM_DICTATION_DEVICE` | Microphone PortAudio opens: a name, or the number `query_devices()` lists it under; `pulse` and `default` on a Linux or WSL machine are not the same microphone. Empty uses PortAudio's own default (`python -c "import sounddevice; sounddevice.query_devices()"` lists them) | (empty) |
 
 Each backend uses only its own variables:
@@ -192,7 +192,7 @@ The cloud backends read `OPENAI_API_KEY`, and `GEMINI_API_KEY` or `GOOGLE_API_KE
 
 ### Emotion
 
-The model opens each reply with an emoji for how it feels, which zrb takes out before the reply is shown or kept (it reaches speech and hooks as `current_reply_emotion` instead), and the emotion of each reply, and the tone dictation heard each prompt in (`ZRB_LLM_DICTATION_DETECT_EMOTION_ENABLED`), fires the `Emotion` hook (see [hooks](../llm/hooks.md#emotion)). A voice reply does not ask for the emoji: it names its tone in the `emotion` field, the hook fires from that field, and nothing is stripped. Emotions are VRM 1.0's preset expression names: `happy`, `sad`, `angry`, `surprised`, `relaxed`, `neutral`.
+The model opens each reply with an emoji for how it feels, which zrb takes out before the reply is shown or kept (it reaches speech and hooks as `current_reply_emotion` instead), and the emotion of each reply, and the tone dictation heard each prompt in (`ZRB_LLM_DICTATION_DETECT_EMOTION_ENABLED`), fires the `Emotion` hook (see [hooks](../agent/hooks.md#emotion)). A voice reply does not ask for the emoji: it names its tone in the `emotion` field, the hook fires from that field, and nothing is stripped. Emotions are VRM 1.0's preset expression names: `happy`, `sad`, `angry`, `surprised`, `relaxed`, `neutral`.
 
 | Variable | Description | Default |
 |----------|-------------|---------|
@@ -239,7 +239,7 @@ The same face server is where a camera that is not on this machine lives. With `
 | Variable | Description | Default |
 |----------|-------------|---------|
 | `ZRB_LLM_SCREENSHOT_COMMANDS` | Aliases for the screenshot command; empty leaves it out | `/screenshot, /ss` |
-| `ZRB_LLM_SCREENSHOT_BACKEND` | `auto` (the platform's chain, see [Screenshot](../llm/voice-camera.md#screenshot)), `pillow`, or one program: `screencapture`, `powershell`, `powershell.exe`, `grim`, `gnome-screenshot`, `spectacle`, `scrot`, `import` | `auto` |
+| `ZRB_LLM_SCREENSHOT_BACKEND` | `auto` (the platform's chain, see [Screenshot](../agent/voice-and-camera.md#screenshot)), `pillow`, or one program: `screencapture`, `powershell`, `powershell.exe`, `grim`, `gnome-screenshot`, `spectacle`, `scrot`, `import` | `auto` |
 | `ZRB_LLM_SCREENSHOT_DISPLAY` | Screen captured when the command names none; empty is the main screen. macOS: a display number (`1` is the main one); Wayland with grim: an output name (`eDP-1`); Windows and WSL: `all` for every screen; X11: an X display (`:1`). Other programs capture what they always do | (none) |
 | `ZRB_LLM_SCREENSHOT_TIMEOUT` | Seconds a capture may take, every program tried included, before it is abandoned; `0` means no limit | `15` |
 | `ZRB_LLM_SCREENSHOT_TOOL_ENABLED` | Give the agent a `TakeScreenshot` tool, so it can look at your screen on its own. Each call asks for approval, and plan mode denies it | `off` |

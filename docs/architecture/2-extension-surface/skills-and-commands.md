@@ -110,7 +110,7 @@ flowchart TD
 
 - [Prompts](prompts.md) — where the catalogue sits in the system prompt
 - [Sub-agents](sub-agents.md) — agent definitions use the same layered discovery
-- [Claude Compatibility → Skills](../../llm/claude-compatibility.md#2-skills-skillmd) — writing a skill, from the user's side
+- [Claude Compatibility → Skills](../../agent/claude-compatibility.md#2-skills-skillmd) — writing a skill, from the user's side
 - [Skill & Agent Search Configuration](../../configuration/llm-config.md) — the directory and allowlist settings
 
 🔖 [Documentation Home](../../README.md) > [Architecture](../README.md) > Skills & Commands

@@ -21,7 +21,7 @@ For developers who contribute to or maintain Zrb itself: environment, tests, doc
 - [LLM History Sanitization Layer](#llm-history-sanitization-layer)
 - [Where the rest lives](#where-the-rest-lives)
 
-> 💡 **First time tracing a chat request?** Start with [LLM Chat Request Lifecycle](../llm/llm-chat-lifecycle.md), which walks `zrb llm chat "..."` from CLI to UI streaming with file paths at each step. This guide goes deeper on individual internals.
+> 💡 **First time tracing a chat request?** Start with [LLM Chat Request Lifecycle](../architecture/chat-request-tour.md), which walks `zrb llm chat "..."` from CLI to UI streaming with file paths at each step. This guide goes deeper on individual internals.
 
 ---
 
@@ -147,7 +147,7 @@ Tests run across four xdist workers locally and on busy shared CI runners (Ubunt
 | Judge the agent's results, or run a one-on-one session | [Evaluating the Agent](evaluating-the-agent.md) |
 | Know which pattern my code should follow | [Which pattern do I reach for?](which-pattern.md) |
 | Read the coding rules | [Coding Conventions](coding-conventions.md) |
-| Read core philosophy (`asyncio`, `Any*`, data flow) | [Architecture, Philosophy, & Conventions](./architecture.md) |
+| Read core philosophy (`asyncio`, `Any*`, data flow) | [Architecture, Philosophy, & Conventions](../architecture/_merge-philosophy.md) |
 | Understand a subsystem's design | [Architecture](../architecture/README.md) |
 | Read `ContextVar` and history-sanitization specs | [Context Propagation](../technical-specs/context-propagation.md), [LLM History Sanitization](../technical-specs/llm-history-sanitization.md) |
 | Find a file, or start from a symptom | [Code Map](code-map.md), [Change Map](../architecture/change-map.md) |

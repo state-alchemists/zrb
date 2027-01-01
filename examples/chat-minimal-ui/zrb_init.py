@@ -28,7 +28,7 @@ Which base class to subclass:
     BaseUI          Nothing is required; override what you want to change.
                     For a UI whose structure differs from both loops above.
 
-`docs/llm/llm-custom-ui.md` covers each level in full.
+`docs/agent/custom-ui.md` covers each level in full.
 """
 
 import asyncio

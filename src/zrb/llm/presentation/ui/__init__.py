@@ -14,7 +14,7 @@ would load `BaseUI`, the message queue and prompt_toolkit behind
 `from zrb.llm.presentation.ui.any_ui import AnyUI`. `fallback/` holds the pieces an L0 caller
 may construct without the rest of this package.
 
-`docs/llm/llm-custom-ui.md` owns the how-to — per-level method contracts,
+`docs/agent/custom-ui.md` owns the how-to — per-level method contracts,
 dual-mode (CLI + external channel) wiring, and complete examples — with
 `examples/chat-minimal-ui/`, `examples/chat-telegram/` and
 `examples/chat-sse/` as the runnable versions.

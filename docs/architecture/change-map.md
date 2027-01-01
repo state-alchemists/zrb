@@ -42,7 +42,7 @@ For when you already know what you want. The [tier pages](README.md) teach the s
 | Add a section to the `<live-context>` block | Built in `src/zrb/llm/capabilities/prompt/live_context/`; appended and split in `src/zrb/llm/contracts/util/live_context_block.py`. Two readers parse its text and must learn a new section: the git baseline in `context_git.py` and `_CONTAINER_TAGS` in `src/zrb/llm/contracts/memory/channel_guard.py` | [Prompts](2-extension-surface/prompts.md) |
 | Change how skills are found or activated, or add a slash command | `src/zrb/llm/capabilities/skill/`, `src/zrb/llm/orchestration/custom_command/` | [Skills & Commands](2-extension-surface/skills-and-commands.md) |
 | Change how a model name becomes a model, or the rate limits | `src/zrb/llm/contracts/config/model_resolver.py`, `src/zrb/llm/contracts/config/limiter.py` | [The LLM Turn](1-spine/llm-turn.md) |
-| Change how chat sessions message each other | `src/zrb/llm/capabilities/session_message/`, `src/zrb/llm/capabilities/tool/session_message.py` | [Session messaging](../llm/session-messaging.md) |
+| Change how chat sessions message each other | `src/zrb/llm/capabilities/session_message/`, `src/zrb/llm/capabilities/tool/session_message.py` | [Session messaging](../agent/session-messaging.md) |
 | Add a speech or dictation backend | `src/zrb/llm/presentation/voice/`, `src/zrb/llm/presentation/dictation/backend/`, `src/zrb/llm/presentation/speech/backend/` | [Voice on Pipecat](3-peripheral-flow/voice-on-pipecat.md) |
 
 ## By symptom
@@ -100,7 +100,7 @@ A ratchet that fails on new code (test file size, broad `except`, private access
 
 - [Architecture](README.md) — the tier index and the reading paths
 - [The System](0-system/system.md) — the parts and the rules that hold everywhere
-- [Architecture, Philosophy & Conventions](../contributing/architecture.md) — why the shape is this shape
+- [Architecture, Philosophy & Conventions](_merge-philosophy.md) — why the shape is this shape
 - [Framework Conventions](../contributing/framework-conventions.md) — the enforced code rules
 - [Coding Conventions](../contributing/coding-conventions.md) — style, naming, imports, tests and docs
 - [Where the code lives](../contributing/code-map.md) — the repository map

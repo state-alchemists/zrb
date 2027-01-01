@@ -6,7 +6,7 @@
   running.py   - resolve UIs/triggers/custom commands, run the loop
   persistence.py - the session's history manager and name, and its replay
 
-See docs/task-types/llmchat-task.md and docs/llm/llm-chat-lifecycle.md.
+See docs/agent/llmchat-task-reference.md and docs/architecture/chat-request-tour.md.
 """
 
 from __future__ import annotations

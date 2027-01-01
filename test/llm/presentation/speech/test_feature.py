@@ -19,7 +19,7 @@ from zrb.llm.presentation.speech.pcm_player import clamp_volume
 
 class PersistentHookTask:
     """An `LLMTask`-shaped task: one hook manager for the life of the task,
-    with `append_hook_factory` applied to it immediately (docs/llm/hooks.md)."""
+    with `append_hook_factory` applied to it immediately (docs/agent/hooks.md)."""
 
     def __init__(self):
         self.hook_manager = HookManager()

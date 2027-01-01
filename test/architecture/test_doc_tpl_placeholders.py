@@ -15,7 +15,7 @@ so; this does not execute it either, it reads it.
 The rule is not "no placeholder in a plain string" but "a placeholder has to
 reach something that renders it". Two things do: `Tpl(...)`, the marker that
 asks for rendering, and an explicit `ctx.render(...)` call, which is the
-documented way to render on demand (`docs/core-concepts/session-and-context.md`).
+documented way to render on demand (`docs/tasks/context-and-xcom.md`).
 A literal handed to either is correct and is not reported — directly, or through
 a name it was bound to (`template = "..."; Tpl(template)`), because reporting that
 would be reporting working code.

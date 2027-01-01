@@ -69,7 +69,7 @@ Tier 2 holds the parts that change most often. If you have one hour, spend it th
 | New, with ten minutes | [The System](0-system/system.md), then the one Tier 2 page for the thing you are touching |
 | Asking what runs at import, or in what order `zrb llm chat` starts | [Bootstrap](0-system/bootstrap.md), a startup timeline with every import-time registration |
 | New, with an hour | [The System](0-system/system.md) → [The Task Model](1-spine/task-model.md) → [Task Execution](1-spine/task-execution.md) → [The LLM Turn](1-spine/llm-turn.md) |
-| Following one `zrb llm chat` message through the code | [LLM Chat Request Lifecycle](../llm/llm-chat-lifecycle.md), a code tour that complements [The LLM Turn](1-spine/llm-turn.md)'s design |
+| Following one `zrb llm chat` message through the code | [LLM Chat Request Lifecycle](chat-request-tour.md), a code tour that complements [The LLM Turn](1-spine/llm-turn.md)'s design |
 | Chasing a bug | [Change Map](change-map.md), which goes from a symptom to the file that causes it |
 | About to own an area | that area's page: Design first, then the code its Realization names |
 | Reviewing a design change | the page's Principles, then the ADRs they link |
@@ -93,12 +93,12 @@ Three guards keep this section honest, each with a docstring explaining why its 
 | Question | Look at |
 | --- | --- |
 | Why was this specific decision made? | `docs/adr/`, in the record that owns it |
-| What is the philosophy behind the whole shape? | [Architecture, Philosophy & Conventions](../contributing/architecture.md) |
+| What is the philosophy behind the whole shape? | [Architecture, Philosophy & Conventions](_merge-philosophy.md) |
 | What rules must my code follow? | [Framework Conventions](../contributing/framework-conventions.md) (R1–R13), then [Coding Conventions](../contributing/coding-conventions.md) |
 | What are the exact tables and edge cases? | `docs/technical-specs/` |
 | Where does the code live? | [Code Map](../contributing/code-map.md) |
 | How do I branch, open a PR and get it green? | [Agent Workflow](../contributing/agent-workflow.md) |
-| How do I use this feature? | the guides in `docs/llm/`, `docs/core-concepts/` and `docs/task-types/` |
-| What happens, call by call, when one chat message runs? | [LLM Chat Request Lifecycle](../llm/llm-chat-lifecycle.md) — a code tour; these pages are the design it follows |
+| How do I use this feature? | the guides in `docs/agent/`, `docs/tasks/` and `docs/operations/` |
+| What happens, call by call, when one chat message runs? | [LLM Chat Request Lifecycle](chat-request-tour.md) — a code tour; these pages are the design it follows |
 
 🔖 [Documentation Home](../README.md) > Architecture

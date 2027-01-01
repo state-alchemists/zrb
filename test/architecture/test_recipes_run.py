@@ -1,4 +1,4 @@
-"""Every recipe in docs/llm/recipes.md does what the page says.
+"""Every recipe in docs/agent/recipes.md does what the page says.
 
 Each marked snippet runs in a fresh interpreter with a scratch HOME and
 working directory, followed by a check of its effect.
@@ -12,7 +12,7 @@ import textwrap
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).parents[2]
-RECIPES = REPO_ROOT / "docs" / "llm" / "recipes.md"
+RECIPES = REPO_ROOT / "docs" / "agent" / "recipes.md"
 _SNIPPET = re.compile(r"<!-- recipe: ([a-z-]+) -->\n```[a-z]*\n(.*?)```", re.DOTALL)
 
 

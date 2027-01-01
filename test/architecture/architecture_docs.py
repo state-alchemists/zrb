@@ -21,7 +21,9 @@ INDEX = ARCHITECTURE / "README.md"
 # Navigation, not content: how you find a page, rather than a page about a
 # subsystem. `README.md` is the tier index; `change-map.md` routes an intent to
 # the file that decides it. Neither owns a flow, so neither declares a tier.
-NAVIGATION = {"README.md", "change-map.md"}
+# `chat-request-tour.md` traces one chat message through the source: a code tour,
+# so it follows the code rather than a tier's shape.
+NAVIGATION = {"README.md", "change-map.md", "chat-request-tour.md"}
 
 # Each tier is a directory, numbered so a listing reads in tier order.
 TIER_DIRS = {

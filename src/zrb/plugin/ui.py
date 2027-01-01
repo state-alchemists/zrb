@@ -3,7 +3,7 @@
 A plugin that puts the chat's questions somewhere else (an avatar's speech bubble,
 a phone) implements an approval channel or a picker, and needs `StdUI` as the
 fallback it delegates to. Names resolve on first access (PEP 562), so importing
-this module loads no `zrb.llm` module. See `docs/llm/plugin-api.md`.
+this module loads no `zrb.llm` module. See `docs/agent/plugins.md`.
 """
 
 from typing import TYPE_CHECKING

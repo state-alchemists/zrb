@@ -4,7 +4,7 @@
 
 Zrb threads execution state through async coroutines with `contextvars.ContextVar` instead of explicit parameters. Every public ambient `ContextVar` is indexed in `src/zrb/contextvars.py`, split into five layers; the few private ones, which only their own module reads, are listed under [Private Variables](#private-variables). `test/architecture/test_contextvar_registry_complete.py` walks `src/zrb` for `ContextVar(` definitions and fails on one that is in neither place. Update this page whenever you add, remove, or rename one.
 
-For the design rationale in brief, see [Implicit State via ContextVars](../contributing/architecture.md#implicit-state-via-contextvars); for where the agent-run variables are bound during a chat request, see [LLM Chat Request Lifecycle](../llm/llm-chat-lifecycle.md).
+For the design rationale in brief, see [Implicit State via ContextVars](../architecture/_merge-philosophy.md#implicit-state-via-contextvars); for where the agent-run variables are bound during a chat request, see [LLM Chat Request Lifecycle](../architecture/chat-request-tour.md).
 
 ---
 

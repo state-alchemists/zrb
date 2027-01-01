@@ -15,7 +15,7 @@ Concrete subclasses pick a rendering layer:
 
 For how slash commands are dispatched, see `commands.py`. For how a
 single chat turn flows from CLI down through this class, see
-docs/llm/llm-chat-lifecycle.md.
+docs/architecture/chat-request-tour.md.
 """
 
 from __future__ import annotations
@@ -112,7 +112,7 @@ class BaseUI(
     and `run_async` as the backend needs. `SimpleUI` (blocking input) and
     `EventDrivenUI` (callback input) are smaller entry points that already
     implement `run_async`. Register with `create_ui_factory(MyUI)`; see
-    `docs/llm/llm-custom-ui.md`.
+    `docs/agent/custom-ui.md`.
 
     Example:
         A backend that reads and writes one line at a time::

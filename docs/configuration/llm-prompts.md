@@ -69,12 +69,12 @@ All built-in markdown prompts live under `src/zrb/llm/contracts/shared/markdown/
 
 ### Prompt Component Configuration
 
-The system prompt is an **ordered list of sections**; what each section holds, what is deliberately *not* a section, and how to compose them from Python are explained in [Programming the Prompt → Rung 5](../llm/programming-the-prompt.md#rung-5--composing-sections-with-promptmanager).
+The system prompt is an **ordered list of sections**; what each section holds, what is deliberately *not* a section, and how to compose them from Python are explained in [Programming the Prompt → Rung 5](../agent/prompts.md#rung-5--composing-sections-with-promptmanager).
 
 | Variable | Description | Default |
 |----------|-------------|---------|
 | `ZRB_LLM_INCLUDE_SECTIONS` | Comma-separated, order-sensitive list of sections to include. Remove a name to drop a section; rewrite the list to reorder. The set is fixed: an unknown (e.g. misspelled) name logs a warning at compose time and is skipped. Programmatic twin: `CFG.LLM_INCLUDE_SECTIONS` (a `list[str]`) | `persona,principle,workflow,example,profile,system_context,project_context` |
-| `ZRB_LLM_PROMPT` | Comma-separated extra prompts appended after every built-in section — the env twin of `prompt_registry`. Empty means none. Content that won't fit a comma value (callables, structured middleware) belongs in `zrb_init.py` via `prompt_registry`. See [LLM Component Collections](./llm-collections.md). | (empty) |
+| `ZRB_LLM_PROMPT` | Comma-separated extra prompts appended after every built-in section — the env twin of `prompt_registry`. Empty means none. Content that won't fit a comma value (callables, structured middleware) belongs in `zrb_init.py` via `prompt_registry`. See [LLM Component Collections](../agent/component-registries.md). | (empty) |
 | `ZRB_LLM_INJECT_PROJECT_INSTRUCTIONS_ENABLED` | When `on`, the `project_context` section carries the *content* of the project's `AGENTS.md` / `CLAUDE.md` / `GEMINI.md`, not just a list of paths. The file nearest the working directory is inlined first and gets the byte budget first. A file that only points at another one (`CLAUDE.md` holding `@AGENTS.md`) is listed as a pointer rather than inlined when the prompt carries what it names; a pointer is never allowed to spend the budget its target needs, and is inlined only when the target still does not fit. A symlinked or hardlinked instruction file is never inlined. `README.md` is never inlined: it is documentation to search, not rules to obey. Off restores the list-only behavior. | `on` |
 | `ZRB_LLM_PROJECT_INSTRUCTIONS_MAX_BYTES` | Byte budget for the inlined instructions. At least 512 bytes: below that nothing is inlined, so a budget too small for the nearest file inlines nothing instead of injecting broader rules without it. At 512 and above the nearest file is truncated to fit rather than dropped, and inlining stops at the first file that does not fit, so broader files stay listed by path only. The read is bounded by the budget, and an `@path` inside an inlined file — or inside a path the block prints — is shown as a path rather than expanded. | `24000` |
 
@@ -96,11 +96,11 @@ export ZRB_LLM_PROJECT_INSTRUCTIONS_MAX_BYTES=8000
 |----------|-------------|---------|
 | `ZRB_LLM_PROFILE` | Prompt profile: `minimal`, `standard`, `capable`, or `auto`. Swaps the `profile` section and, for `minimal` only, drops the delegate (sub-agent) tools. An unrecognized value falls back to `standard` | `auto` |
 
-What each profile changes and how `auto` reads a model id: [Programming the Prompt → Rung 7](../llm/programming-the-prompt.md#rung-7--file-backed-sections-and-profiles).
+What each profile changes and how `auto` reads a model id: [Programming the Prompt → Rung 7](../agent/prompts.md#rung-7--file-backed-sections-and-profiles).
 
 ### Programmatic Prompt Customization
 
-Each task exposes its `PromptManager` as `task.prompt_manager`; `prompt_registry` in `zrb_init.py` sets the default every task starts from. Appending content, per-turn live context, and overriding a built-in prompt file are covered in [Programming the Prompt](../llm/programming-the-prompt.md) (rungs 5–7); the lookup chain a file override follows is the [hierarchy above](#prompt-customization-hierarchy).
+Each task exposes its `PromptManager` as `task.prompt_manager`; `prompt_registry` in `zrb_init.py` sets the default every task starts from. Appending content, per-turn live context, and overriding a built-in prompt file are covered in [Programming the Prompt](../agent/prompts.md) (rungs 5–7); the lookup chain a file override follows is the [hierarchy above](#prompt-customization-hierarchy).
 
 > 💡 To restrict which built-in tools the agent sees (`ZRB_LLM_TOOLS`), see [LLM Tools & Extensions → Restricting the Toolbox](llm-tools.md#restricting-the-toolbox-zrb_llm_tools).
 

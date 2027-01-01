@@ -136,7 +136,7 @@ sequenceDiagram
 - [The LLM Turn](../1-spine/llm-turn.md) — where `UserPromptSubmit`, `Stop` and the compaction events fire
 - [Tools](tools.md) — the checkpoint that fires the tool-call events
 - [Tool Call & Approval](../3-peripheral-flow/tool-call-approval.md) — `PermissionRequest` and the pre-approval `PreToolUse`
-- [Hook System](../../llm/hooks.md) — how to write and configure a hook
-- [Claude Compatibility](../../llm/claude-compatibility.md) — the external format in detail
+- [Hook System](../../agent/hooks.md) — how to write and configure a hook
+- [Claude Compatibility](../../agent/claude-compatibility.md) — the external format in detail
 
 🔖 [Documentation Home](../../README.md) > [Architecture](../README.md) > Hooks

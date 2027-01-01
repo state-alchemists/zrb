@@ -152,10 +152,10 @@ sequenceDiagram
 ## See Also
 
 - [Task Execution](task-execution.md) — what the engine does with a task once a run starts
-- [Tasks & Execution Lifecycle](../../core-concepts/tasks-and-lifecycle.md) — the user's view of declaring tasks
-- [CLI & Groups](../../core-concepts/cli-and-groups.md) — registering tasks and organizing commands
-- [Inputs](../../core-concepts/inputs.md) and [Environments](../../core-concepts/environments.md) — the parameter objects, from the user's side
-- [Basic Tasks](../../task-types/basic-tasks.md) — the task types, with examples
-- [Triggers & Schedulers](../../task-types/triggers-and-schedulers.md) — daemon tasks and callbacks
+- [Tasks & Execution Lifecycle](../../tasks/defining-tasks.md) — the user's view of declaring tasks
+- [CLI & Groups](../../tasks/cli-and-groups.md) — registering tasks and organizing commands
+- [Inputs](../../tasks/inputs.md) and [Environments](../../tasks/environments.md) — the parameter objects, from the user's side
+- [Basic Tasks](../../tasks/python-and-shell-tasks.md) — the task types, with examples
+- [Triggers & Schedulers](../../tasks/triggers-and-schedulers.md) — daemon tasks and callbacks
 
 🔖 [Documentation Home](../../README.md) > [Architecture](../README.md) > The Task Model

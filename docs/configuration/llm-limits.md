@@ -15,7 +15,7 @@ Timeouts, polling intervals and size caps across the agent.
 
 ## Timeout Configuration
 
-Task-runtime timings that are not LLM-specific (readiness checks, the scheduler tick, process cleanup, web shutdown) are in [General Environment Variables → Task Runtime](./env-vars.md#task-runtime).
+Task-runtime timings that are not LLM-specific (readiness checks, the scheduler tick, process cleanup, web shutdown) are in [General Environment Variables → Task Runtime](env-vars.md#task-runtime).
 
 Values are in **milliseconds** unless the row says otherwise.
 

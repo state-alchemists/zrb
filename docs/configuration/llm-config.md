@@ -4,7 +4,7 @@
 
 Zrb talks to LLMs through `pydantic-ai`, so OpenAI, Anthropic, Google Vertex, Ollama, DeepSeek and more work out of the box. Every environment variable for Zrb's AI features is listed on one of the pages below.
 
-`Model`, `ModelSettings`, and the `capabilities` list accepted by `LLMTask`/`LLMChatTask` (see [Model, Model Settings & Capabilities](../task-types/llmchat-task.md#model-model-settings--capabilities)) are pydantic-ai's own types, passed through unchanged; [pydantic-ai's documentation](https://ai.pydantic.dev) is the source of truth for what each provider accepts. These pages cover the zrb-side knobs on top: routing, credentials, rate limits, and the defaults zrb applies first.
+`Model`, `ModelSettings`, and the `capabilities` list accepted by `LLMTask`/`LLMChatTask` (see [Model, Model Settings & Capabilities](../agent/llmchat-task-reference.md#model-model-settings--capabilities)) are pydantic-ai's own types, passed through unchanged; [pydantic-ai's documentation](https://ai.pydantic.dev) is the source of truth for what each provider accepts. These pages cover the zrb-side knobs on top: routing, credentials, rate limits, and the defaults zrb applies first.
 
 | Page | Covers |
 |---|---|

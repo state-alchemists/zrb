@@ -1,7 +1,7 @@
 """Three calls the cascade must never answer by itself.
 
 A capability-keyed `ask` is a hard ask (ADR-0062), the sandbox escape hatch is
-never auto-approved (ADR-0064, `docs/llm/sandbox.md`), and the MCP loader starts
+never auto-approved (ADR-0064, `docs/agent/sandbox.md`), and the MCP loader starts
 every server its config names — so a write to that config is a human's call.
 Each must reach a human rather than an approval.
 """

@@ -147,8 +147,8 @@ An approved call then goes through `SafeToolsetWrapper.call_tool` like any other
 - [Tools](../2-extension-surface/tools.md) — the execution checkpoint an approved call goes through
 - [Sandbox Enforcement](sandbox-enforcement.md) — the limit on what an approved call can touch
 - [Sub-agents](../2-extension-surface/sub-agents.md) — how a child inherits rules and routes prompts
-- [Permission Policy](../../llm/permission-policy.md) — writing rules, the user-facing guide
-- [Plan Mode](../../llm/plan-mode.md) — the read-only preset
-- [Hooks](../../llm/hooks.md) — `PreToolUse`, `PermissionRequest` and `PermissionResolved`
+- [Permission Policy](../../agent/permissions.md) — writing rules, the user-facing guide
+- [Plan Mode](../../agent/_merge-plan-mode.md) — the read-only preset
+- [Hooks](../../agent/hooks.md) — `PreToolUse`, `PermissionRequest` and `PermissionResolved`
 
 🔖 [Documentation Home](../../README.md) > [Architecture](../README.md) > Tool Call & Approval

@@ -390,7 +390,7 @@ def __getattr__(name: str):
 
         hint = _RETIRED_EXPORTS[name].replace("{ENV_PREFIX}", CFG.ENV_PREFIX)
         raise ImportError(
-            f"zrb.{name} {hint} See docs/advanced-topics/upgrading-guide.md.",
+            f"zrb.{name} {hint} See docs/operations/upgrading.md.",
             name=name,
         )
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

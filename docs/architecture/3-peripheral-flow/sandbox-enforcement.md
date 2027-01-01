@@ -142,7 +142,7 @@ macOS unshares neither the network nor the process IDs, and probes `sandbox-exec
 
 - [Tool Call & Approval](tool-call-approval.md) — the decision before a call reaches the sandbox
 - [Tools](../2-extension-surface/tools.md) — the execution checkpoint where `sandbox_gate` runs
-- [Sandbox](../../llm/sandbox.md) — configuring it, the user-facing guide
+- [Sandbox](../../agent/sandbox.md) — configuring it, the user-facing guide
 - [ADR-0044](../../adr/adr-0044.md) — snapshots and rewind, the way to undo what an allowed call changed
 
 🔖 [Documentation Home](../../README.md) > [Architecture](../README.md) > Sandbox Enforcement

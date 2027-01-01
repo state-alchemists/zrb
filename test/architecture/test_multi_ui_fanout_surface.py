@@ -12,7 +12,7 @@ child: so the names are pinned here.
 
 `DECLARED_HOOKS` and `OFFERED_HOOKS` together are the canonical list of the
 optional hooks a custom UI may implement, documented in
-`docs/llm/llm-custom-ui.md`.
+`docs/agent/custom-ui.md`.
 """
 
 import ast
@@ -20,7 +20,7 @@ import pathlib
 
 REPO_ROOT = pathlib.Path(__file__).parents[2]
 MULTI_UI_DIR = REPO_ROOT / "src" / "zrb" / "llm" / "presentation" / "ui" / "multi"
-CUSTOM_UI_DOC = REPO_ROOT / "docs" / "llm" / "llm-custom-ui.md"
+CUSTOM_UI_DOC = REPO_ROOT / "docs" / "agent" / "custom-ui.md"
 
 
 def _multi_ui_tree() -> ast.Module:

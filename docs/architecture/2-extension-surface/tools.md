@@ -140,6 +140,6 @@ Approval, covered in [Tool Call & Approval](../3-peripheral-flow/tool-call-appro
 - [Tool Call & Approval](../3-peripheral-flow/tool-call-approval.md) — the decision before a call reaches the checkpoint
 - [Sandbox Enforcement](../3-peripheral-flow/sandbox-enforcement.md) — what `sandbox_gate` checks
 - [Sub-agents](sub-agents.md) — delegation and the tools a child gets
-- [Permission Policy](../../llm/permission-policy.md) — the user-facing guide
+- [Permission Policy](../../agent/permissions.md) — the user-facing guide
 
 🔖 [Documentation Home](../../README.md) > [Architecture](../README.md) > Tools

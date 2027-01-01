@@ -1,6 +1,6 @@
 """Runtime notices name the CLI by its configured name, not by "zrb".
 
-zrb is white-labelable (`docs/advanced-topics/white-labeling.md`): a
+zrb is white-labelable (`docs/operations/white-labeling.md`): a
 distribution sets `ENV_PREFIX` and `ROOT_GROUP_NAME` and ships as `acme`. A
 notice that hardcodes `[zrb]` tells that user about a program they do not have,
 and a remedy that says ``zrb <task>`` names a command they cannot type.

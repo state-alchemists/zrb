@@ -207,7 +207,7 @@ When a barge-in stops zrb, `SpeechSession.interrupt` drops the queue and mutes t
 - [UI](../2-extension-surface/ui.md) — the generic hooks these features use
 - [Config](../2-extension-surface/config.md) — how feature config is read at session start
 - [The LLM Turn](../1-spine/llm-turn.md) — the turn a barge-in steers or cancels
-- [Voice and camera](../../llm/voice-camera.md) — setting the features up
-- [Voice and photo troubleshooting](../../llm/voice-photo-troubleshooting.md) — microphone and speaker problems
+- [Voice and camera](../../agent/voice-and-camera.md) — setting the features up
+- [Voice and photo troubleshooting](../../agent/voice-troubleshooting.md) — microphone and speaker problems
 
 🔖 [Documentation Home](../../README.md) > [Architecture](../README.md) > Dictation & Barge-in
