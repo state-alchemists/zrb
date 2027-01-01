@@ -328,7 +328,11 @@ def test_the_hook_config_runs_on_a_completed_turn():
     # Fire-and-forget: nothing downstream needs the note in this turn, and a
     # first turn must not wait on a model call to close last week.
     assert config.is_async is True
-    assert config.timeout == 60
+    # The executor cancels the whole hook at this number, so it has to cover the
+    # longer of the two summaries, not just the week's.
+    assert config.timeout == max(
+        CFG.LLM_HOOK_MEMORY_WEEK_TIMEOUT, CFG.LLM_HOOK_MEMORY_YEAR_TIMEOUT
+    )
 
 
 def test_the_hook_config_takes_its_timeout_from_the_setting(monkeypatch):

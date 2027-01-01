@@ -11,6 +11,7 @@ from __future__ import annotations
 import os
 import platform
 import shutil
+import stat
 import subprocess
 import threading
 from collections import OrderedDict
@@ -35,6 +36,9 @@ ESCAPE_NOTE = "[NOTE] executed outside the sandbox (dangerously_skip_sandbox=tru
 _MAX_WARNED_SESSIONS = 64
 _WARNED_SESSIONS: OrderedDict[str, set[str]] = OrderedDict()
 _PINNED_CONTAINMENT: OrderedDict[str, tuple[bool, str]] = OrderedDict()
+# The containment state each conversation's live context has already been told
+# about, so a change is reported once rather than every turn after it.
+_REPORTED_CONTAINMENT: OrderedDict[str, str] = OrderedDict()
 
 # Per-turn pinned containment state bound around system-prompt rendering so a
 # conversation's system prompt stays byte-identical across turns (preserving
@@ -209,22 +213,65 @@ def _unpinned_shell_containment_state(policy: SandboxPolicy) -> str:
 
 
 def _is_trusted_system_binary(binary: str) -> bool:
-    """Whether *binary* resolves to a regular file in a trusted system directory.
+    """Whether *binary* is a root-owned, unwritable-by-others file in a system dir.
 
     Prevents Turn-1 prompt setup from ever executing a repo-local, home-dir, or
     temp-dir binary injected onto ``$PATH``: only a file whose real parent is one
     of :data:`_TRUSTED_SANDBOX_DIRS` qualifies. The process cwd and ``$HOME`` are
     deliberately not consulted — a container that starts in ``/`` or sets
     ``HOME=/`` would otherwise make every system binary untrusted.
+
+    The directory alone is not enough. A package manager's prefix such as
+    ``/opt/homebrew/bin`` is a trusted directory the *user* owns, so a binary
+    planted there would run before any tool call is approved. The file must also
+    belong to root and be unwritable by group and others, which a planted file in
+    a user-owned prefix never is.
+
+    The file alone is not enough either. The probe runs the path after this check,
+    so whoever can write a directory on the way to it can swap the file (or the
+    symlink `$PATH` found) in between. Every directory from the root down to both
+    the `$PATH` entry and the real file must also belong to root and be unwritable
+    by group and others; then only root can change what runs.
     """
     real = os.path.realpath(binary)
-    if not os.path.isfile(real):
+    try:
+        info = os.stat(real)
+    except OSError:
+        return False
+    if not stat.S_ISREG(info.st_mode):
+        return False
+    if os.name == "posix" and not _is_root_locked(info):
         return False
     parent = os.path.dirname(real)
     trusted_dirs = {
         os.path.realpath(d) for d in _TRUSTED_SANDBOX_DIRS if os.path.isdir(d)
     }
-    return parent in trusted_dirs
+    if parent not in trusted_dirs:
+        return False
+    if os.name != "posix":
+        return True
+    found_in = os.path.dirname(os.path.abspath(binary))
+    return _is_dir_chain_root_locked(found_in) and _is_dir_chain_root_locked(parent)
+
+
+def _is_root_locked(info: os.stat_result) -> bool:
+    """Whether root owns it and neither group nor others can write it."""
+    return info.st_uid == 0 and not info.st_mode & 0o022
+
+
+def _is_dir_chain_root_locked(directory: str) -> bool:
+    """Whether *directory* and every directory above it are root-locked."""
+    current = directory
+    while True:
+        try:
+            if not _is_root_locked(os.stat(current)):
+                return False
+        except OSError:
+            return False
+        above = os.path.dirname(current)
+        if above == current:
+            return True
+        current = above
 
 
 def probe_shell_sandbox(policy: SandboxPolicy) -> str:
@@ -281,6 +328,77 @@ def resolve_session_containment_state(session_key: str, policy: SandboxPolicy) -
             while len(_PINNED_CONTAINMENT) > _MAX_WARNED_SESSIONS:
                 _PINNED_CONTAINMENT.popitem(last=False)
     return state
+
+
+def shell_containment_change_line(
+    session_key: str, policy: SandboxPolicy
+) -> str | None:
+    """The containment correction this turn's live context should carry, or None.
+
+    The system prompt states the conversation's pinned Turn-1 verdict and stays
+    byte-identical to keep the prefix cache. A probe, a launch, or the mechanism
+    leaving the machine can still change what is true, so the change is reported
+    here — once — instead of rewriting the prompt and dropping the cache.
+    """
+    if not session_key:
+        return None
+    with _STATE_LOCK:
+        pinned = _PINNED_CONTAINMENT.get(session_key)
+    if pinned is None:
+        return None
+    current = _unpinned_shell_containment_state(policy)
+    with _STATE_LOCK:
+        if current == pinned[1]:
+            _REPORTED_CONTAINMENT.pop(session_key, None)
+            return None
+        if _REPORTED_CONTAINMENT.get(session_key) == current:
+            return None
+        _REPORTED_CONTAINMENT[session_key] = current
+        _REPORTED_CONTAINMENT.move_to_end(session_key)
+        while len(_REPORTED_CONTAINMENT) > _MAX_WARNED_SESSIONS:
+            _REPORTED_CONTAINMENT.popitem(last=False)
+    return _render_containment_change(current, policy)
+
+
+def forget_shell_containment_changes() -> None:
+    """Let the next turn report a conversation's containment change again.
+
+    For a process that runs more than one scenario — the test suite does — where
+    a change reported in one test must not silence the next.
+    """
+    with _STATE_LOCK:
+        _REPORTED_CONTAINMENT.clear()
+
+
+def _render_containment_change(current: str, policy: SandboxPolicy) -> str:
+    # No line may claim what brought the state here: the change can come from a
+    # probe, an approved launch, or the mechanism appearing or leaving the
+    # machine. Only the state itself is known.
+    if current == "contained":
+        return (
+            "- Sandbox: the wrap now works here — shell commands run contained. The "
+            "system prompt still describes the Turn-1 state, which was unproven when "
+            "this conversation started."
+        )
+    if current == "uncontained":
+        # What an uncontained shell call actually does is the fallback's call, and
+        # saying it runs directly under `deny` would be a lie the model then reasons
+        # from.
+        if policy.fallback == "deny":
+            return (
+                "- Sandbox: OS-level containment is no longer available on this "
+                "machine and the fallback is 'deny' — shell commands are refused, not "
+                "run directly. The system prompt still describes the Turn-1 state."
+            )
+        return (
+            "- Sandbox: the wrap is no longer available on this machine — shell "
+            "commands now run directly, outside the file boundary. The system prompt "
+            "still describes the Turn-1 state."
+        )
+    return (
+        "- Sandbox: the wrap is present and still unproven — nothing has shown it "
+        "works here, so treat a shell command as reaching the machine directly."
+    )
 
 
 def _containment_from_cache(binary: str | None, cache: dict[str, bool]) -> str:

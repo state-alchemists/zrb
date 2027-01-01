@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 
@@ -154,9 +155,7 @@ def test_lossless_v1_to_v2_migration_and_dry_run(tmp_path, monkeypatch):
     assert (v1 / "facts" / "run-black.md").read_text(encoding="utf-8") == v1_before
 
 
-def test_prepare_auto_migrates_under_single_lock_and_retries_skipped_files(
-    tmp_path, monkeypatch
-):
+def test_prepare_auto_migrates_once_and_records_skipped_files(tmp_path, monkeypatch):
     notes = tmp_path / "llm-notes"
     v1 = notes / "memory-v1"
     v2 = notes / "memory-v2"
@@ -182,8 +181,18 @@ def test_prepare_auto_migrates_under_single_lock_and_retries_skipped_files(
 
     paths.prepare()
     assert store.load_fact("good") is not None
-    assert not paths.is_v2_converted()
+    # One unreadable file no longer holds the marker back: a re-walk on every
+    # start and every locked write is the price, and the claim stays out anyway.
+    assert paths.is_v2_converted()
+    ledger = os.path.join(v2, paths.STATE_DIR, "migration-skips.json")
+    with open(ledger, encoding="utf-8") as handle:
+        assert json.load(handle)["skipped"] == [
+            "facts/bad-id.md",
+            "facts/broken.md",
+        ]
 
+    # Fixing them and asking for the migration again imports both, and the
+    # ledger is emptied rather than left to name files that now parse.
     broken.write_text(
         "---\nid: broken\nkind: fact\nclaim: Fixed fact.\nstatus: active\n"
         "updated: 2026-12-20T10:00:00\n---\n",
@@ -194,10 +203,11 @@ def test_prepare_auto_migrates_under_single_lock_and_retries_skipped_files(
         "updated: 2026-12-20T10:00:00\n---\n",
         encoding="utf-8",
     )
-    paths.prepare()
+    report = migrate_v2.migrate_v1_to_v2()
+    assert report.skipped_files == []
     assert store.load_fact("broken") is not None
     assert store.load_fact("bad-id") is not None
-    assert paths.is_v2_converted()
+    assert not os.path.exists(ledger)
     tracked = subprocess.run(
         ["git", "ls-files"], cwd=str(v2), capture_output=True, text=True, check=True
     ).stdout
@@ -394,7 +404,7 @@ def test_v2_migration_preserves_fields_checks_stems_and_counts_accurately(
         "facts/mismatch.md",
         "week/2026-W51.md",
     ]
-    assert not paths.is_v2_converted()
+    assert paths.is_v2_converted()
     fact = store.load_fact("scoped-sched")
     assert fact is not None
     assert fact.scope == "work/acme"

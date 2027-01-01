@@ -5,6 +5,7 @@ The OpenAI SDK retried a 408 inside one model request, and the chat showed
 installed SDK, so a change to what it logs fails here rather than going quiet.
 """
 
+import contextvars
 import logging
 from concurrent.futures import ThreadPoolExecutor
 
@@ -184,3 +185,19 @@ def test_concurrent_threads_share_sdk_logger_leases_safely():
     assert all(len(lines) == 10 for lines in results)
     assert logger.level == before
     assert len(logger.filters) <= filters_before + 1
+
+
+def test_a_watch_cleaned_up_in_another_context_goes_quiet():
+    """A stream closed from elsewhere leaves no watch behind to draw its lines."""
+    printed: list[str] = []
+    block = watch_sdk_retries(printed.append)
+    block.__enter__()
+    # The stream is closed by a task that owns a copy of this context, so the
+    # token this context set cannot be reset from there.
+    contextvars.copy_context().run(block.__exit__, None, None, None)
+
+    logging.getLogger("openai").getChild("_base_client").warning(
+        "Retrying request in %f seconds", 1.0
+    )
+
+    assert printed == []

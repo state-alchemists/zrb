@@ -75,6 +75,7 @@ class HooksMixin:
         self.DEFAULT_LLM_HOOK_TOOL_CALL_ARGS_CHARS: str = "2000"
         self.DEFAULT_LLM_HOOK_MEMORY_REVIEWER_TIMEOUT: str = "90"
         self.DEFAULT_LLM_HOOK_MEMORY_WEEK_TIMEOUT: str = "60"
+        self.DEFAULT_LLM_HOOK_MEMORY_YEAR_TIMEOUT: str = "90"
         super().__init__()
 
     HOOKS_ENABLED = EnvField(
@@ -171,4 +172,7 @@ class HooksMixin:
 
     LLM_HOOK_MEMORY_WEEK_TIMEOUT = EnvField(
         parse_positive_int, doc=_PER_HOOK_TIMEOUT_DOC + "Default: 60."
+    )
+    LLM_HOOK_MEMORY_YEAR_TIMEOUT = EnvField(
+        parse_positive_int, doc=_PER_HOOK_TIMEOUT_DOC + "Default: 90."
     )

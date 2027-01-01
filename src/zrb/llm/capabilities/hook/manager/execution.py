@@ -375,7 +375,11 @@ def _hook_modifications(exec_result: HookExecutionResult) -> dict[str, object]:
     return modifications
 
 
-_FINAL_PRE_TOOL_DECISIONS = frozenset({"deny", "allow", "ask"})
+# Only a deny is final. An `allow` or an `ask` from an earlier hook must not cut
+# off a later one: plugins finish in no fixed order, so first-wins would let the
+# order they happen to run in decide policy, and a permissive answer would silence
+# a stricter check that had not run yet.
+_CHAIN_STOPPING_PRE_TOOL_DECISIONS = frozenset({"deny"})
 
 
 def _pre_tool_permission_decision(result: HookExecutionResult) -> str | None:
@@ -397,7 +401,7 @@ def _should_stop_hook_chain(event: HookEvent, result: HookExecutionResult) -> bo
         )
     if event is HookEvent.PRE_TOOL_USE and (
         result.decision == "block"
-        or _pre_tool_permission_decision(result) in _FINAL_PRE_TOOL_DECISIONS
+        or _pre_tool_permission_decision(result) in _CHAIN_STOPPING_PRE_TOOL_DECISIONS
     ):
         logger.info(
             "PreToolUse hook made a final permission decision. "

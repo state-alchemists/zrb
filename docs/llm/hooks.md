@@ -335,6 +335,7 @@ Every built-in hook that builds an agent, apart from the finish judge, runs on a
 | `ZRB_LLM_HOOK_MEMORY_WEEK_THINKING` | The week note's thinking, alone |
 | `ZRB_LLM_HOOK_MEMORY_REVIEWER_TIMEOUT` | Seconds the reviewer may run, default `90` |
 | `ZRB_LLM_HOOK_MEMORY_WEEK_TIMEOUT` | Seconds the week note may run, default `60` |
+| `ZRB_LLM_HOOK_MEMORY_YEAR_TIMEOUT` | Seconds the year note may run, default `90` |
 
 A model key is a model string such as `ollama:mimo-v2.6-flash`; a thinking key is spelled like `ZRB_LLM_THINKING`. An empty or unset key means unset, and the hook falls back. The order, for each setting:
 
@@ -441,7 +442,7 @@ Both log hooks are registered whenever memory is on, independent of the reviewer
 - Today (2026-11-10): Wrote the last-day line and deleted a dead renderer. [journal/days/2026-11-10.md, body 1210 chars]
 ```
 
-- **On** while memory is on and the reviewer is (`ZRB_LLM_MEMORY_ENABLED`, `ZRB_LLM_MEMORY_REVIEWER_ENABLED`); its hook name is `memory-week`; `ZRB_LLM_HOOK_MEMORY_WEEK_MODEL` and `ZRB_LLM_HOOK_MEMORY_WEEK_THINKING` move its model and thinking alone, and `ZRB_LLM_HOOK_MEMORY_WEEK_TIMEOUT` its timeout (60 seconds). Both spend a model call on memory's behalf, and one switch stops both.
+- **On** while memory is on and the reviewer is (`ZRB_LLM_MEMORY_ENABLED`, `ZRB_LLM_MEMORY_REVIEWER_ENABLED`); its hook name is `memory-week`; `ZRB_LLM_HOOK_MEMORY_WEEK_MODEL` and `ZRB_LLM_HOOK_MEMORY_WEEK_THINKING` move its model and thinking alone, and `ZRB_LLM_HOOK_MEMORY_WEEK_TIMEOUT` its timeout (60 seconds). The year note keeps its own budget, `ZRB_LLM_HOOK_MEMORY_YEAR_TIMEOUT` (90 seconds), so a slow week note cannot starve it. Both spend a model call on memory's behalf, and one switch stops both.
 - **Once per week, never on a schedule.** On a completed turn it asks whether the week that just ended has written days and no note. If it does, one small-model call compresses them; until then it asks and stops.
 - **Only the week that just ended.** An older gap is left alone: the block shows one note, and a call spent on a week nobody will read is how a background job becomes a bill.
 - **The material is the day claims**, with the gap counted — `3 of 7 days written`. A note that lists the days is the days again.

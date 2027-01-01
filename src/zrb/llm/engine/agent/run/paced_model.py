@@ -80,21 +80,22 @@ class PacedModel(WrapperModel):
     ) -> AsyncGenerator[StreamedResponse]:
         """Pace a streamed request; this is the entry a run with a stream handler takes."""
         await self._pace(messages)
-        # The SDK retries while the stream opens, before its first event.
-        # Exit `watch_sdk_retries` before yielding so closing or cancelling the
-        # generator from another `contextvars.Context` never raises ValueError.
+        # The SDK retries while the stream opens *and* after it starts emitting.
+        # The watch marks itself done before it reaches for its token, so a stream
+        # closed or cancelled from another `contextvars.Context` leaves no live
+        # watch behind and needs no cross-context reset.
         stream_cm = super().request_stream(
             messages, model_settings, model_request_parameters, run_context
         )
         with watch_sdk_retries(self._print_fn):
             response_stream = await stream_cm.__aenter__()
-        try:
-            yield response_stream
-        except BaseException:
-            if not await stream_cm.__aexit__(*sys.exc_info()):
-                raise
-        else:
-            await stream_cm.__aexit__(None, None, None)
+            try:
+                yield response_stream
+            except BaseException:
+                if not await stream_cm.__aexit__(*sys.exc_info()):
+                    raise
+            else:
+                await stream_cm.__aexit__(None, None, None)
 
     async def _pace(self, messages: list[ModelMessage]) -> None:
         """Wait until one more request fits the budget, and record it."""
