@@ -6,18 +6,18 @@ same way it streamed. The indentation constants put a resumed session's replayed
 where a live turn had put them.
 """
 
-import time
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 from zrb.llm.contracts.util.spoken import SpokenSplitter
-from zrb.llm.contracts.util.spoken_reply import OUTPUT_TOOL_NAME, SpokenReply
+from zrb.llm.contracts.util.spoken_reply import SpokenReply
 from zrb.llm.contracts.util.stream_event_fields import (
     format_usage_line,
-    get_event_part_args,
     get_event_part_content,
     last_request_usage,
 )
+from zrb.llm.contracts.util.stream_line_printer import LinePrinter
+from zrb.llm.contracts.util.stream_tool_display import ToolCallDisplay
 
 if TYPE_CHECKING:
     from zrb.llm.contracts.types import (
@@ -26,8 +26,6 @@ if TYPE_CHECKING:
         PartDeltaEvent,
         PartStartEvent,
         ToolCallEvent,
-        ToolCallPart,
-        ToolCallPartDelta,
         ToolResultEvent,
     )
 
@@ -42,9 +40,8 @@ from zrb.llm.contracts.util.streamed_block import (  # noqa: F401 -- re-exported
     icon_indentation,
 )
 
-# Minimum seconds between "Prepare tool parameters" spinner repaints: thousands
-# of tool-arg deltas would otherwise flood stdout and add write latency.
-_PROGRESS_REPAINT_INTERVAL = 0.1
+_TEXT_MARKER = "💬 "
+_THINKING_MARKER = "🧠 "
 
 
 class StreamEventHandler:
@@ -67,49 +64,33 @@ class StreamEventHandler:
         on_tool_call_start: Callable[[str, str], None] | None = None,
         on_tool_call_end: Callable[[str | None], None] | None = None,
     ):
-        self._print_fn = print_fn
+        self._printer = LinePrinter(print_fn, indent_level)
         self._usage_callback = usage_callback
-        self._indentation = EVENT_INDENT * indent_level
-        self._continuation = f"{self._indentation}{CONTINUATION_PAD}"
         self._show_tool_call_detail = show_tool_call_detail
         self._show_tool_result = show_tool_result
-        self._tool_block_recorder = tool_block_recorder
         self._on_text_settle = on_text_settle
-        self._on_tool_prepare_update = on_tool_prepare_update
-        self._on_tool_call_start = on_tool_call_start
-        self._on_tool_call_end = on_tool_call_end
-
-        self._progress_chars = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"]
-        self._progress_idx = 0
-        self._last_progress_time = 0.0
-        self._was_tool_call_delta = False
-        self._was_tool_call_start = False
-        # A handler is rebuilt on every tool-approval round-trip, so it starts
-        # mid-turn and its first line needs the separator too.
-        self._event_prefix = f"\n{self._indentation}"
-        self._printed_tool_ids = set()
+        self._tools = ToolCallDisplay(
+            self._printer,
+            show_call_detail=show_tool_call_detail,
+            show_result=show_tool_result,
+            block_recorder=tool_block_recorder,
+            on_prepare_update=on_tool_prepare_update,
+            on_call_start=on_tool_call_start,
+            on_call_end=on_tool_call_end,
+        )
         self._thinking = self._new_block(
             "thinking", "🧠 Thought", on_thinking_start, on_thinking_collapse
         )
         self._text = self._new_block(
             "streaming", TEXT_BLOCK_LABEL, on_text_start, on_text_collapse
         )
-        # What the model wrote, with the `<spoken>` markers taken out: the
-        # screen shows the whole reply, but never a marker, which belongs to
-        # the speech feature alone.
+        # The screen shows the whole reply but never a `<spoken>` marker, which
+        # belongs to the speech feature alone.
         self._spoken = SpokenSplitter()
-        # Part `.index` -> `tool_call_id` (deltas carry only `.index`), and
-        # each call's prefix when its placeholder opened.
-        self._tool_prepare_index_map: dict[int, str] = {}
-        self._tool_prepare_prefix: dict[str, str] = {}
-        # The indexes of the output tool's own parts. Its arguments are the
-        # answer, not a tool call, so the screen neither announces nor shows
-        # them; the answer itself is rendered when the run ends.
-        self._output_tool_indexes: set[int] = set()
 
     @property
     def indentation(self) -> str:
-        return self._indentation
+        return self._printer.indentation
 
     @property
     def show_tool_call_detail(self) -> bool:
@@ -121,27 +102,27 @@ class StreamEventHandler:
 
     @property
     def progress_idx(self) -> int:
-        return self._progress_idx
+        return self._tools.spinner.index
 
     @progress_idx.setter
     def progress_idx(self, value: int) -> None:
-        self._progress_idx = value
+        self._tools.spinner.index = value
 
     @property
     def was_tool_call_delta(self) -> bool:
-        return self._was_tool_call_delta
+        return self._tools.was_delta
 
     @was_tool_call_delta.setter
     def was_tool_call_delta(self, value: bool) -> None:
-        self._was_tool_call_delta = value
+        self._tools.was_delta = value
 
     @property
     def was_tool_call_start(self) -> bool:
-        return self._was_tool_call_start
+        return self._tools.was_start
 
     @property
     def event_prefix(self) -> str:
-        return self._event_prefix
+        return self._printer.prefix
 
     @property
     def continuation(self) -> str:
@@ -150,11 +131,11 @@ class StreamEventHandler:
         A UI that renders a settled block asks for it (`set_stream_indentation`)
         so the prose lands where it was already being read.
         """
-        return self._continuation
+        return self._printer.continuation
 
     @property
     def printed_tool_ids(self) -> set:
-        return self._printed_tool_ids
+        return self._tools.printed_ids
 
     def fprint(
         self,
@@ -162,8 +143,7 @@ class StreamEventHandler:
         preserve_leading_newline: bool = False,
         kind: PrintKind = "text",
     ):
-        result = self._format_content(content, preserve_leading_newline)
-        return self._print_fn(result, kind)
+        return self._printer.write(content, preserve_leading_newline, kind)
 
     async def __call__(self, event: "AgentStreamEvent"):
         # lazy: zrb internal (heavy via transitive)
@@ -189,10 +169,10 @@ class StreamEventHandler:
         elif isinstance(event, AgentRunResultEvent):
             self.handle_run_result(event)
         elif isinstance(event, FinalResultEvent):
-            self._was_tool_call_delta = False
+            self._tools.was_delta = False
 
         if not skip_prefix_update:
-            self._event_prefix = f"\n{self._indentation}"
+            self._printer.reset_prefix()
 
     def handle_part_start(self, event: "PartStartEvent") -> bool:
         # lazy: zrb internal (heavy via transitive)
@@ -206,14 +186,13 @@ class StreamEventHandler:
             self._settle_text()
 
         if isinstance(event.part, ToolCallPart):
-            self._handle_tool_call_part_start(event.index, event.part)
+            self._tools.start_part(event.index, event.part)
             return True
         if isinstance(event.part, TextPart):
-            self._handle_text_part_start(event)
+            self._start_text_part(event)
         else:
-            self._handle_thinking_part_start(event)
-        self._was_tool_call_delta = False
-        self._was_tool_call_start = False
+            self._start_thinking_part(event)
+        self._tools.reset_flags()
         return False
 
     def handle_part_delta(self, event: "PartDeltaEvent"):
@@ -229,74 +208,24 @@ class StreamEventHandler:
                 self._strip_spoken_markers(event.delta.content_delta or ""),
                 preserve_leading_newline=False,
             )
-            self._was_tool_call_delta = False
-            self._was_tool_call_start = False
+            self._tools.reset_flags()
         elif isinstance(event.delta, ThinkingPartDelta):
             # None when a provider delivers thinking via provider_details.
             self._thinking.stream(
                 event.delta.content_delta or "", preserve_leading_newline=False
             )
-            self._was_tool_call_delta = False
-            self._was_tool_call_start = False
+            self._tools.reset_flags()
         elif isinstance(event.delta, ToolCallPartDelta):
-            self._handle_tool_call_delta(event.index, event.delta)
+            self._tools.stream_delta(event.index, event.delta)
 
     def handle_tool_call(self, event: "ToolCallEvent"):
-        tool_name = event.part.tool_name
-        if tool_name == OUTPUT_TOOL_NAME:
-            return
-        tool_call_id = event.part.tool_call_id
-        if self._on_tool_call_start is not None:
-            self._on_tool_call_start(event.part.tool_name, tool_call_id)
-        if self._on_tool_prepare_update is not None:
-            self._update_tool_prepare(tool_call_id, "")
-            self._tool_prepare_prefix.pop(tool_call_id, None)
-        elif self._was_tool_call_delta and not self._show_tool_call_detail:
-            self._print_fn("\r", "progress")
-
-        if tool_call_id not in self._printed_tool_ids:
-            self._printed_tool_ids.add(tool_call_id)
-            # AskUserQuestion's args are rendered by the selection widget.
-            # No trailing "\n": whatever prints next supplies its own.
-            if tool_name == "AskUserQuestion":
-                line = f"{self._event_prefix}🧰 {tool_call_id} | {tool_name}"
-                self.fprint(line, preserve_leading_newline=True, kind="tool_call")
-            else:
-                args = get_event_part_args(event)
-                full_args = get_event_part_args(event, full=True)
-                collapsed = (
-                    f"{self._event_prefix}🧰 {tool_call_id} | {tool_name} {args}"
-                )
-                full = (
-                    f"{self._event_prefix}🧰 {tool_call_id} | {tool_name} {full_args}"
-                )
-                self._print_toggle_line(collapsed, full, preserve_leading_newline=True)
-        self._was_tool_call_delta = False
+        self._tools.show_call(event)
 
     def handle_tool_result(self, event: "ToolResultEvent"):
-        if event.part.tool_name == OUTPUT_TOOL_NAME:
-            return
-        if self._on_tool_call_end is not None:
-            self._on_tool_call_end(event.tool_call_id)
-        if self._show_tool_result:
-            self.fprint(
-                f"{self._event_prefix}🔠 {event.tool_call_id} | Return {event.part.content}",
-                preserve_leading_newline=True,
-                kind="tool_call",
-            )
-        else:
-            collapsed = f"{self._event_prefix}🔠 {event.tool_call_id} Executed"
-            full = (
-                f"{self._event_prefix}🔠 {event.tool_call_id} | "
-                f"Return {event.part.content}"
-            )
-            self._print_toggle_line(collapsed, full, preserve_leading_newline=True)
-        self._was_tool_call_delta = False
+        self._tools.show_result(event)
 
     def handle_run_result(self, event: "AgentRunResultEvent"):
-        # Clear any tool that never got a result event.
-        if self._on_tool_call_end is not None:
-            self._on_tool_call_end(None)
+        self._tools.clear_running_call()
         self._render_structured_body(event)
         self._flush_text()
         self._thinking.close()
@@ -304,162 +233,30 @@ class StreamEventHandler:
         usage = event.result.usage
         if self._usage_callback is not None:
             self._usage_callback(usage, last_request_usage(event.result))
-        usage_msg = format_usage_line(usage)
         self.fprint(
-            f"{self._event_prefix}{usage_msg}",
+            f"{self._printer.prefix}{format_usage_line(usage)}",
             preserve_leading_newline=True,
             kind="usage",
         )
-        self._was_tool_call_delta = False
+        self._tools.was_delta = False
 
-    def _handle_tool_call_part_start(self, index: int, part: "ToolCallPart") -> None:
-        if part.tool_name == OUTPUT_TOOL_NAME:
-            self._output_tool_indexes.add(index)
-            return
-        if self._show_tool_call_detail:
-            return
-        if self._on_tool_prepare_update is not None:
-            tool_call_id = part.tool_call_id
-            self._tool_prepare_index_map[index] = tool_call_id
-            self._tool_prepare_prefix[tool_call_id] = self._event_prefix
-            self._update_tool_prepare(tool_call_id, "🔄 Prepare tool parameters...")
-        else:
-            self.fprint(
-                f"{self._event_prefix}🔄 Prepare tool parameters...",
-                preserve_leading_newline=True,
-                kind="progress",
-            )
-        self._was_tool_call_start = True
+    def _is_response_opening(self, event: "PartStartEvent") -> bool:
+        """Whether a part start begins a model response rather than naming a
+        call that is already streaming.
 
-    def _handle_text_part_start(self, event: "PartStartEvent") -> None:
-        content = get_event_part_content(event)
-        if not self._text.is_open:
-            self._text.open(self._event_prefix)
-            self._spoken.reset()
-            marker = "💬 "
-        else:
-            marker = ""
-        content = self._strip_spoken_markers(content)
-        if content or marker:
-            self._text.stream(
-                f"{self._event_prefix}{marker}{content}",
-                preserve_leading_newline=True,
-                source=content,
-            )
-
-    def _handle_thinking_part_start(self, event: "PartStartEvent") -> None:
-        content = get_event_part_content(event)
-        if not self._thinking.is_open:
-            self._thinking.open(self._event_prefix)
-            marker = "🧠 "
-        else:
-            marker = ""
-        self._thinking.stream(
-            f"{self._event_prefix}{marker}{content}", preserve_leading_newline=True
-        )
-
-    def _handle_tool_call_delta(self, index: int, delta: "ToolCallPartDelta") -> None:
-        if index in self._output_tool_indexes:
-            return
-        if self._show_tool_call_detail:
-            self.fprint(f"{delta.args_delta}", kind="tool_call")
-            self._was_tool_call_delta = True
-            self._was_tool_call_start = False
-            return
-        tool_call_id = self._tool_prepare_index_map.get(index)
-        if tool_call_id is not None and self._on_tool_prepare_update is not None:
-            progress_char = self._next_progress_char()
-            if progress_char is not None:
-                self._update_tool_prepare(
-                    tool_call_id, f"🔄 Prepare tool parameters {progress_char}"
-                )
-            return
-        if not self._was_tool_call_delta and not self._was_tool_call_start:
-            self.fprint("\n", kind="progress")
-        # Set before the throttle so handle_tool_call's `\r` cleanup
-        # still fires after a throttled delta.
-        self._was_tool_call_delta = True
-        self._was_tool_call_start = False
-        progress_char = self._next_progress_char()
-        if progress_char is not None:
-            self._print_fn(
-                f"\r{self._indentation}🔄 Prepare tool parameters {progress_char}",
-                "progress",
-            )
-
-    def _new_block(
-        self,
-        kind: PrintKind,
-        label: str,
-        on_start: Callable[[], None] | None,
-        on_collapse: Callable[[str, str], None] | None,
-    ) -> StreamedBlock:
-        return StreamedBlock(
-            kind, label, on_start, on_collapse, self._format_content, self._print_fn
-        )
-
-    def _next_progress_char(self) -> str | None:
-        now = time.monotonic()
-        if now - self._last_progress_time < _PROGRESS_REPAINT_INTERVAL:
-            return None
-        self._last_progress_time = now
-        progress_char = self._progress_chars[self._progress_idx]
-        self._progress_idx = (self._progress_idx + 1) % len(self._progress_chars)
-        return progress_char
-
-    def _format_content(
-        self, content: str, preserve_leading_newline: bool = False
-    ) -> str:
-        has_trailing_newline = content.endswith("\n")
-        if has_trailing_newline:
-            content = content[:-1]
-
-        if preserve_leading_newline:
-            if content.startswith("\n"):
-                result = "\n" + content[1:].replace("\n", f"\n{self._continuation}")
-            else:
-                result = "\n" + content.replace("\n", f"\n{self._continuation}")
-        else:
-            result = content.replace("\n", f"\n{self._continuation}")
-
-        if has_trailing_newline:
-            result += "\n"
-
-        return result
-
-    def _print_toggle_line(
-        self,
-        collapsed: str,
-        full: str,
-        preserve_leading_newline: bool = False,
-        kind: PrintKind = "tool_call",
-    ):
-        """Print a line that may later be expanded, when a recorder is wired;
-        otherwise print `collapsed`."""
-        if self._tool_block_recorder is not None and collapsed != full:
-            formatted_collapsed = self._format_content(
-                collapsed, preserve_leading_newline
-            )
-            formatted_full = self._format_content(full, preserve_leading_newline)
-            self._tool_block_recorder(formatted_collapsed, formatted_full)
-            return
-        self.fprint(
-            collapsed, preserve_leading_newline=preserve_leading_newline, kind=kind
-        )
-
-    def _update_tool_prepare(self, tool_call_id: str, text: str) -> None:
-        """Print/replace `tool_call_id`'s own "Prepare tool parameters" line.
-
-        Keyed per tool call so interleaved argument streams of parallel calls
-        never overwrite each other's line.
+        A response has one part index zero, so a start there is a new response —
+        except for a tool call whose own arguments were the last thing streamed:
+        pydantic-ai emits a start at an index it already started when a call's
+        arguments finish before its name arrives, which is the same response.
         """
-        if self._on_tool_prepare_update is None:
-            return
-        prefix = self._tool_prepare_prefix.get(tool_call_id, self._event_prefix)
-        formatted = self._format_content(
-            f"{prefix}{text}" if text else "", preserve_leading_newline=bool(text)
-        )
-        self._on_tool_prepare_update(tool_call_id, formatted)
+        # lazy: zrb internal (heavy via transitive)
+        from zrb.llm.contracts.types import ToolCallPart
+
+        if event.index != 0:
+            return False
+        if isinstance(event.part, ToolCallPart):
+            return not self._tools.was_delta
+        return True
 
     def _settle_text(self) -> None:
         """End an open text block as an intermediate one.
@@ -488,28 +285,21 @@ class StreamEventHandler:
         if shown and self._text.is_open:
             self._text.stream(shown, preserve_leading_newline=False)
 
-    def _strip_spoken_markers(self, content: str) -> str:
-        """*content* as the screen shows it: without the `<spoken>` markers,
-        which belong to the ear alone."""
-        return self._spoken.feed(content)[0]
+    def _start_text_part(self, event: "PartStartEvent") -> None:
+        marker = self._open_text_block()
+        content = self._strip_spoken_markers(get_event_part_content(event))
+        if content or marker:
+            self._stream_text_line(marker, content)
 
-    def _is_response_opening(self, event: "PartStartEvent") -> bool:
-        """Whether a part start begins a model response rather than naming a
-        call that is already streaming.
-
-        A response has one part index zero, so a start there is a new response —
-        except for a tool call whose own arguments were the last thing streamed:
-        pydantic-ai emits a start at an index it already started when a call's
-        arguments finish before its name arrives, which is the same response.
-        """
-        # lazy: zrb internal (heavy via transitive)
-        from zrb.llm.contracts.types import ToolCallPart
-
-        if event.index != 0:
-            return False
-        if isinstance(event.part, ToolCallPart):
-            return not self._was_tool_call_delta
-        return True
+    def _start_thinking_part(self, event: "PartStartEvent") -> None:
+        marker = ""
+        if not self._thinking.is_open:
+            self._thinking.open(self._printer.prefix)
+            marker = _THINKING_MARKER
+        self._thinking.stream(
+            f"{self._printer.prefix}{marker}{get_event_part_content(event)}",
+            preserve_leading_newline=True,
+        )
 
     def _render_structured_body(self, event: "AgentRunResultEvent") -> None:
         """Show the structured reply's body in the streamed copy.
@@ -522,22 +312,40 @@ class StreamEventHandler:
         if not isinstance(result, SpokenReply):
             return
         body = result.body.strip()
-        if not body:
-            return
-        if not self._text.is_open:
-            self._text.open(self._event_prefix)
-            self._spoken.reset()
-            marker = "💬 "
-        else:
-            marker = ""
-        # A structured reply's body carries no marker, so it is shown as it was
-        # written: through the splitter, a `<spoken>` the body quotes in prose
-        # would lose the tag here while the transcript kept it.
-        shown = body
+        if body:
+            # Shown as written, not through the splitter: a `<spoken>` the body
+            # quotes in prose would lose the tag here while the transcript kept it.
+            self._stream_text_line(self._open_text_block(), body)
+
+    def _open_text_block(self) -> str:
+        """Open the text block if it is closed; return the icon its first line needs."""
+        if self._text.is_open:
+            return ""
+        self._text.open(self._printer.prefix)
+        self._spoken.reset()
+        return _TEXT_MARKER
+
+    def _stream_text_line(self, marker: str, content: str) -> None:
         self._text.stream(
-            f"{self._event_prefix}{marker}{shown}",
+            f"{self._printer.prefix}{marker}{content}",
             preserve_leading_newline=True,
-            source=shown,
+            source=content,
+        )
+
+    def _strip_spoken_markers(self, content: str) -> str:
+        """*content* as the screen shows it: without the `<spoken>` markers,
+        which belong to the ear alone."""
+        return self._spoken.feed(content)[0]
+
+    def _new_block(
+        self,
+        kind: PrintKind,
+        label: str,
+        on_start: Callable[[], None] | None,
+        on_collapse: Callable[[str, str], None] | None,
+    ) -> StreamedBlock:
+        return StreamedBlock(
+            kind, label, on_start, on_collapse, self._printer.format, self._printer.emit
         )
 
 

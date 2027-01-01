@@ -1,9 +1,11 @@
 from unittest.mock import MagicMock, patch
 
-from zrb.llm.contracts.util.stream_response import (
-    StreamEventHandler,
+from zrb.llm.contracts.util.stream_event_fields import (
     get_event_part_args,
     get_event_part_content,
+)
+from zrb.llm.contracts.util.stream_response import (
+    StreamEventHandler,
 )
 
 
@@ -78,7 +80,8 @@ class TestStreamEventHandlerSpinnerThrottle:
         event.delta = ToolCallPartDelta(args_delta='{"a":')
 
         with patch(
-            "zrb.llm.contracts.util.stream_response.time.monotonic", return_value=100.0
+            "zrb.llm.contracts.util.stream_tool_display.time.monotonic",
+            return_value=100.0,
         ):
             for _ in range(50):
                 handler.handle_part_delta(event)
@@ -97,7 +100,8 @@ class TestStreamEventHandlerSpinnerThrottle:
 
         times = [100.0, 100.05, 100.5, 100.55]
         with patch(
-            "zrb.llm.contracts.util.stream_response.time.monotonic", side_effect=times
+            "zrb.llm.contracts.util.stream_tool_display.time.monotonic",
+            side_effect=times,
         ):
             for _ in range(4):
                 handler.handle_part_delta(event)
