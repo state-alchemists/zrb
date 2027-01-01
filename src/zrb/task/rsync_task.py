@@ -139,39 +139,19 @@ class RsyncTask(CmdTask):
         )
 
     def _get_remote_source_path(self, ctx: AnyContext) -> str:
-        return get_str_attr(
-            ctx,
-            self._remote_source_path,
-            "",
-        )
+        return get_str_attr(ctx, self._remote_source_path, "")
 
     def _get_remote_destination_path(self, ctx: AnyContext) -> str:
-        return get_str_attr(
-            ctx,
-            self._remote_destination_path,
-            "",
-        )
+        return get_str_attr(ctx, self._remote_destination_path, "")
 
     def _get_local_source_path(self, ctx: AnyContext) -> str:
-        return get_str_attr(
-            ctx,
-            self._local_source_path,
-            "",
-        )
+        return get_str_attr(ctx, self._local_source_path, "")
 
     def _get_local_destination_path(self, ctx: AnyContext) -> str:
-        return get_str_attr(
-            ctx,
-            self._local_destination_path,
-            "",
-        )
+        return get_str_attr(ctx, self._local_destination_path, "")
 
     def _get_exclude_from_param(self, ctx: AnyContext) -> str:
-        exclude_from = get_str_attr(
-            ctx,
-            self._exclude_from,
-            "",
-        ).strip()
+        exclude_from = get_str_attr(ctx, self._exclude_from, "").strip()
         if exclude_from == "":
             return ""
         return shlex.quote(f"--exclude-from={exclude_from}")

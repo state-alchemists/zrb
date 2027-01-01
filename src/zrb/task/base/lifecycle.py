@@ -15,7 +15,6 @@ if TYPE_CHECKING:
     from zrb.task.base.base_task import BaseTask
     from zrb.task.base.context import BaseTaskContext
 
-
 # Grace period a cancelled leftover task gets before the run reports it.
 _CLEANUP_GRACE_PERIOD = 1.0
 
@@ -36,9 +35,7 @@ class BaseTaskLifecycle:
     ) -> Any:
         """Run the task, then terminate the session and cancel leftover tasks."""
         task = self._task
-        if session is None:
-            session = Session(shared_ctx=SharedContext(print_fn=print_fn))
-
+        session = _ensure_session(session, print_fn)
         main_task_coro = asyncio.create_task(
             self.run_task_async(session, print_fn, str_kwargs, kwargs)
         )
@@ -58,18 +55,13 @@ class BaseTaskLifecycle:
         kwargs: dict[str, Any] | None = None,
     ) -> Any:
         """Seed the session's shared context and execute the root tasks."""
-        task = self._task
-        if session is None:
-            session = Session(shared_ctx=SharedContext(print_fn=print_fn))
-
+        session = _ensure_session(session, print_fn)
         # Envs first: an input default may read `ctx.env`.
         self._base_context.fill_shared_context_envs(session.shared_ctx)
         self._base_context.fill_shared_context_inputs(
             session.shared_ctx, str_kwargs, kwargs
         )
-
-        result = await task.exec_root_tasks(session)
-        return result
+        return await self._task.exec_root_tasks(session)
 
     async def execute_root_tasks(self, session: AnySession):
         """Execute the main task's root tasks while logging session state."""
@@ -77,54 +69,28 @@ class BaseTaskLifecycle:
         session.set_main_task(task)
         session.state_logger.write(session.as_state_log())
         ctx = task.get_ctx(session)
-
-        # Wakes `log_session_state` on termination instead of waiting out its tick.
         wakeup = asyncio.Event()
-
         log_state_task = asyncio.create_task(self.log_session_state(session, wakeup))
         try:
             root_tasks = [
                 t for t in session.get_root_tasks(task) if session.is_allowed_to_run(t)
             ]
-
             if not root_tasks:
                 ctx.log_info("No root tasks to execute for this task.")
                 session.terminate()
                 return None
-
-            ctx.log_info(f"Executing {len(root_tasks)} root task(s)")
-            root_task_coros = [
-                run_async(root_task.exec_chain(session)) for root_task in root_tasks
-            ]
-
-            await gather_isolated(*root_task_coros)
-
-            ctx.log_info("Waiting for deferred actions...")
-            await session.wait_deferred()
-            ctx.log_info("Deferred actions complete.")
-
+            await self._run_root_tasks(session, ctx, root_tasks)
             session.terminate()
             wakeup.set()
             if not log_state_task.done():
                 await log_state_task
             ctx.log_info("Session finished.")
             return session.final_result
-
         except (asyncio.CancelledError, KeyboardInterrupt):
             ctx.log_warning("Session execution cancelled or interrupted.")
-            # Re-raise so callers never see a cancelled run as success.
             raise
         finally:
-            if not session.is_terminated:
-                session.terminate()
-            if not log_state_task.done():
-                log_state_task.cancel()
-                try:
-                    await log_state_task
-                except asyncio.CancelledError:
-                    pass
-            session.state_logger.write(session.as_state_log())
-
+            await self._finish_session_logging(session, log_state_task)
             ctx.log_debug(f"Final session state: {session}")
 
     async def log_session_state(
@@ -156,6 +122,30 @@ class BaseTaskLifecycle:
                 message=f"Error in session state logger: {e}",
             )
 
+    async def _run_root_tasks(
+        self, session: AnySession, ctx: AnyContext, root_tasks: list
+    ) -> None:
+        ctx.log_info(f"Executing {len(root_tasks)} root task(s)")
+        await gather_isolated(
+            *[run_async(root_task.exec_chain(session)) for root_task in root_tasks]
+        )
+        ctx.log_info("Waiting for deferred actions...")
+        await session.wait_deferred()
+        ctx.log_info("Deferred actions complete.")
+
+    async def _finish_session_logging(
+        self, session: AnySession, log_state_task: "asyncio.Task"
+    ) -> None:
+        if not session.is_terminated:
+            session.terminate()
+        if not log_state_task.done():
+            log_state_task.cancel()
+            try:
+                await log_state_task
+            except asyncio.CancelledError:
+                pass
+        session.state_logger.write(session.as_state_log())
+
     async def _terminate_and_cancel(
         self, session: AnySession, main_task_coro: "asyncio.Task"
     ) -> None:
@@ -185,6 +175,12 @@ class BaseTaskLifecycle:
         except RuntimeError as cleanup_exc:
             if ctx is not None:
                 ctx.log_warning(f"Error during task cleanup: {cleanup_exc}")
+
+
+def _ensure_session(session: AnySession | None, print_fn: PrintFn | None) -> AnySession:
+    if session is None:
+        return Session(shared_ctx=SharedContext(print_fn=print_fn))
+    return session
 
 
 async def _wait_state_log_interval(wakeup: asyncio.Event | None) -> None:

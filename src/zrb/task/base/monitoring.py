@@ -3,6 +3,7 @@
 import asyncio
 from typing import TYPE_CHECKING
 
+from zrb.context.any_context import AnyContext
 from zrb.session.any_session import AnySession
 from zrb.task.any_task import AnyTask
 from zrb.task.base.execution import run_readiness_check
@@ -43,10 +44,9 @@ class BaseTaskMonitoring:
         failure_count = 0
         ctx.log_info("Starting readiness monitoring...")
 
-        while not session.is_terminated and not action_coro.done():
+        while _is_monitoring(session, action_coro):
             await asyncio.sleep(check_period)
-
-            if session.is_terminated or action_coro.done():
+            if not _is_monitoring(session, action_coro):
                 break
 
             if failure_count < fail_threshold:
@@ -98,7 +98,7 @@ class BaseTaskMonitoring:
         """
         ctx = self._task.get_ctx(session)
         ctx.log_info("Performing periodic readiness check...")
-        await self._reset_check_tasks(session, readiness_checks, ctx)
+        self._reset_readiness_checks(session, readiness_checks, ctx)
         try:
             if await self._has_passed_readiness_checks(
                 session, readiness_checks, timeout
@@ -123,8 +123,8 @@ class BaseTaskMonitoring:
             )
             return failure_count + 1
 
-    async def _reset_check_tasks(
-        self, session: AnySession, readiness_checks: list[AnyTask], ctx
+    def _reset_readiness_checks(
+        self, session: AnySession, readiness_checks: list[AnyTask], ctx: AnyContext
     ) -> None:
         """Reset status and XCom data for readiness check tasks."""
         for check in readiness_checks:
@@ -164,7 +164,7 @@ class BaseTaskMonitoring:
         self,
         session: AnySession,
         action_coro: asyncio.Task,
-        ctx,
+        ctx: AnyContext,
     ) -> asyncio.Task:
         """Cancel the action, reset the task, and return the re-started action."""
         task = self._task
@@ -194,7 +194,7 @@ class BaseTaskMonitoring:
         session.defer_action(task, new_action_coro)
         return new_action_coro
 
-    async def _restart_action(self, session: AnySession, ctx):
+    async def _restart_action(self, session: AnySession, ctx: AnyContext):
         """Re-run the action, then restore the readiness `reset()` cleared.
 
         The retry loop marks a task completed but never ready, so a restarted
@@ -209,17 +209,24 @@ class BaseTaskMonitoring:
         if task_status.is_completed:
             ctx.log_info("Marked as ready")
             task_status.mark_as_ready()
-            # `reset()` cleared ready while this action ran. A sibling upstream
-            # that completed in that window visited the downstream, found this
-            # task unready, and left; nothing else will visit it once this
-            # chain ends, so re-run the downstream traversal here.
-            if not session.is_terminated:
-                nexts = session.get_next_tasks(task)
-                if nexts:
-                    await gather_isolated(
-                        *(
-                            run_async(next_task.exec_chain(session))
-                            for next_task in nexts
-                        )
-                    )
+            await self._revisit_downstream(session)
         return result
+
+    async def _revisit_downstream(self, session: AnySession) -> None:
+        """Visit the downstream tasks again after a restart.
+
+        `reset()` cleared ready while the action ran, so a sibling upstream that
+        finished in that window found this task unready and left; nothing else
+        visits the downstream once this chain ends.
+        """
+        if session.is_terminated:
+            return
+        nexts = session.get_next_tasks(self._task)
+        if nexts:
+            await gather_isolated(
+                *(run_async(next_task.exec_chain(session)) for next_task in nexts)
+            )
+
+
+def _is_monitoring(session: AnySession, action_coro: asyncio.Task) -> bool:
+    return not session.is_terminated and not action_coro.done()
