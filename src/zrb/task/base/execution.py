@@ -45,9 +45,8 @@ class BaseTaskExecution:
             result = await self.execute_task_action(session)
         elif not session.get_task_status(task).is_skipped:
             return
-        # A skipped task is not run, but it counts as satisfied: a downstream
-        # reachable only through it still has to be visited, or the graph it
-        # belongs to never finishes.
+        # A skipped task counts as satisfied: a downstream reachable only
+        # through it must still be visited, or its graph never finishes.
         nexts = session.get_next_tasks(task)
         if session.is_terminated or len(nexts) == 0:
             return result
@@ -67,10 +66,8 @@ class BaseTaskExecution:
             if not self.should_execute_task(session):
                 ctx.log_info("Marked as skipped (condition false)")
                 session.get_task_status(task).mark_as_skipped()
-                # Explicit successors are skipped, never run, exactly as the
-                # permanent-failure path treats them: a skipped task lets its
-                # downstreams run, so their own downstreams resolve instead of
-                # waiting forever on a successor nobody started.
+                # Skipped like on permanent failure, so downstreams of the
+                # successors resolve instead of waiting on tasks nobody starts.
                 self.skip_successors(session)
                 return
             return await run_async(self.execute_action_until_ready(session))
@@ -114,15 +111,10 @@ class BaseTaskExecution:
                 session.get_task_status(task).mark_as_failed()
                 raise
             except BaseException as e:
-                ctx.log_error(
-                    f"Attempt {attempt + 1}/{max_attempt} failed: "
-                    f"{exception_summary(e)}"
-                )
-                session.get_task_status(task).mark_as_failed()
+                self._record_failed_attempt(session, ctx, attempt, max_attempt, e)
                 if self._should_retry(ctx, attempt, max_attempt, e):
                     continue
-                self._mark_permanently_failed(session, ctx)
-                await run_async(self.execute_fallbacks(session))
+                await self._fail_permanently(session, ctx)
                 raise e
             else:
                 # Outside the try: a failing successor must not retry this action.
@@ -190,21 +182,18 @@ class BaseTaskExecution:
         """Run the action alongside its readiness checks and defer it."""
         task = self._task
         ctx = task.get_ctx(session)
-        readiness_check_delay = task.readiness_check_delay
-        monitor_readiness = bool(task.monitor_readiness)
 
         ctx.log_info("Starting action and readiness checks")
-        # Mark started before the first suspension point: `is_allowed_to_run`
-        # gates on `is_started`, so two upstreams completing in the same tick
-        # would otherwise both pass the gate and run the action twice. The retry
-        # loop's own per-attempt mark_as_started makes this idempotent.
+        # Marked before the first suspension point: `is_allowed_to_run` gates on
+        # `is_started`, so two upstreams finishing in one tick would otherwise
+        # both run the action.
         session.get_task_status(task).mark_as_started()
         action_coro = asyncio.create_task(
             run_async(self.execute_action_with_retry(session))
         )
 
         try:
-            await asyncio.sleep(readiness_check_delay)
+            await asyncio.sleep(task.readiness_check_delay)
 
             ctx.log_info("Waiting for readiness checks")
             readiness_passed, readiness_error = await self._await_readiness(
@@ -217,10 +206,8 @@ class BaseTaskExecution:
                 )
 
             session.defer_action(task, action_coro)
-
-            if readiness_passed and monitor_readiness:
+            if readiness_passed and task.monitor_readiness:
                 self._defer_readiness_monitoring(session, action_coro)
-
             # The action's result is delivered through the deferred action_coro.
             return None
         except (asyncio.CancelledError, KeyboardInterrupt, GeneratorExit):
@@ -250,19 +237,16 @@ class BaseTaskExecution:
     ) -> tuple[bool, BaseException | None]:
         """Wait for the readiness checks under the aggregate cap.
 
-        Returns whether they passed and the error that stopped them. A check
-        that raises is reported rather than propagated: `_handle_readiness_failure`
-        decides what the run does about it, and it needs the original error.
+        Returns whether they passed and the error that stopped them. An error is
+        returned rather than raised so `_handle_readiness_failure` can decide.
         """
         task = self._task
         ctx = task.get_ctx(session)
         try:
-            # Aggregate cap (defaults to CFG.TASK_READINESS_TIMEOUT); the same
-            # knob bounds each monitoring round. Non-positive disables it.
             async with asyncio.timeout(
                 readiness_timeout if readiness_timeout > 0 else None
             ):
-                is_action_failed = await _has_action_failed_by_readiness(
+                is_action_failed = await _has_action_failed_during_readiness(
                     [
                         run_readiness_check(session, check)
                         for check in task.readiness_checks
@@ -294,9 +278,8 @@ class BaseTaskExecution:
             )
             return False
         ctx.log_info("Readiness checks completed successfully")
-        # Gate on permanent failure only: `is_failed` is transient between
-        # retry attempts, and readiness is never re-evaluated, so gating on
-        # it could skip mark_as_ready forever.
+        # Not `is_failed`: that is transient between retries, and readiness is
+        # never re-evaluated, so gating on it could skip mark_as_ready forever.
         if not session.get_task_status(task).is_permanently_failed:
             ctx.log_info("Marked as ready")
             session.get_task_status(task).mark_as_ready()
@@ -305,8 +288,7 @@ class BaseTaskExecution:
     def _log_readiness_timeout(
         self, ctx: AnyContext, error: asyncio.TimeoutError, readiness_timeout: float
     ) -> None:
-        # A check can raise TimeoutError itself; only blame the cap when one
-        # is set.
+        # A check can raise TimeoutError itself: blame the cap only when set.
         if readiness_timeout > 0:
             ctx.log_error(
                 f"Readiness checks exceeded the {readiness_timeout}s aggregate "
@@ -329,7 +311,6 @@ class BaseTaskExecution:
         """
         task = self._task
         ctx = task.get_ctx(session)
-        # Deferring a possibly never-ending action would hang wait_deferred.
         ctx.log_error("Readiness failed; cancelling action and failing task")
         action_coro.cancel()
         action_error: BaseException | None = None
@@ -341,8 +322,8 @@ class BaseTaskExecution:
             action_error = e
         task_status = session.get_task_status(task)
         if not task_status.is_permanently_failed and not task_status.is_completed:
-            # Skip if the action already reached a terminal state (its
-            # fallbacks or successors already ran).
+            # An action that already reached a terminal state has run its own
+            # fallbacks or successors.
             task_status.mark_as_permanently_failed()
             self.skip_successors(session)
             await run_async(self.execute_fallbacks(session))
@@ -351,6 +332,23 @@ class BaseTaskExecution:
         if readiness_error is not None:
             raise readiness_error
         raise RuntimeError(f"Readiness checks for task '{task.name}' did not complete")
+
+    def _record_failed_attempt(
+        self,
+        session: AnySession,
+        ctx: AnyContext,
+        attempt: int,
+        max_attempt: int,
+        error: BaseException,
+    ) -> None:
+        ctx.log_error(
+            f"Attempt {attempt + 1}/{max_attempt} failed: {exception_summary(error)}"
+        )
+        session.get_task_status(self._task).mark_as_failed()
+
+    async def _fail_permanently(self, session: AnySession, ctx: AnyContext) -> None:
+        self._mark_permanently_failed(session, ctx)
+        await run_async(self.execute_fallbacks(session))
 
     async def _run_action_attempt(self, session: AnySession, ctx: AnyContext) -> object:
         task = self._task
@@ -414,9 +412,8 @@ class BaseTaskExecution:
     ) -> None:
         """Execute the tasks of a successor or fallback group this task needs."""
         ctx = self._task.get_ctx(session)
-        # A group task this task wrote off is not run for it. The write-off
-        # belongs to the edge, so the same task still runs for a parent that
-        # needs it -- a rollback shared by two tasks survives the healthy one.
+        # The write-off belongs to the edge: a task shared by two parents still
+        # runs for the parent that needs it.
         needed_tasks = [t for t in task_list if session.is_needed_from(t, self._task)]
         if needed_tasks:
             ctx.log_info(f"Executing {len(needed_tasks)} {group_name}(s)")
@@ -437,9 +434,8 @@ class BaseTaskExecution:
             ctx.log_info(f"Skipping {len(task_list)} {group_name}(s)")
             for t in task_list:
                 status = session.get_task_status(t)
-                # A task that already started owns its own outcome: marking it
-                # skipped would let its downstreams run while its action is
-                # still in flight, and mislabel one that already finished.
+                # A started task owns its outcome; skipping it would release
+                # its downstreams while its action is still in flight.
                 if status.is_started or status.is_completed or status.is_skipped:
                     continue
                 status.mark_as_skipped()
@@ -464,7 +460,7 @@ async def run_readiness_check(session: AnySession, check: "AnyTask") -> None:
         await asyncio.sleep(_SHARED_CHECK_POLL_INTERVAL)
 
 
-async def _has_action_failed_by_readiness(
+async def _has_action_failed_during_readiness(
     readiness_check_coros: "Sequence[Awaitable[object]]",
     action_coro: "asyncio.Task[object]",
 ) -> bool:

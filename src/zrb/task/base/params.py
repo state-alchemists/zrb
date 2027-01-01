@@ -18,6 +18,7 @@ from typing import Any, TypedDict
 from zrb.attr.tpl import Tpl
 from zrb.attr.type import BoolAttr, IntAttr, StrAttr
 from zrb.callback.any_callback import AnyCallback
+from zrb.config.config import CFG
 from zrb.context.any_context import AnyContext
 from zrb.context.print_fn import PrintFn
 from zrb.env.any_env import AnyEnv
@@ -140,3 +141,23 @@ def reject_non_positive_interval(class_name: str, source: str, interval: float) 
         "immediately, so the check would hammer the endpoint. Set it to a "
         "positive value."
     )
+
+
+def resolve_check_interval(
+    class_name: str, interval: float | None, config_name: str, configured_ms: float
+) -> float:
+    """The poll interval in seconds: *interval*, else the `CFG` setting.
+
+    Raises:
+        ValueError: If the resolved interval is not positive.
+    """
+    if interval is not None:
+        source = "`interval`"
+    else:
+        source = (
+            f"`{CFG.ENV_PREFIX}_{config_name}` "
+            f"(milliseconds, currently {configured_ms})"
+        )
+        interval = configured_ms / 1000
+    reject_non_positive_interval(class_name, source, interval)
+    return interval

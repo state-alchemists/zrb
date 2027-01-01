@@ -119,29 +119,22 @@ class CmdTask(BaseTask):
         self._max_error_line = max_error_line
         self._execution_timeout = execution_timeout
         self._should_plain_print = plain_print
-        self._should_warn_unrecommended_command = warn_unrecommended_command
+        self._warn_unrecommended_command = warn_unrecommended_command
         self._is_interactive = is_interactive
         _reject_unrendered_placeholder(name, cmd)
 
     async def _exec_action(self, ctx: AnyContext) -> CmdResult:
         """Run the command as a subprocess and return its captured output."""
         cmd_script = self._get_cmd_script(ctx)
-        ctx.log_debug(f"Script: {self._get_multiline_repr(cmd_script)}")
         shell = self._get_shell(ctx)
-        ctx.log_debug(f"Shell: {shell}")
-        shell_flag = self._get_shell_flag(ctx)
         cwd = self._get_cwd(ctx)
-        ctx.log_debug(f"Working directory: {cwd}")
         env_map = self._get_env_map(ctx)
-        # DEBUG output ends up in bug reports, so mask credential values.
-        ctx.log_debug(
-            f"Environment map: {redact_env_map(env_map, CFG.SECRET_ENV_PATTERNS)}"
-        )
-        if self._should_warn_unrecommended_commands():
-            self._check_unrecommended_commands(ctx, shell, cmd_script)
+        self._log_run_setup(ctx, cmd_script, shell, cwd, env_map)
+        if self._is_unrecommended_command_warning_enabled():
+            self._warn_unrecommended_commands(ctx, shell, cmd_script)
         ctx.log_info("Running script")
         cmd_result, return_code = await run_command(
-            cmd=[shell, shell_flag, cmd_script],
+            cmd=[shell, self._get_shell_flag(ctx), cmd_script],
             cwd=cwd,
             env_map=env_map,
             print_method=self._get_print_method(ctx),
@@ -156,6 +149,22 @@ class CmdTask(BaseTask):
         ctx.log_info(f"Exit status: {return_code}")
         return cmd_result
 
+    def _log_run_setup(
+        self,
+        ctx: AnyContext,
+        cmd_script: str,
+        shell: str,
+        cwd: str,
+        env_map: dict[str, str],
+    ) -> None:
+        ctx.log_debug(f"Script: {self._format_script_for_log(cmd_script)}")
+        ctx.log_debug(f"Shell: {shell}")
+        ctx.log_debug(f"Working directory: {cwd}")
+        # DEBUG output ends up in bug reports, so mask credential values.
+        ctx.log_debug(
+            f"Environment map: {redact_env_map(env_map, CFG.SECRET_ENV_PATTERNS)}"
+        )
+
     def _get_print_method(self, ctx: AnyContext):
         if self._should_plain_print:
             return partial(ctx.print, plain=True)
@@ -167,12 +176,12 @@ class CmdTask(BaseTask):
             ctx.xcom[xcom_pid_key] = Xcom([])
         return lambda pid: ctx.xcom[xcom_pid_key].push(pid)
 
-    def _should_warn_unrecommended_commands(self) -> bool:
-        if self._should_warn_unrecommended_command is None:
+    def _is_unrecommended_command_warning_enabled(self) -> bool:
+        if self._warn_unrecommended_command is None:
             return CFG.SHOW_UNRECOMMENDED_COMMAND_WARNING_ENABLED
-        return self._should_warn_unrecommended_command
+        return self._warn_unrecommended_command
 
-    def _check_unrecommended_commands(
+    def _warn_unrecommended_commands(
         self, ctx: AnyContext, shell: str, cmd_script: str
     ):
         # By name, not suffix: on Windows `shell` is an absolute `bash.exe` path.
@@ -263,15 +272,15 @@ class CmdTask(BaseTask):
             return single_cmd_val
         return None
 
-    def _get_multiline_repr(self, text: str) -> str:
-        lines_repr: list[str] = []
-        lines = text.split("\n")
+    def _format_script_for_log(self, script: str) -> str:
+        lines = script.split("\n")
         if len(lines) == 1:
             return lines[0]
-        for index, line in enumerate(lines):
-            line_number_repr = str(index + 1).rjust(4, "0")
-            lines_repr.append(f"   {line_number_repr} | {line}")
-        return "\n" + "\n".join(lines_repr)
+        numbered_lines = [
+            f"   {str(number).rjust(4, '0')} | {line}"
+            for number, line in enumerate(lines, start=1)
+        ]
+        return "\n" + "\n".join(numbered_lines)
 
 
 def _reject_unrendered_placeholder(task_name: str, cmd: CmdVal) -> None:

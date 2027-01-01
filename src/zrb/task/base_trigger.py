@@ -116,34 +116,35 @@ class BaseTrigger(BaseTask):
             return
         self._registered_sessions.add(session)
         exchange_xcom = self._get_exchange_xcom(session)
-        exchange_xcom.append_push_callback(
-            lambda: self._exchange_push_callback(session)
-        )
+        exchange_xcom.append_push_callback(lambda: self._defer_callbacks(session))
 
-    def _exchange_push_callback(self, session: AnySession):
-        coro = asyncio.create_task(self._fanout_and_trigger_callback(session))
+    def _defer_callbacks(self, session: AnySession):
+        coro = asyncio.create_task(self._run_callbacks(session))
         session.defer_coro(coro)
 
-    async def _fanout_and_trigger_callback(self, session: AnySession):
+    async def _run_callbacks(self, session: AnySession):
         data = self.pop_exchange_xcom(session)
-        coros = []
-        for callback in self.callbacks:
-            xcom_dict = DotDict({self.queue_name: Xcom([data])})
-            callback_session = Session(
-                shared_ctx=SharedContext(
-                    input=dict(session.shared_ctx.input),
-                    xcom=xcom_dict,
-                    print_fn=self._print_fn,
-                ),
-                parent=session,
-                root_group=session.root_group,
-            )
-            coros.append(
-                asyncio.create_task(
-                    callback.async_run(parent_session=session, session=callback_session)
+        coros = [
+            asyncio.create_task(
+                callback.async_run(
+                    parent_session=session,
+                    session=self._create_callback_session(session, data),
                 )
             )
+            for callback in self.callbacks
+        ]
         await gather_isolated(*coros)
+
+    def _create_callback_session(self, session: AnySession, data: object) -> Session:
+        return Session(
+            shared_ctx=SharedContext(
+                input=dict(session.shared_ctx.input),
+                xcom=DotDict({self.queue_name: Xcom([data])}),
+                print_fn=self._print_fn,
+            ),
+            parent=session,
+            root_group=session.root_group,
+        )
 
     def _get_exchange_xcom(self, session: AnySession) -> Xcom:
         shared_ctx = session.shared_ctx

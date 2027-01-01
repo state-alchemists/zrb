@@ -13,7 +13,7 @@ from zrb.task.base.base_task import BaseTask
 from zrb.task.base.params import (
     CheckTaskParams,
     reject_non_check_params,
-    reject_non_positive_interval,
+    resolve_check_interval,
 )
 from zrb.util.attr import get_int_attr, get_str_attr
 
@@ -59,17 +59,9 @@ class TcpCheck(BaseTask):
         self._interval = interval
 
     def _get_interval(self) -> float:
-        if self._interval is not None:
-            source, interval = "`interval`", self._interval
-        else:
-            configured = CFG.TCP_CHECK_INTERVAL
-            source = (
-                f"`{CFG.ENV_PREFIX}_TCP_CHECK_INTERVAL` "
-                f"(milliseconds, currently {configured})"
-            )
-            interval = configured / 1000
-        reject_non_positive_interval("TcpCheck", source, interval)
-        return interval
+        return resolve_check_interval(
+            "TcpCheck", self._interval, "TCP_CHECK_INTERVAL", CFG.TCP_CHECK_INTERVAL
+        )
 
     def _get_host(self, ctx: AnyContext) -> str:
         return get_str_attr(ctx, self._host, "localhost")
