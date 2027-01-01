@@ -103,9 +103,12 @@ def test_probe_shell_sandbox_probes_trusted_system_binary_and_pins_session(
 def test_a_trusted_dir_binary_the_user_owns_is_never_probed(monkeypatch):
     """A file planted in a user-owned trusted dir must not run before approval."""
     _patch_platform(monkeypatch, "Linux")
-    binary = "/usr/bin/true"
-    if not os.path.isfile(binary):
-        pytest.skip("/usr/bin/true not present")
+    # A stand-in path inside a trusted directory, and never a real file: realpath
+    # leaves a missing path alone, so the ownership the fake below reports is what
+    # decides — no runner's own binary layout can change the answer.
+    binary = "/usr/bin/zrb-probe-stand-in"
+    if not os.path.isdir("/usr/bin"):
+        pytest.skip("/usr/bin not present")
     monkeypatch.setattr(os_sandbox_module.shutil, "which", lambda name: binary)
     probed: list[str | None] = []
 
@@ -180,6 +183,28 @@ def test_a_containment_change_is_reported_once_in_the_live_context(
     assert os_sandbox_module.shell_containment_change_line(session, policy) is None
     monkeypatch.setattr(os_sandbox_module.shutil, "which", lambda name: None)
     assert os_sandbox_module.shell_containment_change_line(session, policy) is not None
+
+
+def test_an_uncontained_deny_fallback_is_reported_as_a_refusal(monkeypatch, tmp_path):
+    """Under fallback=deny a shell call is refused, so the line must not say otherwise."""
+    _patch_platform(monkeypatch, "Linux")
+    session = "containment-deny-fallback"
+    os_sandbox_module.forget_shell_containment_changes()
+    untrusted = tmp_path / "bwrap"
+    untrusted.write_text("")
+    monkeypatch.setattr(os_sandbox_module.shutil, "which", lambda name: str(untrusted))
+    deny = SandboxPolicy(enabled=True, fallback="deny")
+    assert (
+        os_sandbox_module.resolve_session_containment_state(session, deny)
+        == "unverified"
+    )
+
+    monkeypatch.setattr(os_sandbox_module.shutil, "which", lambda name: None)
+    line = os_sandbox_module.shell_containment_change_line(session, deny)
+
+    assert line is not None
+    assert "refused" in line
+    assert "now run directly" not in line
 
 
 @pytest.mark.skipif(

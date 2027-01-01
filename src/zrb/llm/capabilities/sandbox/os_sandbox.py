@@ -326,7 +326,7 @@ def shell_containment_change_line(
         _REPORTED_CONTAINMENT.move_to_end(session_key)
         while len(_REPORTED_CONTAINMENT) > _MAX_WARNED_SESSIONS:
             _REPORTED_CONTAINMENT.popitem(last=False)
-    return _render_containment_change(current)
+    return _render_containment_change(current, policy)
 
 
 def forget_shell_containment_changes() -> None:
@@ -339,7 +339,7 @@ def forget_shell_containment_changes() -> None:
         _REPORTED_CONTAINMENT.clear()
 
 
-def _render_containment_change(current: str) -> str:
+def _render_containment_change(current: str, policy: SandboxPolicy) -> str:
     # No line may claim what brought the state here: the change can come from a
     # probe, an approved launch, or the mechanism appearing or leaving the
     # machine. Only the state itself is known.
@@ -350,6 +350,15 @@ def _render_containment_change(current: str) -> str:
             "this conversation started."
         )
     if current == "uncontained":
+        # What an uncontained shell call actually does is the fallback's call, and
+        # saying it runs directly under `deny` would be a lie the model then reasons
+        # from.
+        if policy.fallback == "deny":
+            return (
+                "- Sandbox: OS-level containment is no longer available on this "
+                "machine and the fallback is 'deny' — shell commands are refused, not "
+                "run directly. The system prompt still describes the Turn-1 state."
+            )
         return (
             "- Sandbox: the wrap is no longer available on this machine — shell "
             "commands now run directly, outside the file boundary. The system prompt "
