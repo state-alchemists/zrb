@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
+from zrb.llm.contracts.memory.cue_check import cue_error, detect_declared_item_count
 from zrb.llm.contracts.memory.model import Fact
 from zrb.llm.contracts.memory.render import core_line
-from zrb.llm.contracts.memory.validation import cue_error, detect_declared_item_count
 
 
 def test_a_count_is_read_in_digits_and_in_words() -> None:

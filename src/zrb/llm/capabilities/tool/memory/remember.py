@@ -28,7 +28,7 @@ from zrb.llm.contracts.memory.model import (
     cut_claim,
     date_error,
 )
-from zrb.llm.contracts.memory.validation import MAX_CLAIM_CHARS
+from zrb.llm.contracts.memory.vocabulary import MAX_CLAIM_CHARS
 
 _NOT_A_KIND = (
     f"`kind` is one of {', '.join(KINDS)}. A fact is a belief, a loop is a fact "

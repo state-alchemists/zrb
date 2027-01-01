@@ -14,7 +14,7 @@ Every file under `src/zrb/` that implements a feature, grouped by layer. Paths a
 | [Emotion](#emotion) | 10 | The reply's and the prompt's emotion, fired as a hook for the face page. |
 | [Camera and screenshot](#camera-and-screenshot) | 22 | The `/photo` and `/screenshot` chat inputs and their capture backends. |
 | [Typed input](#typed-input) | 4 | A line typed on the face page's text box, delivered to the chat as a user turn. |
-| [Memory](#memory) | 50 | The persistent store behind Remember, Forget and SearchMemory, its recall and its reviewer. |
+| [Memory](#memory) | 55 | The persistent store behind Remember, Forget and SearchMemory, its recall and its reviewer. |
 | [Compaction and summarizing](#compaction-and-summarizing) | 23 | Two-tier conversation summarization, idle compaction and the verbatim archive. |
 | [History manager](#history-manager) | 18 | Conversation persistence, naming, edits and repair of stored messages. |
 | [Transcript search](#transcript-search) | 2 | Search every recorded conversation for an exchange the derived store does not hold, read from the transcript files on the call. |
@@ -269,7 +269,7 @@ A line typed on the face page's text box, delivered to the chat as a user turn.
 
 The persistent store behind Remember, Forget and SearchMemory, its recall and its reviewer.
 
-50 files.
+55 files.
 
 **builtin** (1)
 
@@ -297,10 +297,13 @@ The persistent store behind Remember, Forget and SearchMemory, its recall and it
 - `llm/capabilities/tool/memory/remember.py`
 - `llm/capabilities/tool/memory/search.py`
 
-**llm/contracts** (32)
+**llm/contracts** (37)
 
 - `llm/contracts/memory/__init__.py`
 - `llm/contracts/memory/audit_trail.py`
+- `llm/contracts/memory/body_check.py`
+- `llm/contracts/memory/channel_guard.py`
+- `llm/contracts/memory/cue_check.py`
 - `llm/contracts/memory/delta.py`
 - `llm/contracts/memory/fact_cache.py`
 - `llm/contracts/memory/migrate.py`
@@ -310,6 +313,7 @@ The persistent store behind Remember, Forget and SearchMemory, its recall and it
 - `llm/contracts/memory/migrate_v2.py`
 - `llm/contracts/memory/model.py`
 - `llm/contracts/memory/paths.py`
+- `llm/contracts/memory/period_id.py`
 - `llm/contracts/memory/receipt.py`
 - `llm/contracts/memory/render/__init__.py`
 - `llm/contracts/memory/render/compose.py`
@@ -328,6 +332,7 @@ The persistent store behind Remember, Forget and SearchMemory, its recall and it
 - `llm/contracts/memory/search_index.py`
 - `llm/contracts/memory/store.py`
 - `llm/contracts/memory/validation.py`
+- `llm/contracts/memory/vocabulary.py`
 - `llm/contracts/shared/markdown/memory_reviewer.md`
 - `llm/contracts/shared/markdown/memory_week.md`
 - `llm/contracts/shared/markdown/memory_year.md`
