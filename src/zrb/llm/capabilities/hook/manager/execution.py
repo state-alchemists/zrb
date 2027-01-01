@@ -375,6 +375,15 @@ def _hook_modifications(exec_result: HookExecutionResult) -> dict[str, object]:
     return modifications
 
 
+_FINAL_PRE_TOOL_DECISIONS = frozenset({"deny", "allow", "ask"})
+
+
+def _pre_tool_permission_decision(result: HookExecutionResult) -> str | None:
+    hso = result.hook_specific_output or {}
+    decision = hso.get("permissionDecision") or result.permission_decision
+    return decision if isinstance(decision, str) else None
+
+
 def _should_stop_hook_chain(event: HookEvent, result: HookExecutionResult) -> bool:
     if result.blocked or result.exit_code == 2:
         if event in BLOCKING_EVENTS:
@@ -386,6 +395,15 @@ def _should_stop_hook_chain(event: HookEvent, result: HookExecutionResult) -> bo
             f"Hook returned a block for non-blocking event {event}; "
             "ignoring block and continuing remaining hooks."
         )
+    if event is HookEvent.PRE_TOOL_USE and (
+        result.decision == "block"
+        or _pre_tool_permission_decision(result) in _FINAL_PRE_TOOL_DECISIONS
+    ):
+        logger.info(
+            "PreToolUse hook made a final permission decision. "
+            f"Stopping further hooks for event {event}."
+        )
+        return True
     if not result.continue_execution:
         logger.info(f"Hook requested stop of all processing for event {event}.")
         return True

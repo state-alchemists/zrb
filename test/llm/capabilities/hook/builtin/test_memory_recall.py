@@ -261,3 +261,54 @@ def test_nothing_recalls_when_memory_is_off(monkeypatch):
     register_recall_hook(manager)
 
     manager.register_hook_config.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_nested_run_skips_recall_and_does_not_mark_shown(store_dir):
+    _save(
+        id="staging-ssh-port",
+        claim="Staging SSH is on port 2222.",
+        tags=["staging", "ssh"],
+    )
+    result = await create_recall_hook()(
+        HookContext(
+            event=HookEvent.USER_PROMPT_SUBMIT,
+            event_data={"nested_run": True},
+            prompt="how do I reach staging ssh?",
+        )
+    )
+    assert result.modifications == {}
+    assert "staging-ssh-port" not in shown_claim_ids()
+
+
+def test_ten_shown_matches_do_not_hide_eleventh_unshown_match(store_dir):
+    from zrb.llm.capabilities.prompt.memory_context import note_claims_shown
+
+    for idx in range(11):
+        _save(
+            id=f"redis-note-{idx:02d}",
+            claim=f"Redis cluster rule number {idx}.",
+            tags=["redis"],
+            updated=f"2026-11-{10 + idx:02d}T04:00:00",
+        )
+    note_claims_shown([f"redis-note-{idx:02d}" for idx in range(1, 11)])
+
+    text = recall_text("which redis cluster rule applies?")
+
+    assert "redis-note-00" in text
+    assert "redis-note-10" not in text
+
+
+def test_single_camel_word_still_requires_exact_cue_or_id(store_dir):
+    _save(id="git-workflow", claim="Git branches use squash merges.")
+    _save(id="script-style", claim="Keep each script under 50 lines.")
+    _save(
+        id="ts-strict",
+        claim="Strict null checks are enabled.",
+        cues=("TypeScript",),
+    )
+
+    assert recall_text("GitHub") == ""
+    recalled = recall_text("TypeScript")
+    assert "ts-strict" in recalled
+    assert "script-style" not in recalled

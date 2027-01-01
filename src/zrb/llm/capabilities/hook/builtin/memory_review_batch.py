@@ -56,6 +56,8 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import logging
+import re
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, TypeVar
 
@@ -82,7 +84,6 @@ from zrb.llm.capabilities.hook.execution.hook_deadline import (
 )
 from zrb.llm.contracts.memory import paths, store
 from zrb.llm.contracts.memory.receipt import (
-    SessionReceipt,
     TurnSection,
     clock,
     first_line,
@@ -93,6 +94,8 @@ from zrb.llm.contracts.shared.ambient_state import (
     get_session_ownership_key,
     in_working_dir,
 )
+from zrb.llm.contracts.shared.input_source import INPUT_CHANNEL_KEY, is_user_request
+from zrb.llm.contracts.util.live_context_block import split_live_context
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -104,6 +107,18 @@ logger = logging.getLogger(__name__)
 _Claimed = TypeVar("_Claimed")
 
 FLUSH_NAME = "memory-review-flush"
+
+# A sensing plugin's nudge carries this explicit marker; unlike `[SYSTEM ...]`,
+# it never collides with something a person would type.
+_NUDGE_NOTE_RE = re.compile(r"\s*\[[^\]\n]*not typed by the user[^\]\n]*\]")
+
+# A system-authored part merged alongside typed words in the same request
+# (matches `finish_nudge_request._SYSTEM_NOTE_RE`). Used only to prefer a
+# non-marker part when one sits beside it in the same request — never to
+# discard a user's sole prompt.
+_SYSTEM_NOTE_RE = re.compile(
+    r"\s*(?:\[SYSTEM[\] ]|\[[^\]\n]*not typed by the user[^\]\n]*\])"
+)
 
 
 class ReviewBatch:
@@ -117,7 +132,9 @@ class ReviewBatch:
     async def collect_turn(self, context: "HookContext") -> HookResult:
         """`Stop`: file the turn's receipt section, and review once the batch is full."""
         data = context.event_data if isinstance(context.event_data, dict) else {}
-        messages = data.get("turn") or data.get("history")
+        turn_messages = data.get("turn")
+        messages = turn_messages or data.get("history")
+        from_history = not turn_messages and bool(data.get("history"))
         if data.get("nested_run") or not messages:
             # Not a turn this batch can describe (a lane's Stop, or a payload with
             # no transcript): the reviewer reads the event as it always did.
@@ -127,6 +144,7 @@ class ReviewBatch:
             list(messages),
             _text_or_none(data.get("turn_started_at")),
             _text_or_none(data.get("turn_ended_at")),
+            from_history=from_history,
         )
         stem = paths.receipt_stem(get_session_ownership_key())
         name = get_current_context_session()
@@ -260,10 +278,12 @@ class ReviewBatch:
         the turns, not by when the review ran.
         """
         remaining_batches = list(batches)
+        in_flight: list[PendingTurn] | None = None
         result = HookResult()
         try:
             while remaining_batches:
                 current_batch = remaining_batches[0]
+                in_flight = current_batch
                 # One call may review two batches; the second must not read a
                 # budget the first has spent.
                 with (
@@ -276,7 +296,7 @@ class ReviewBatch:
                             context, current_batch, key, conversation_name
                         )
                     )
-                remaining_batches.pop(0)
+                in_flight = None
                 if not result.success:
                     # Release every turn in the failed batch (preserving its
                     # attempt count) and unclaim only later batches that were
@@ -286,22 +306,18 @@ class ReviewBatch:
                         key,
                         reviewed=[],
                         failed_turns=current_batch,
-                        unstarted_turns=_flatten_batches(remaining_batches),
+                        unstarted_turns=_flatten_batches(remaining_batches[1:]),
                     )
+                    remaining_batches.clear()
                     return result
                 await asyncio.to_thread(
                     _settle, key, reviewed=current_batch, failed_turns=[]
                 )
+                remaining_batches.pop(0)
         except BaseException:
             # On the loop, not in a thread: a cancelled task gets no second await
             # it can count on, and the release is one small file.
-            in_flight = remaining_batches[0] if remaining_batches else []
-            _settle(
-                key,
-                reviewed=[],
-                failed_turns=in_flight,
-                unstarted_turns=_flatten_batches(remaining_batches[1:]),
-            )
+            _settle_after_interrupt(key, remaining_batches, in_flight, result.success)
             raise
         return result
 
@@ -402,8 +418,42 @@ def _flatten_batches(batches: list[list[PendingTurn]]) -> list[PendingTurn]:
     return [turn for batch in batches for turn in batch]
 
 
+def _settle_after_interrupt(
+    key: str,
+    remaining_batches: list[list[PendingTurn]],
+    in_flight: list[PendingTurn] | None,
+    last_succeeded: bool,
+) -> None:
+    """Settle remaining batches on cancel without blaming unstarted batches."""
+    if not remaining_batches:
+        return
+    unstarted = _flatten_batches(remaining_batches[1:])
+    if in_flight is not None:
+        _settle(key, reviewed=[], failed_turns=in_flight, unstarted_turns=unstarted)
+        return
+    if last_succeeded:
+        _settle(
+            key,
+            reviewed=remaining_batches[0],
+            failed_turns=[],
+            unstarted_turns=unstarted,
+        )
+    else:
+        _settle(
+            key,
+            reviewed=[],
+            failed_turns=remaining_batches[0],
+            unstarted_turns=unstarted,
+        )
+
+
 def _release_batches(key: str, batches: list[list[PendingTurn]]) -> None:
-    _settle(key, reviewed=[], failed_turns=_flatten_batches(batches))
+    _settle(
+        key,
+        reviewed=[],
+        failed_turns=[],
+        unstarted_turns=_flatten_batches(batches),
+    )
 
 
 def _settle(
@@ -481,19 +531,29 @@ def _text_or_none(value: object) -> str | None:
 
 
 def _distill_turn(
-    messages: list, started_at: str | None, ended_at: str | None
+    messages: list,
+    started_at: str | None,
+    ended_at: str | None,
+    *,
+    from_history: bool = False,
 ) -> PendingTurn:
     """One turn as a receipt may hold it: its span, and three lines at most.
 
-    The last thing the person asked, the last thing the agent said, and the tools
-    that ran. Nothing is copied from a tool call but its name, and nothing at all
+    The real user prompt (with `<live-context>` stripped and system nudges /
+    tool returns skipped), the last thing the agent said, and the tools that
+    ran. Nothing is copied from a tool call but its name, and nothing at all
     from a tool's return: the store is read back into a prompt.
     """
+    user_text = (
+        extract_user_prompt_from_history(messages)
+        if from_history
+        else extract_user_prompt_from_turn(messages)
+    )
     section = TurnSection(
         date=(ended_at or started_at or "")[:10],
         start=clock(started_at),
         end=clock(ended_at),
-        user=first_line(_last_text(messages, "user-prompt")),
+        user=first_line(user_text),
         agent=first_line(_last_text(messages, "text")),
         tools=_describe_tools(messages),
     )
@@ -502,6 +562,92 @@ def _distill_turn(
         started_at=started_at,
         ended_at=ended_at,
     )
+
+
+def extract_user_prompt_from_turn(messages: Sequence[object]) -> str:
+    """The newest user-steered prompt in *messages*, else its opening user prompt."""
+    for message in reversed(messages):
+        if is_user_request(message):
+            text = _user_prompt_in_message(message, allow_nudge=True)
+            if text:
+                return text
+    for message in messages:
+        if _is_unattended_request(message) or _is_tool_return_request(message):
+            continue
+        text = _user_prompt_in_message(message, allow_nudge=False)
+        if text:
+            return text
+    return ""
+
+
+def extract_user_prompt_from_history(messages: Sequence[object]) -> str:
+    """The newest user prompt in a multi-turn *messages* history."""
+    for message in reversed(messages):
+        if _is_unattended_request(message):
+            continue
+        if is_user_request(message):
+            text = _user_prompt_in_message(message, allow_nudge=True)
+            if text:
+                return text
+            continue
+        if _is_tool_return_request(message):
+            continue
+        text = _user_prompt_in_message(message, allow_nudge=False)
+        if text:
+            return text
+    return ""
+
+
+def strip_live_context_text(content: object) -> str:
+    """Plain user text from a `user-prompt` part's *content*, without `<live-context>`."""
+    if isinstance(content, str):
+        return split_live_context(content)[0].strip()
+    if isinstance(content, (list, tuple)):
+        items = list(content)
+        if items and isinstance(items[-1], str):
+            message, live_context = split_live_context(items[-1])
+            if live_context is not None:
+                if message.strip():
+                    items[-1] = message
+                else:
+                    items.pop()
+        return " ".join(
+            item.strip() for item in items if isinstance(item, str) and item.strip()
+        )
+    return ""
+
+
+def _is_unattended_request(message: object) -> bool:
+    """Whether *message* carries a non-user channel (background process / session)."""
+    metadata = getattr(message, "metadata", None)
+    if not isinstance(metadata, Mapping):
+        return False
+    return INPUT_CHANNEL_KEY in metadata and not is_user_request(message)
+
+
+def _is_tool_return_request(message: object) -> bool:
+    """Whether an unstamped request carries tool returns (e.g. with a round-meter note)."""
+    parts = getattr(message, "parts", None) or []
+    return any(getattr(part, "part_kind", "") == "tool-return" for part in parts)
+
+
+def _user_prompt_in_message(message: object, *, allow_nudge: bool) -> str:
+    """Extract the user text from *message*'s `user-prompt` parts."""
+    texts = [
+        text
+        for part in getattr(message, "parts", None) or []
+        if getattr(part, "part_kind", "") == "user-prompt"
+        and (text := strip_live_context_text(getattr(part, "content", "")))
+    ]
+    if not texts:
+        return ""
+    typed = [text for text in texts if not _SYSTEM_NOTE_RE.match(text)]
+    if typed:
+        return typed[-1]
+    if allow_nudge:
+        return texts[0]
+    non_nudge = [text for text in texts if not _NUDGE_NOTE_RE.match(text)]
+    return non_nudge[0] if non_nudge else ""
 
 
 def _last_text(messages: list, part_kind: str) -> str:
@@ -584,10 +730,8 @@ def _create_batch_context(
 
 
 def _receipt_text(key: str, turns: list[PendingTurn]) -> str:
-    """The page *turns* are filed on, as the reviewer reads it."""
-    return SessionReceipt(
-        id=key, session=key, date=turns[-1].day, turns=[turn.section for turn in turns]
-    ).to_markdown()
+    """The turns on *key*'s receipt, as the reviewer reads them (content only)."""
+    return "\n\n".join(turn.section.to_content() for turn in turns)
 
 
 def create_review_flush_hook_config() -> HookConfig:

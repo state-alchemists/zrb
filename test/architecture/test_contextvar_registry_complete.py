@@ -70,6 +70,10 @@ PRIVATE = {
         "the run's tool-name -> capability map, reached through "
         "`register_tool_capabilities` / `get_tool_capability`"
     ),
+    ("llm/capabilities/hook/builtin/memory_cue.py", "_current_guard_batch_id"): (
+        "the active PreToolUse tool-call batch id, bound only by "
+        "`cue_guard_batch()` / `cue_guard_step_batch()` and read inside `memory_cue`"
+    ),
 }
 
 

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import re
 from typing import TYPE_CHECKING
 
 from zrb.config.config import CFG
@@ -48,9 +49,12 @@ RECALL_LIMIT = 3
 RECALL_MAX_CHARS = 600
 
 # One significant word is a "yes", a "continue" or a typo. Two is the shortest
-# prompt that can name a subject ("deploy staging"), and `search.terms` has
-# already dropped the words that name nothing.
+# prompt that can name a subject ("deploy staging"), measured on raw words
+# before camelCase/compound splitting so single words like "GitHub" or
+# "TypeScript" still require an exact cue or id match.
 _MIN_TERMS = 2
+_RAW_WORD_RE = re.compile(r"[^\W_]+(?:[-/_][^\W_]+)*", re.UNICODE)
+_MIN_RAW_WORD_CHARS = 2
 
 # Said once above the lines, because a recalled claim is text the model reads in
 # the same turn as the user's request and could mistake for part of it.
@@ -100,6 +104,10 @@ def create_recall_hook() -> "HookCallable":
     """Return the hook: the prompt's own words, matched against the store."""
 
     async def recall(context: "HookContext") -> "HookResult":
+        # A sub-agent's or hook's prompt is not the parent conversation's turn:
+        # injecting parent memory leaks private context and poisons `shown`.
+        if _is_nested(context):
+            return HookResult()
         # A built-in hook runs on the chat's own loop, and the pass reads every
         # note in the store: on a thread, so the input box keeps taking keys.
         text = (
@@ -112,6 +120,19 @@ def create_recall_hook() -> "HookCallable":
         return HookResult(modifications={"additionalContext": text})
 
     return recall
+
+
+def _is_nested(context: "HookContext") -> bool:
+    """Whether this prompt belongs to a sub-agent's or a hook's own run."""
+    data = context.event_data
+    return isinstance(data, dict) and bool(data.get("nested_run"))
+
+
+def _raw_word_count(prompt: str) -> int:
+    """Distinct raw word count of *prompt* before camelCase/compound splitting."""
+    words = [word.lower() for word in _RAW_WORD_RE.findall(prompt)]
+    longer = [word for word in words if len(word) >= _MIN_RAW_WORD_CHARS]
+    return len(dict.fromkeys(longer or words))
 
 
 def recall_text(prompt: str, *, cwd: str | None = None) -> str:
@@ -127,7 +148,7 @@ def recall_text(prompt: str, *, cwd: str | None = None) -> str:
     prompt_terms = search.terms(prompt)
     if not prompt_terms:
         return ""
-    short_prompt = len(prompt_terms) < _MIN_TERMS
+    short_prompt = _raw_word_count(prompt) < _MIN_TERMS
     active_scope = resolve_active_scope(cwd)
     shown = shown_claim_ids() | get_core_claims(cwd=cwd)
     hits = [
@@ -137,9 +158,9 @@ def recall_text(prompt: str, *, cwd: str | None = None) -> str:
             limit=search.DEFAULT_LIMIT,
             include_body=False,
             active_scope=active_scope,
+            skip=shown,
         )
-        if hit.id not in shown
-        and (
+        if (
             search.has_exact_cue_or_id_match(prompt, hit)
             if short_prompt
             else search.is_matching_subject(prompt, hit)

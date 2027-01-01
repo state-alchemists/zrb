@@ -9,6 +9,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from zrb.config.config import CFG
+from zrb.llm.capabilities.hook.builtin.memory_cue import cue_guard_batch
 from zrb.llm.capabilities.hook.contracts.types import HookEvent
 from zrb.llm.capabilities.hook.manager import HookManager
 from zrb.llm.capabilities.tool_call.judge_note import remove_judge_note
@@ -50,14 +51,15 @@ async def process_deferred_requests(
 
     current_results = DeferredToolResults()
     try:
-        await _resolve_requests(
-            all_requests,
-            current_results,
-            effective_tool_confirmation,
-            ui,
-            hook_manager,
-            approval_channel,
-        )
+        with cue_guard_batch():
+            await _resolve_requests(
+                all_requests,
+                current_results,
+                effective_tool_confirmation,
+                ui,
+                hook_manager,
+                approval_channel,
+            )
     except BaseException:
         # A turn cancelled mid-batch drops every approval, so an edit recorded
         # for an earlier call in it would otherwise wait in the process-global
