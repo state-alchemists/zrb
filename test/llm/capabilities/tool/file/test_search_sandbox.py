@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 from unittest.mock import patch
 
@@ -95,3 +96,41 @@ def test_os_walk_prunes_denied_directories_without_opening_files_inside(tmp_path
     assert any(p.endswith("ok.py") for p in opened)
     assert not any("secrets" in p for p in opened)
     assert "sandbox deny-read" in result["warning"]
+
+
+@pytest.mark.skipif(os.name != "posix", reason="needs POSIX symlinks")
+@pytest.mark.parametrize("use_ripgrep", [True, False], ids=["ripgrep", "os_walk"])
+def test_a_file_symlinked_into_a_deny_root_is_never_read(tmp_path, use_ripgrep):
+    """A link inside the searched directory cannot smuggle a denied file's text out.
+
+    The gate judged the directory it was given; the per-file check in the scan
+    resolves each link, so both search paths refuse one that lands in a deny root.
+    """
+    if use_ripgrep and not shutil.which("rg"):
+        pytest.skip("requires ripgrep (rg)")
+    project = tmp_path / "proj"
+    project.mkdir()
+    (project / "ok.py").write_text("needle here\n")
+    secrets = tmp_path / "secrets"
+    secrets.mkdir()
+    (secrets / "key.txt").write_text("needle TOP_SECRET\n")
+    (project / "link.txt").symlink_to(secrets / "key.txt")
+
+    opened: list[str] = []
+    real_get_matches = file_search_mod.get_file_matches
+
+    def _spy(path, *args, **kwargs):
+        opened.append(str(path))
+        return real_get_matches(path, *args, **kwargs)
+
+    which = None if not use_ripgrep else shutil.which("rg")
+    with (
+        patch("zrb.llm.capabilities.tool.file.search.shutil.which", return_value=which),
+        patch.object(file_search_mod, "get_file_matches", side_effect=_spy),
+        _sandboxed(project, secrets),
+    ):
+        result = search_files("needle", path=str(project))
+
+    assert "TOP_SECRET" not in repr(result)
+    assert not any(p.endswith("link.txt") for p in opened)
+    assert any(p.endswith("ok.py") for p in opened)

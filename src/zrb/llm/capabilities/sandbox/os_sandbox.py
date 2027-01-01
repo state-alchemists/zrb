@@ -12,7 +12,6 @@ import os
 import platform
 import shutil
 import subprocess
-import tempfile
 import threading
 from collections import OrderedDict
 from collections.abc import Iterator
@@ -209,28 +208,17 @@ def _unpinned_shell_containment_state(policy: SandboxPolicy) -> str:
     return "uncontained"
 
 
-def _is_inside_or_equal(path: str, parent: str) -> bool:
-    try:
-        return os.path.commonpath((path, parent)) == parent
-    except ValueError:
-        return False
-
-
 def _is_trusted_system_binary(binary: str) -> bool:
     """Whether *binary* resolves to a regular file in a trusted system directory.
 
     Prevents Turn-1 prompt setup from ever executing a repo-local, home-dir, or
-    temp-dir binary injected onto ``$PATH``.
+    temp-dir binary injected onto ``$PATH``: only a file whose real parent is one
+    of :data:`_TRUSTED_SANDBOX_DIRS` qualifies. The process cwd and ``$HOME`` are
+    deliberately not consulted — a container that starts in ``/`` or sets
+    ``HOME=/`` would otherwise make every system binary untrusted.
     """
     real = os.path.realpath(binary)
     if not os.path.isfile(real):
-        return False
-    untrusted_roots = (
-        os.path.realpath(os.getcwd()),
-        os.path.realpath(os.path.expanduser("~")),
-        os.path.realpath(tempfile.gettempdir()),
-    )
-    if any(_is_inside_or_equal(real, root) for root in untrusted_roots):
         return False
     parent = os.path.dirname(real)
     trusted_dirs = {

@@ -447,3 +447,33 @@ def test_probe_shell_sandbox_probes_trusted_system_binary_and_pins_session(
 
     os_sandbox_module.probe_shell_sandbox(policy)
     assert probed == [true_bin]
+
+
+@pytest.mark.skipif(
+    os_sandbox_module.platform.system() == "Windows",
+    reason="POSIX trusted-dir test",
+)
+@pytest.mark.parametrize("start_dir", ["/", "/usr"], ids=["root", "usr"])
+def test_a_system_binary_is_still_probed_when_the_process_starts_in_a_system_dir(
+    monkeypatch, tmp_path, start_dir
+):
+    """A container whose WORKDIR is `/` must still probe `/usr/bin` on Turn 1."""
+    _patch_platform(monkeypatch, "Linux")
+    true_bin = "/usr/bin/true"
+    if not os.path.isfile(true_bin):
+        pytest.skip("/usr/bin/true not present")
+    monkeypatch.setattr(os_sandbox_module.shutil, "which", lambda name: true_bin)
+    probed: list[str | None] = []
+
+    def _fake_usable(bwrap=None):
+        probed.append(bwrap)
+        return True
+
+    monkeypatch.setattr(os_sandbox_module, "is_bwrap_usable", _fake_usable)
+    monkeypatch.chdir(start_dir)
+
+    os_sandbox_module.probe_shell_sandbox(
+        SandboxPolicy(enabled=True, writable_paths=(str(tmp_path),))
+    )
+
+    assert probed == [true_bin]

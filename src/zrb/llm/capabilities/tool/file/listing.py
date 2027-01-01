@@ -91,9 +91,11 @@ def list_files(
         depth=depth,
         excluded_patterns=_resolve_excludes(exclude_patterns),
     )
-    sorted_files, denied_count = _filter_readable_files(abs_path, sorted_files)
     if gitignore:
         sorted_files = without_gitignored(abs_path, sorted_files)
+    # After the gitignore pass: each check resolves symlinks against every
+    # deny-read root, so it is only worth paying for an entry the result keeps.
+    sorted_files, denied_count = _filter_readable_files(abs_path, sorted_files)
     if summary:
         result: dict[str, object] = {
             "path": abs_path,
