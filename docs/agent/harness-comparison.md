@@ -41,7 +41,7 @@ The other tools on this page are **agents that can run tasks**; Zrb is an **agen
 | Triggers / schedulers around the agent | ✅ built-in (`Scheduler`, triggers) | — | — | — | — |
 | Values passed between steps | ✅ XCom queues | — | — | — | — |
 | Permission policy + OS sandbox | ✅ Python-level FS gate + Seatbelt/bubblewrap | ✅ permission prompts | ✅ permission modes | Plugin-defined | Deliberately none — containerize instead |
-| Claude Code assets reuse | ✅ `CLAUDE.md`, `SKILL.md`, `AGENT.md`, `hooks.json` load natively ([details](claude-compatibility.md)) | Native | Partial (AGENTS.md) | Own plugin format | AGENTS.md |
+| Claude Code assets reuse | ✅ `CLAUDE.md`, `SKILL.md`, `agents/*.md`, `hooks.json` load natively ([details](claude-compatibility.md)) | Native | Partial (AGENTS.md) | Own plugin format | AGENTS.md |
 | White-labeling (your own CLI name/brand) | ✅ built-in | — | — | — | — |
 
 Nothing in the table is a knock against any tool — they simply optimize for different centers of gravity. "—" means the capability isn't the tool's job, not that it's impossible to bolt on.

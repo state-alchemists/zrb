@@ -2,7 +2,7 @@
 
 # Sub-agents
 
-A sub-agent is a second agent the main agent hands a piece of work to: a research sweep, a review, a batch of edits. It runs its own loop with its own context and tool list, and reports back one result, which keeps the main conversation clean. Read this page to write one, decide where it lives, and control how the main agent delegates. It is also the home of the Claude Code `AGENT.md` format, which zrb reads unchanged.
+A sub-agent is a second agent the main agent hands a piece of work to: a research sweep, a review, a batch of edits. It runs its own loop with its own context and tool list, and reports back one result, which keeps the main conversation clean. Read this page to write one, decide where it lives, and control how the main agent delegates. It is the home of zrb's `AGENT.md` format, and it reads Claude Code's `agents/*.md` files unchanged.
 
 ## Table of Contents
 
@@ -54,6 +54,8 @@ The main agent now sees `sql-reviewer` in its roster and can delegate to it with
 ## The agent file
 
 A sub-agent is an `AGENT.md`, any `*.agent.md`, or, as in Claude Code, any plain `*.md` file directly inside an `agents/` directory (except `README.md`). YAML frontmatter defines it:
+
+> **`AGENT.md` is not `AGENTS.md`.** One letter apart, nothing else in common: `AGENTS.md` at a repository root is the project's standing instructions, inlined once into the system prompt ([Prompts](prompts.md)); `AGENT.md`, or any `*.agent.md`, is one worker inside an `agents/` directory that the main agent may delegate to.
 
 | Field | Meaning |
 | --- | --- |

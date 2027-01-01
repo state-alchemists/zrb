@@ -271,7 +271,6 @@ class UIOutputChrome:
                 CFG.LLM_UI_STYLE_CONFIRMATION,
                 f" 👋 {self._ui.assistant_name} is waiting for confirmation{dot_str} ",
             ),
-            *self._get_status_sandbox_fragments(),
         ]
 
     def _get_thinking_status_fragments(self) -> "StyleAndTextTuples":
@@ -288,7 +287,6 @@ class UIOutputChrome:
             *self._get_tool_duration_fragments(),
             *([(CFG.LLM_UI_STYLE_STATUS, f" 📥 {queued} queued ")] if queued else []),
             *self._get_token_usage_fragments(),
-            *self._get_status_sandbox_fragments(),
         ]
 
     def _get_ready_status_fragments(self) -> "StyleAndTextTuples":
@@ -302,14 +300,7 @@ class UIOutputChrome:
             ),
             (f"fg:{CFG.LLM_UI_STYLE_FAINT}", "shift+tab to cycle "),
             *self._get_token_usage_fragments(),
-            *self._get_status_sandbox_fragments(),
         ]
-
-    def _get_status_sandbox_fragments(self) -> "StyleAndTextTuples":
-        """Status-bar sandbox indicator read from the active containment policy."""
-        if not is_sandbox_enabled_for(self._ui):
-            return []
-        return [(f"fg:{CFG.LLM_UI_STYLE_FAINT}", " 🐚 sandboxed ")]
 
     def _get_working_duration(self) -> str:
         if not CFG.LLM_UI_SHOW_RUNTIME_TIMERS_ENABLED:
