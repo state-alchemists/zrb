@@ -21,7 +21,7 @@ Every file under `src/zrb/` that implements a feature, grouped by layer. Paths a
 | [Hooks](#hooks) | 44 | Claude-compatible lifecycle hooks, and the built-in hooks (finish nudge, memory) that use them. |
 | [Sub-agents and delegation](#sub-agents-and-delegation) | 41 | Sub-agent definitions, discovery, live sessions, the delegate tools and parallel fan-out. |
 | [Approval and permissions](#approval-and-permissions) | 31 | Tool-call approval channels, the permission ruleset, tool policies and the shell judge. |
-| [Sandbox](#sandbox) | 8 | The opt-in filesystem sandbox: policy, state and the bwrap and seatbelt back ends. |
+| [Sandbox](#sandbox) | 8 | The filesystem sandbox: policy, state and the bwrap and seatbelt back ends. |
 | [Snapshots and rewind](#snapshots-and-rewind) | 19 | Filesystem snapshots of a turn's changes and the `/rewind` commands that restore them. |
 | [Worktrees](#worktrees) | 4 | Git worktree arguments for tools and the isolated worktrees a fan-out child works in. |
 | [LSP](#lsp) | 18 | Language-server clients and the tools that query them. |
@@ -602,7 +602,7 @@ Tool-call approval channels, the permission ruleset, tool policies and the shell
 
 ## Sandbox
 
-The opt-in filesystem sandbox: policy, state and the bwrap and seatbelt back ends.
+The filesystem sandbox: policy, state and the bwrap and seatbelt back ends.
 
 8 files.
 

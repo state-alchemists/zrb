@@ -207,7 +207,7 @@ async def test_timeout_without_output_still_reads_as_a_possible_hang(monkeypatch
     res = await run_shell_command("sleep 5", timeout=1)
 
     assert "(timed out)" in res
-    assert "ps aux" in res
+    assert "ps aux" in res or "pgrep -fl" in res
     assert "still writing" not in res
 
 

@@ -1,13 +1,16 @@
 """Sandbox policy: what LLM-initiated tool calls may touch on the filesystem.
 
 Consumed by both the in-process FS gate (``zrb.llm.engine.agent.gates``) and the
-OS shell wrapper (``os_sandbox``). With ``enabled=False`` (the default) every
-consumer is a no-op.
+OS shell wrapper (``os_sandbox``). The deployment default
+(``CFG.LLM_SANDBOX_ENABLED``) is ``True``; a bare ``SandboxPolicy()`` defaults
+to ``enabled=False`` so an explicitly disabled policy is a no-op for every
+consumer.
 """
 
 from __future__ import annotations
 
 import os
+import platform
 import tempfile
 from dataclasses import dataclass, replace
 
@@ -19,12 +22,12 @@ from zrb.util.attr import get_bool_attr
 
 DEFAULT_DENY_READ_PATHS: tuple[str, ...] = DEFAULT_LLM_SANDBOX_DENY_READ_PATHS
 
-# Where a build, a package install or a toolchain update writes: the caches
-# that keep `npm install`, `cargo build`, `go build`, `pip --user` and the like
-# from re-downloading the world, and the roots those installers put binaries in.
-# They join the automatic writable set only — an explicit list is the user's
-# boundary — and one this machine does not have is skipped, because the
-# sandbox cannot create a directory it may not write to.
+# Where a build or package install writes: the caches that keep `npm install`,
+# `cargo build`, `go build`, `pip`, `uv` and the like from re-downloading the
+# world. Caches only — nothing on `PATH` and no application state — and they
+# join the automatic writable set only (an explicit list is the user's
+# boundary). Missing directories are created only right before launching a
+# sandboxed subprocess (`ensure_dirs=True`), never during read-only queries.
 DEFAULT_CACHE_ROOTS: tuple[str, ...] = (
     "~/.cache",
     "~/.npm",
@@ -32,7 +35,12 @@ DEFAULT_CACHE_ROOTS: tuple[str, ...] = (
     "~/.cargo/git",
     "~/.gradle/caches",
     "~/.m2/repository",
+    "~/go/pkg/mod",
 )
+
+# macOS-specific user cache directory used by pip, uv, go, Homebrew and other
+# toolchains. Kept separate so Linux hosts never create `~/Library/Caches`.
+DEFAULT_DARWIN_CACHE_ROOTS: tuple[str, ...] = ("~/Library/Caches",)
 
 
 @dataclass(frozen=True)
@@ -127,27 +135,65 @@ def _is_trusted_cache_root(root: str) -> bool:
     )
 
 
-def _usable_cache_root(path: str) -> str | None:
-    """The resolved cache root to grant, creating it when the tool has not yet.
+def _default_cache_roots() -> tuple[str, ...]:
+    """The automatic cache roots for the current platform."""
+    if platform.system() == "Darwin":
+        return (*DEFAULT_CACHE_ROOTS, *DEFAULT_DARWIN_CACHE_ROOTS)
+    return DEFAULT_CACHE_ROOTS
+
+
+def _usable_cache_root(path: str, *, ensure_dir: bool = False) -> str | None:
+    """The resolved cache root to grant, optionally creating it before binding.
 
     A package manager that has never run has no `~/.npm`, and a root that is
     absent cannot be bound: the first `npm install` inside the sandbox would be
-    refused the one directory it exists to write. Creating a standard
-    toolchain's cache directory is the only write this function does, and it is
-    the write the tool would have made itself. A path that resolves outside home
-    and temp, or cannot be created, is skipped.
+    refused the one directory it exists to write. When *ensure_dir* is True
+    (right before launching a sandboxed OS subprocess), missing directories are
+    created; read-only callers leave the filesystem untouched. A path that
+    resolves outside home and temp, sits at an existing non-directory, or
+    cannot be created is skipped.
     """
     root = resolve_real(path)
     if not _is_trusted_cache_root(root):
         return None
-    try:
-        os.makedirs(root, exist_ok=True)
-    except OSError:
+    if ensure_dir:
+        try:
+            os.makedirs(root, exist_ok=True)
+        except OSError:
+            return None
+        return root if os.path.isdir(root) else None
+    if os.path.exists(root) and not os.path.isdir(root):
         return None
-    return root if os.path.isdir(root) else None
+    return root
 
 
-def resolved_writable_roots(policy: SandboxPolicy) -> tuple[str, ...]:
+def _append_temp_roots(roots: list[str]) -> tuple[str, ...]:
+    roots.append(resolve_real(tempfile.gettempdir()))
+    if os.name == "posix":
+        roots.append(resolve_real("/tmp"))
+    return tuple(dict.fromkeys(roots))
+
+
+def resolved_workspace_roots(policy: SandboxPolicy) -> tuple[str, ...]:
+    """Realpath'd workspace roots: cwd, worktree, and temp (no caches, no writes).
+
+    Used by read-only hooks (memory reviewer, finish nudge) that need to check
+    files the turn touched without granting read access to package caches or
+    creating directories in ``$HOME`` at startup.
+    """
+    if policy.writable_paths:
+        roots = [resolve_real(p) for p in policy.writable_paths]
+    else:
+        roots = [
+            resolve_real(os.getcwd()),
+            resolve_real(CFG.LLM_WORKTREE_DIR),
+        ]
+    return _append_temp_roots(roots)
+
+
+def resolved_writable_roots(
+    policy: SandboxPolicy, *, ensure_dirs: bool = False
+) -> tuple[str, ...]:
     """Realpath'd roots a tool call may write under.
 
     The automatic root is the process cwd, never a per-call ``cwd`` (that
@@ -156,37 +202,37 @@ def resolved_writable_roots(policy: SandboxPolicy) -> tuple[str, ...]:
     writes a temp file from inside the sandbox; realpath covers Darwin's
     ``/tmp`` → ``/private/tmp`` symlink.
 
-    The configured worktree root joins the automatic set: linked worktrees
-    live outside the checkout, so without it a sandboxed session could not
-    create — or later write inside — the worktree it just asked for. It is
-    not added to an explicit list: that list is the user's boundary, and a
-    worktree outside it is refused with a message naming the setting.
+    The configured worktree root and notes directory join the automatic set:
+    linked worktrees live outside the checkout, and notes outside the memory
+    store are auto-approved for file tools. Neither is added to an explicit
+    list: that list is the user's boundary.
 
-    The package caches (``DEFAULT_CACHE_ROOTS``) join it for the same reason: a
-    contained shell that cannot write ``~/.npm`` turns ``npm install`` into a
-    failure, and the sandbox is meant to bound reach, not to break the
-    toolchain. Only caches: a directory the shell can write is a directory it
-    can plant a file in, so nothing on ``PATH`` and no application state is
-    automatic. A root this machine has not created yet is created, so a first
-    `npm install` has somewhere to write, and one that resolves outside home and
-    temp — ``~/.cache -> /`` must not hand the filesystem over — is skipped.
+    The package caches (``DEFAULT_CACHE_ROOTS``, plus ``~/Library/Caches`` on
+    macOS) join it for the same reason: a contained shell that cannot write
+    ``~/.npm`` or ``~/go/pkg/mod`` turns builds into failures. Only caches:
+    nothing on ``PATH`` and no application state is automatic. Missing cache
+    directories are created only when *ensure_dirs* is True and ``policy.enabled``
+    is True (right before launching a sandboxed subprocess); read-only queries
+    never write to ``$HOME``.
     """
     if policy.writable_paths:
         roots = [resolve_real(p) for p in policy.writable_paths]
     else:
+        should_create = ensure_dirs and policy.enabled
         roots = [
             resolve_real(os.getcwd()),
             resolve_real(CFG.LLM_WORKTREE_DIR),
+            resolve_real(CFG.LLM_NOTES_DIR),
             *(
                 root
-                for root in (_usable_cache_root(p) for p in DEFAULT_CACHE_ROOTS)
+                for root in (
+                    _usable_cache_root(p, ensure_dir=should_create)
+                    for p in _default_cache_roots()
+                )
                 if root is not None
             ),
         ]
-    roots.append(resolve_real(tempfile.gettempdir()))
-    if os.name == "posix":
-        roots.append(resolve_real("/tmp"))
-    return tuple(dict.fromkeys(roots))
+    return _append_temp_roots(roots)
 
 
 def resolved_deny_read_roots(policy: SandboxPolicy) -> tuple[str, ...]:

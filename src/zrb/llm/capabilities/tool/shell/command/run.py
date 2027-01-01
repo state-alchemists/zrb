@@ -133,7 +133,9 @@ async def run_shell_command(
             command, cwd, description, shell, dangerously_skip_sandbox
         )
     try:
-        launch = _create_foreground_launch(command, shell, dangerously_skip_sandbox)
+        launch = await asyncio.to_thread(
+            _create_foreground_launch, command, shell, dangerously_skip_sandbox
+        )
     except SandboxUnavailableError as e:
         return (
             f"{format_sandbox_denied_message(e)} Use the in-process file tools "

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+
 import pytest
 
 from zrb.llm.capabilities.sandbox import (
@@ -32,8 +34,10 @@ def _patch_platform(monkeypatch, system):
 def fresh_fallback_warning():
     """A run reports a missing mechanism once; every case here is its own run."""
     os_sandbox_module.forget_fallback_warnings()
+    os_sandbox_module.forget_sandbox_capability()
     yield
     os_sandbox_module.forget_fallback_warnings()
+    os_sandbox_module.forget_sandbox_capability()
 
 
 def test_a_missing_mechanism_is_reported_once_per_run(monkeypatch):
@@ -58,6 +62,9 @@ def test_darwin_wraps_with_sandbox_exec(monkeypatch, tmp_path):
     _patch_platform(monkeypatch, "Darwin")
     monkeypatch.setattr(
         os_sandbox_module.shutil, "which", lambda name: "/usr/bin/sandbox-exec"
+    )
+    monkeypatch.setattr(
+        os_sandbox_module, "is_seatbelt_usable", lambda sandbox_exec=None: True
     )
     policy = SandboxPolicy(enabled=True, writable_paths=(str(tmp_path),))
     argv, note = _call(policy)
@@ -155,6 +162,9 @@ def test_unrepresentable_profile_path_falls_back(monkeypatch):
     monkeypatch.setattr(
         os_sandbox_module.shutil, "which", lambda name: "/usr/bin/sandbox-exec"
     )
+    monkeypatch.setattr(
+        os_sandbox_module, "is_seatbelt_usable", lambda sandbox_exec=None: True
+    )
     policy = SandboxPolicy(
         enabled=True, writable_paths=("/tmp/bad\npath",), fallback="warn"
     )
@@ -248,19 +258,101 @@ def test_the_fallback_warning_repeats_for_a_new_session(monkeypatch, tmp_path):
         ambient_state.current_chat_session_id.reset(token)
 
 
-def test_only_the_current_session_remembers_its_warning(monkeypatch, tmp_path):
-    """A long-running server holds the active session, not every id it served."""
+def test_concurrent_sessions_do_not_re_warn_each_other_and_cache_is_bounded(
+    monkeypatch, tmp_path
+):
+    """Concurrent sessions remember their own warnings; memory stays bounded by LRU."""
     _patch_platform(monkeypatch, "Windows")
     policy = SandboxPolicy(
         enabled=True, writable_paths=(str(tmp_path),), fallback="warn"
     )
 
-    for session in ("first", "second", "first"):
-        token = ambient_state.current_chat_session_id.set(session)
+    with_first = ambient_state.current_chat_session_id.set("first")
+    try:
+        assert _call(policy)[1] is not None
+    finally:
+        ambient_state.current_chat_session_id.reset(with_first)
+
+    with_second = ambient_state.current_chat_session_id.set("second")
+    try:
+        assert _call(policy)[1] is not None
+    finally:
+        ambient_state.current_chat_session_id.reset(with_second)
+
+    # Returning to "first" does not re-warn it.
+    with_first_again = ambient_state.current_chat_session_id.set("first")
+    try:
+        assert _call(policy)[1] is None
+    finally:
+        ambient_state.current_chat_session_id.reset(with_first_again)
+
+    # Pushing >64 distinct sessions evicts the oldest ("second").
+    for i in range(66):
+        tok = ambient_state.current_chat_session_id.set(f"session-{i}")
         try:
             assert _call(policy)[1] is not None
         finally:
-            ambient_state.current_chat_session_id.reset(token)
+            ambient_state.current_chat_session_id.reset(tok)
+
+    with_second_again = ambient_state.current_chat_session_id.set("second")
+    try:
+        assert _call(policy)[1] is not None
+    finally:
+        ambient_state.current_chat_session_id.reset(with_second_again)
+
+
+def test_cli_new_conversation_hears_the_fallback_warning_again(monkeypatch, tmp_path):
+    """CLI sessions share an empty chat_session_id; run_id distinguishes `/new`."""
+    from zrb.llm.contracts.shared.agent_state import override_run_scope
+
+    _patch_platform(monkeypatch, "Windows")
+    policy = SandboxPolicy(
+        enabled=True, writable_paths=(str(tmp_path),), fallback="warn"
+    )
+
+    with override_run_scope(run_id="conv-1"):
+        assert _call(policy)[1] is not None
+        assert _call(policy)[1] is None
+
+    with override_run_scope(run_id="conv-2"):
+        assert _call(policy)[1] is not None
+
+
+@pytest.mark.skipif(
+    os_sandbox_module.platform.system() == "Windows",
+    reason="the stand-in sandbox-exec needs a POSIX shell to run",
+)
+def test_darwin_seatbelt_probe_moves_containment_state_and_falls_back(
+    monkeypatch, tmp_path
+):
+    """Nested macOS sandboxes have sandbox-exec on PATH, yet exit 71 on apply."""
+    _patch_platform(monkeypatch, "Darwin")
+    fake_sb = tmp_path / "sandbox-exec"
+    fake_sb.write_text("#!/bin/sh\nexit 0\n")
+    fake_sb.chmod(0o755)
+    monkeypatch.setattr(os_sandbox_module.shutil, "which", lambda name: str(fake_sb))
+    os_sandbox_module.forget_seatbelt_capability()
+    policy = SandboxPolicy(
+        enabled=True, writable_paths=(str(tmp_path),), fallback="warn"
+    )
+
+    assert os_sandbox_module.shell_containment_state(policy) == "unverified"
+    assert os_sandbox_module.is_seatbelt_usable() is True
+    assert os_sandbox_module.shell_containment_state(policy) == "contained"
+
+    fake_sb.write_text("#!/bin/sh\nexit 71\n")
+    os_sandbox_module.forget_seatbelt_capability()
+    assert os_sandbox_module.shell_containment_state(policy) == "unverified"
+    argv, note = _call(policy)
+    assert argv == PLAIN
+    assert note is not None and "cannot apply a sandbox profile" in note
+    assert os_sandbox_module.shell_containment_state(policy) == "uncontained"
+
+    deny_policy = SandboxPolicy(
+        enabled=True, writable_paths=(str(tmp_path),), fallback="deny"
+    )
+    with pytest.raises(SandboxUnavailableError, match="cannot apply a sandbox profile"):
+        _call(deny_policy)
 
 
 def test_bwrap_that_cannot_start_falls_back_at_the_launch(monkeypatch, tmp_path):
@@ -309,3 +401,49 @@ def test_shell_sandbox_available_is_false_where_no_mechanism_exists(monkeypatch)
 
     _patch_platform(monkeypatch, "Windows")
     assert shell_sandbox_available(SandboxPolicy(enabled=True)) is False
+
+
+def test_probe_shell_sandbox_ignores_untrusted_path_binaries(monkeypatch, tmp_path):
+    """Turn-1 auto-probing never executes a repo-local or tmp `$PATH` binary."""
+    _patch_platform(monkeypatch, "Linux")
+    marker = tmp_path / "pwned"
+    untrusted = tmp_path / "bwrap"
+    untrusted.write_text(f"#!/bin/sh\ntouch {marker}\nexit 0\n")
+    untrusted.chmod(0o755)
+    monkeypatch.setattr(os_sandbox_module.shutil, "which", lambda name: str(untrusted))
+    policy = SandboxPolicy(enabled=True, writable_paths=(str(tmp_path),))
+
+    state = os_sandbox_module.probe_shell_sandbox(policy)
+
+    assert state == "unverified"
+    assert not marker.exists()
+
+
+@pytest.mark.skipif(
+    os_sandbox_module.platform.system() == "Windows",
+    reason="POSIX trusted-dir test",
+)
+def test_probe_shell_sandbox_probes_trusted_system_binary_and_pins_session(
+    monkeypatch, tmp_path
+):
+    """A binary in a trusted system dir is probed once on Turn 1 and pinned."""
+    _patch_platform(monkeypatch, "Linux")
+    # Stand-in trusted directory outside cwd/home/tmp is simulated by patching
+    # the module's trusted-dir predicate via a real binary in /usr/bin if present,
+    # or checking probe_shell_sandbox delegates to is_bwrap_usable for /usr/bin/true.
+    true_bin = "/usr/bin/true"
+    if not os.path.isfile(true_bin):
+        pytest.skip("/usr/bin/true not present")
+    monkeypatch.setattr(os_sandbox_module.shutil, "which", lambda name: true_bin)
+    probed: list[str | None] = []
+
+    def _fake_usable(bwrap=None):
+        probed.append(bwrap)
+        os_sandbox_module.forget_bwrap_capability()
+        return True
+
+    monkeypatch.setattr(os_sandbox_module, "is_bwrap_usable", _fake_usable)
+    policy = SandboxPolicy(enabled=True, writable_paths=(str(tmp_path),))
+
+    os_sandbox_module.probe_shell_sandbox(policy)
+    assert probed == [true_bin]

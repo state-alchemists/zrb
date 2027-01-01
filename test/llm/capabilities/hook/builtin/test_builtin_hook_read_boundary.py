@@ -19,13 +19,25 @@ from zrb.llm.capabilities.hook.builtin.memory_reviewer import (
 from ..conftest import turn_snapshot
 
 
-def test_the_reviewer_reads_no_further_than_its_turn_could_write():
+def test_the_reviewer_reads_no_further_than_its_turn_could_write(monkeypatch, tmp_path):
+    absent_cache = tmp_path / "cache-never-created"
+    monkeypatch.setattr(
+        "zrb.llm.capabilities.sandbox.policy.DEFAULT_CACHE_ROOTS", (str(absent_cache),)
+    )
     read_paths = create_memory_reviewer_hook_config().config.read_paths
     assert read_paths
     assert os.path.realpath(os.getcwd()) in read_paths
+    assert os.path.realpath(str(absent_cache)) not in read_paths
+    assert not absent_cache.exists()
 
 
-def test_the_judge_reads_no_further_than_its_turn_could_write():
+def test_the_judge_reads_no_further_than_its_turn_could_write(monkeypatch, tmp_path):
+    absent_cache = tmp_path / "cache-never-created"
+    monkeypatch.setattr(
+        "zrb.llm.capabilities.sandbox.policy.DEFAULT_CACHE_ROOTS", (str(absent_cache),)
+    )
     read_paths = create_finish_nudge_hook_config(turn_snapshot()).read_paths
     assert read_paths
     assert os.path.realpath(os.getcwd()) in read_paths
+    assert os.path.realpath(str(absent_cache)) not in read_paths
+    assert not absent_cache.exists()

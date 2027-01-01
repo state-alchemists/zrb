@@ -24,7 +24,7 @@ The words this repository uses as if they were ordinary English. Each entry is o
 | **Env / Input / `*Attr`** | A user-supplied value, a declared input, and a deferred value evaluated against the live context at run time. `Tpl` is the rendered form of a string. | [Inputs](../core-concepts/inputs.md), [Environments](../core-concepts/environments.md) |
 | **Scaffolder** | A task that generates files from templates, with `Tpl` rendering and content transformers. | [File Ops](../task-types/file-ops.md) |
 | **Snapshot** | A copy of a file taken before a tool writes it, so `/rewind` can restore it. | [History & Compaction](../architecture/3-peripheral-flow/history-and-compaction.md) |
-| **Sandbox** | Opt-in filesystem containment for tool calls: writes outside the writable roots and reads inside the deny-read list are refused. | [Sandbox](../llm/sandbox.md) |
+| **Sandbox** | Filesystem containment for tool calls (on by default): writes outside the writable roots and reads inside the deny-read list are refused, and subprocesses are OS-wrapped. | [Sandbox](../llm/sandbox.md) |
 | **Prompt section / preset / profile** | A named piece of the system prompt, a named set of sections, and the model-capability ladder that picks one. | [Prompts](../architecture/2-extension-surface/prompts.md) |
 | **Sub-agent / delegation** | A child agent run started by a tool, with its own session and an authority snapshot taken when it was delegated. | [Sub-agents](../architecture/2-extension-surface/sub-agents.md) |
 | **Skill** | A `SKILL.md` (or `SKILL.py`) methodology the agent activates for a turn when the task matches it. | [Skills & Commands](../architecture/2-extension-surface/skills-and-commands.md) |

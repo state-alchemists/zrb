@@ -70,6 +70,11 @@ PRIVATE = {
         "the run's tool-name -> capability map, reached through "
         "`register_tool_capabilities` / `get_tool_capability`"
     ),
+    ("llm/capabilities/sandbox/os_sandbox.py", "_pinned_shell_containment"): (
+        "the conversation's Turn-1 pinned containment state, bound only by "
+        "`pinned_shell_containment()` around prompt rendering so the prompt "
+        "prefix stays byte-identical across turns"
+    ),
 }
 
 

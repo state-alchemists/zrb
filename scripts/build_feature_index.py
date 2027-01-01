@@ -165,7 +165,7 @@ FEATURES: tuple[Feature, ...] = (
     ),
     Feature(
         "Sandbox",
-        "The opt-in filesystem sandbox: policy, state and the bwrap and seatbelt back ends.",
+        "The filesystem sandbox: policy, state and the bwrap and seatbelt back ends.",
         (r"capabilities/sandbox/", r"mixins/llm/sandbox"),
     ),
     Feature(

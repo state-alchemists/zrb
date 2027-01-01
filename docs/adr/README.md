@@ -130,7 +130,7 @@ Delete a record when its decision no longer applies anywhere — do not leave a 
 
 - **ADR-0062** — [Ordered permission ruleset, policy-filtered tool rosters, unified approval cascade, default-approved tools, and opt-in shell judge](adr-0062.md)
 - **ADR-0063** — [Plan mode is a permission preset, and Shift+Tab (Termux Tab) cycles interaction modes](adr-0063.md)
-- **ADR-0064** — [Opt-in two-layer filesystem sandbox](adr-0064.md)
+- **ADR-0064** — [Two-layer filesystem sandbox](adr-0064.md)
 - **ADR-0065** — [An edited tool call tells the model what actually ran](adr-0065.md)
 
 ### Delegation and concurrency

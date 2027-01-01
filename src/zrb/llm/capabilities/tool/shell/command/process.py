@@ -222,20 +222,49 @@ def collect_pipe_statuses(temp_pid_file: str | None) -> list[int]:
     return []
 
 
+_HOLD_SCRIPT = (
+    '"$@"\n'
+    "__zrb_code=$?\n"
+    "wait\n"
+    '__zrb_proc="${__ZRB_HOLD_PROC:-/proc}"\n'
+    "while :; do\n"
+    "  __zrb_alive=0\n"
+    '  for __zrb_p in "$__zrb_proc"/[0-9]*; do\n'
+    "    __zrb_pid=${__zrb_p##*/}\n"
+    '    case "$__zrb_pid" in\n'
+    '      1|"$$") continue ;;\n'
+    "    esac\n"
+    '    [ -r "$__zrb_p/stat" ] || continue\n'
+    '    read -r __zrb_stat 2>/dev/null < "$__zrb_p/stat" || continue\n'
+    '    case "${__zrb_stat##*) }" in\n'
+    "      Z*|X*) continue ;;\n"
+    "    esac\n"
+    "    __zrb_alive=1\n"
+    "    break\n"
+    "  done\n"
+    '  [ "$__zrb_alive" = 0 ] && break\n'
+    "  sleep 0.1 2>/dev/null || sleep 1\n"
+    "done\n"
+    "exit $__zrb_code"
+)
+
 _HOLD_ARGV = (
     "sh",
     "-c",
-    '"$@"\n__zrb_code=$?\nwait\nexit $__zrb_code',
+    _HOLD_SCRIPT,
     "sh",
 )
-"""Keeps the sandboxed process alive until everything it started has finished.
+"""Keeps the sandboxed PID namespace alive until all descendants have finished.
 
-A PID namespace is destroyed when its init exits, so a background command
-would die the moment its shell returned. `wait` holds the shell — PID 1's
-direct child — for as long as any child of it lives, and the saved status
-keeps the command's own exit code. `"$@"` is the real argv, so the holder
-does not care whether that argv is a shell, an interpreter (`node -e`,
-`ruby -e`) or a bare binary.
+A PID namespace is destroyed when its init exits, so a command that backgrounds
+a child (e.g. ``sleep 30 &``) or double-forks would otherwise be reparented to
+bwrap's PID 1 and SIGKILLed the moment the command's shell returned (plain
+``wait`` in the holder only waits on its own direct children, which have
+already exited). Inside ``--unshare-pid --proc /proc``, ``/proc/[0-9]*`` lists
+only processes in this namespace (PID 1 is bwrap's init, ``$$`` is this
+holder), so polling ``/proc`` with POSIX built-ins (ignoring zombies/dead
+states) holds the namespace open until every descendant exits while preserving
+the command's original exit code.
 """
 
 

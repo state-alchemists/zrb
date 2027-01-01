@@ -81,3 +81,47 @@ def test_list_files_summary_counts_by_top_level(tmp_path):
     assert result["total_files"] == 3
     assert {"path": ".", "files": 1} in result["directories"]
     assert {"path": "sub", "files": 2} in result["directories"]
+
+
+def test_list_files_filters_denied_read_roots_and_symlinks(tmp_path):
+    """LS never lists filenames inside a deny-read root or symlinked into one."""
+    from zrb.llm.capabilities.sandbox import SandboxPolicy, sandbox_policy
+
+    project = tmp_path / "project"
+    secrets = tmp_path / "secrets"
+    _write(project / "keep.txt")
+    _write(secrets / "id_rsa", "PRIVATE")
+    (project / "link.txt").symlink_to(secrets / "id_rsa")
+    policy = SandboxPolicy(
+        enabled=True,
+        writable_paths=(str(project),),
+        deny_read_paths=(str(secrets),),
+    )
+
+    with sandbox_policy(policy):
+        result = list_files(str(tmp_path), include_hidden=True)
+        summary = list_files(str(tmp_path), include_hidden=True, summary=True)
+
+    assert os.path.join("project", "keep.txt") in result["files"]
+    assert not any("id_rsa" in f or "link.txt" in f for f in result["files"])
+    assert "deny-read" in str(result["warning"])
+    assert summary["total_files"] == 1
+    assert "deny-read" in str(summary["warning"])
+
+
+def test_list_files_leaves_entries_alone_when_sandbox_disabled(tmp_path):
+    from zrb.llm.capabilities.sandbox import SandboxPolicy, sandbox_policy
+
+    secrets = tmp_path / "secrets"
+    _write(secrets / "id_rsa", "PRIVATE")
+    policy = SandboxPolicy(
+        enabled=False,
+        writable_paths=(str(tmp_path),),
+        deny_read_paths=(str(secrets),),
+    )
+
+    with sandbox_policy(policy):
+        result = list_files(str(tmp_path))
+
+    assert os.path.join("secrets", "id_rsa") in result["files"]
+    assert "warning" not in result

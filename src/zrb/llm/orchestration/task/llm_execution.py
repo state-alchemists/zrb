@@ -5,23 +5,35 @@ from __future__ import annotations
 import asyncio
 import uuid
 from collections.abc import Awaitable, Callable
+from contextlib import nullcontext
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, cast
 
 from zrb.config.config import CFG
 from zrb.llm.capabilities.permission import PermissionPolicyInput, resolve_policy
 from zrb.llm.capabilities.prompt.live_context.context import previous_git_baseline
-from zrb.llm.capabilities.sandbox import SandboxInput, coerce_sandbox
+from zrb.llm.capabilities.sandbox import (
+    SandboxInput,
+    SandboxPolicy,
+    coerce_sandbox,
+    get_effective_sandbox_policy,
+    pinned_shell_containment,
+    resolve_session_containment_state,
+    sandbox_policy,
+)
 from zrb.llm.contracts.config.model_resolver import apply_model_hooks
 from zrb.llm.contracts.shared.agent_state import (
+    get_current_ui,
     override_run_scope,
     pending_turn_id,
 )
+from zrb.llm.contracts.shared.ambient_state import get_session_ownership_key
 from zrb.llm.contracts.shared.usage_log import CompactionDetail
 from zrb.llm.contracts.util.attachment import get_attachments
 from zrb.llm.contracts.util.spoken_reply import voice_output_type
 from zrb.llm.engine.summarizer import warn_forced_compaction
 from zrb.llm.orchestration.task.shared_getters import resolve_skip_approval
+from zrb.llm.presentation.ui.fallback.resolution import resolve_ui
 from zrb.util.attr import get_attr, get_bool_attr
 from zrb.util.contextvar_scope import scoped
 
@@ -110,12 +122,26 @@ async def execute_llm_task_turn(
     if summary_reply:
         return summary_reply
 
-    system_prompt = task.get_system_prompt(ctx)
-    live_context = await task.get_live_context_async(
-        ctx,
-        inject_memory=not message_history,
-        previous_live_context=previous_git_baseline(message_history),
+    resolved_sandbox = coerce_sandbox(ctx, config.sandbox)
+    prompt_ui = resolve_ui(config.uis) if config.uis else get_current_ui()
+    sandbox_scope = (
+        sandbox_policy(resolved_sandbox)
+        if resolved_sandbox is not None
+        else nullcontext()
     )
+    with sandbox_scope, override_run_scope(ui=prompt_ui):
+        effective_sandbox = get_effective_sandbox_policy()
+        session_key = get_session_ownership_key(conversation_name)
+        containment_state = await asyncio.to_thread(
+            resolve_session_containment_state, session_key, effective_sandbox
+        )
+        with pinned_shell_containment(containment_state):
+            system_prompt = task.get_system_prompt(ctx)
+        live_context = await task.get_live_context_async(
+            ctx,
+            inject_memory=not message_history,
+            previous_live_context=previous_git_baseline(message_history),
+        )
     # The run takes the turn's id, so the agent's model resolution and the run
     # are traced under it.
     with (
@@ -146,6 +172,7 @@ async def execute_llm_task_turn(
             effective_attachments=effective_attachments,
             system_prompt=system_prompt,
             live_context=live_context,
+            resolved_sandbox=resolved_sandbox,
             run_agent_fn=run_agent_fn,
         )
     history_manager.update(conversation_name, new_history)
@@ -253,6 +280,7 @@ async def _run_agent_guarding_history(
     effective_attachments: list[UserContent] | None,
     system_prompt: str,
     live_context: str,
+    resolved_sandbox: SandboxPolicy | None,
     run_agent_fn: Callable[..., Awaitable[tuple[object, list[ModelMessage]]]],
 ) -> tuple[object, list[ModelMessage]]:
     """Run the agent, checkpointing history as it goes and saving it on failure."""
@@ -273,6 +301,7 @@ async def _run_agent_guarding_history(
             effective_attachments=effective_attachments,
             system_prompt=system_prompt,
             live_context=live_context,
+            resolved_sandbox=resolved_sandbox,
             checkpoint_fn=checkpoint,
             conversation_name=conversation_name,
             run_agent_fn=run_agent_fn,
@@ -307,6 +336,7 @@ async def _run_configured_agent(
     effective_attachments: list[UserContent] | None,
     system_prompt: str,
     live_context: str,
+    resolved_sandbox: SandboxPolicy | None,
     checkpoint_fn: Callable[[list[ModelMessage]], Awaitable[None]],
     conversation_name: str,
     run_agent_fn: Callable[..., Awaitable[tuple[object, list[ModelMessage]]]],
@@ -319,7 +349,6 @@ async def _run_configured_agent(
     permission_policy = resolve_policy(
         config.permissions if config.permissions is not None else CFG.LLM_PERMISSIONS
     )
-    sandbox_policy = coerce_sandbox(ctx, config.sandbox)
     CFG.LOGGER.debug("llm_task Calling run_agent with:")
     CFG.LOGGER.debug(f"  tool_confirmation: {config.tool_confirmation}")
     CFG.LOGGER.debug(f"  approval_channel: {config.approval_channel}")
@@ -339,7 +368,7 @@ async def _run_configured_agent(
         system_prompt=system_prompt,
         live_context=live_context,
         permission_policy=permission_policy,
-        sandbox_policy=sandbox_policy,
+        sandbox_policy=resolved_sandbox,
         checkpoint_fn=checkpoint_fn,
         run_scope=conversation_name,
         stream_observers=config.stream_observers,

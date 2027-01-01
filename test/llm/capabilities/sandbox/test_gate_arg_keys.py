@@ -170,3 +170,45 @@ async def test_gate_ignores_a_call_with_no_path_like_argument(tmp_path):
 
     assert result.return_value == "rows"
     assert "blocked" not in result.metadata
+
+
+@pytest.mark.parametrize("tool_name", ["LS", "Glob", "Grep"])
+def test_gate_checks_implicit_cwd_when_default_path_read_tool_omits_path(
+    tmp_path, monkeypatch, tool_name
+):
+    """Omitting `path` on LS/Glob/Grep defaults to `.` and must not bypass the gate."""
+    from zrb.llm.capabilities.sandbox.state import sandbox_policy
+    from zrb.llm.engine.agent.gates import sandbox_gate
+
+    secrets = tmp_path / "secrets"
+    secrets.mkdir()
+    monkeypatch.chdir(tmp_path)
+    policy = _enabled_policy(tmp_path, deny_read_paths=(str(secrets),))
+
+    with sandbox_policy(policy):
+        blocked = sandbox_gate(tool_name, Capability.READ, {"pattern": "needle"})
+
+    assert blocked is not None
+    assert blocked.metadata.get("blocked") is True
+    assert "contains the protected directory" in blocked.return_value
+
+
+@pytest.mark.parametrize("tool_name", ["LS", "Glob", "Grep"])
+def test_gate_blocks_implicit_cwd_when_cwd_is_inside_deny_root(
+    tmp_path, monkeypatch, tool_name
+):
+    """Omitting `path` when cwd itself sits inside a deny-read root is blocked."""
+    from zrb.llm.capabilities.sandbox.state import sandbox_policy
+    from zrb.llm.engine.agent.gates import sandbox_gate
+
+    secrets = tmp_path / "secrets"
+    secrets.mkdir()
+    monkeypatch.chdir(secrets)
+    policy = _enabled_policy(tmp_path, deny_read_paths=(str(secrets),))
+
+    with sandbox_policy(policy):
+        blocked = sandbox_gate(tool_name, Capability.READ, {})
+
+    assert blocked is not None
+    assert blocked.metadata.get("blocked") is True
+    assert "may not be read" in blocked.return_value

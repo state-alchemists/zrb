@@ -45,7 +45,7 @@ def create_bwrap_argv(bwrap_path: str, policy: SandboxPolicy) -> list[str]:
         "--proc",
         "/proc",
     ]
-    for root in resolved_writable_roots(policy):
+    for root in resolved_writable_roots(policy, ensure_dirs=True):
         # `--bind` refuses a source that is not there (`--bind-try` is the
         # tolerant form), and the automatic set names LLM_WORKTREE_DIR, which
         # the first worktree creates during a tool call — long after the first

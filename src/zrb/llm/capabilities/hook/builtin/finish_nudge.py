@@ -36,7 +36,7 @@ from zrb.llm.capabilities.hook.contracts.interface import (
 )
 from zrb.llm.capabilities.hook.contracts.schema import AgentHookConfig, HookConfig
 from zrb.llm.capabilities.hook.contracts.types import HookEvent, HookType
-from zrb.llm.capabilities.sandbox.policy import resolved_writable_roots
+from zrb.llm.capabilities.sandbox.policy import resolved_workspace_roots
 from zrb.llm.capabilities.sandbox.state import get_effective_sandbox_policy
 from zrb.llm.contracts.shared.in_flight_work import has_in_flight_work
 from zrb.llm.contracts.shared.prompt_text import get_prompt
@@ -147,10 +147,10 @@ def create_finish_nudge_hook_config(fork: "RequestSnapshot") -> AgentHookConfig:
         # A hook has no approval channel: a deferred `Read` would judge
         # nothing. Its tool list is fixed to three read-only tools above.
         auto_approve=True,
-        # The code an answer makes a claim about, and nothing else: the roots
-        # its turn could write, so a `Read` that checks the claim lands and a
-        # read of the machine behind it does not.
-        read_paths=resolved_writable_roots(get_effective_sandbox_policy()),
+        # The code an answer makes a claim about, and nothing else: the workspace
+        # roots its turn could touch (no package caches), so a `Read` that checks
+        # the claim lands and a read of the machine behind it does not.
+        read_paths=resolved_workspace_roots(get_effective_sandbox_policy()),
         fork=fork,
     )
 
