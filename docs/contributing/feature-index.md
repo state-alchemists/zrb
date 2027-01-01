@@ -14,11 +14,11 @@ Every file under `src/zrb/` that implements a feature, grouped by layer. Paths a
 | [Emotion](#emotion) | 10 | The reply's and the prompt's emotion, fired as a hook for the face page. |
 | [Camera and screenshot](#camera-and-screenshot) | 22 | The `/photo` and `/screenshot` chat inputs and their capture backends. |
 | [Typed input](#typed-input) | 4 | A line typed on the face page's text box, delivered to the chat as a user turn. |
-| [Memory](#memory) | 62 | The persistent store behind Remember, Forget and SearchMemory, its recall and its reviewer. |
+| [Memory](#memory) | 66 | The persistent store behind Remember, Forget and SearchMemory, its recall and its reviewer. |
 | [Compaction and summarizing](#compaction-and-summarizing) | 23 | Two-tier conversation summarization, idle compaction and the verbatim archive. |
 | [History manager](#history-manager) | 18 | Conversation persistence, naming, edits and repair of stored messages. |
 | [Transcript search](#transcript-search) | 2 | Search every recorded conversation for an exchange the derived store does not hold, read from the transcript files on the call. |
-| [Hooks](#hooks) | 44 | Claude-compatible lifecycle hooks, and the built-in hooks (finish nudge, memory) that use them. |
+| [Hooks](#hooks) | 46 | Claude-compatible lifecycle hooks, and the built-in hooks (finish nudge, memory) that use them. |
 | [Sub-agents and delegation](#sub-agents-and-delegation) | 41 | Sub-agent definitions, discovery, live sessions, the delegate tools and parallel fan-out. |
 | [Approval and permissions](#approval-and-permissions) | 31 | Tool-call approval channels, the permission ruleset, tool policies and the shell judge. |
 | [Sandbox](#sandbox) | 9 | The filesystem sandbox: policy, state and the bwrap and seatbelt back ends. |
@@ -29,7 +29,7 @@ Every file under `src/zrb/` that implements a feature, grouped by layer. Paths a
 | [Live context](#live-context) | 7 | Per-turn context blocks (git state, background work) delivered into the prompt. |
 | [Turn trace and request log](#turn-trace-and-request-log) | 12 | What a turn did and what each request looked like, kept for debugging. |
 | [Usage accounting](#usage-accounting) | 18 | Token and tool usage per model and component, logged per turn and shown by `/usage`. |
-| [Prompt composition](#prompt-composition) | 23 | The system prompt: manager, profiles, personas and the text sections it reads by name. |
+| [Prompt composition](#prompt-composition) | 25 | The system prompt: manager, profiles, personas and the text sections it reads by name. |
 | [Skills](#skills) | 47 | Skill discovery, activation and the built-in skills that ship with zrb. |
 | [Slash commands](#slash-commands) | 25 | Commands that answer without the model (`/usage`, `/goal`, `/todo`) and slash-command expansion. |
 | [Goals and finish nudge](#goals-and-finish-nudge) | 11 | The `/goal` objective, its badge and store, and the hook that nudges the agent to finish. |
@@ -269,7 +269,7 @@ A line typed on the face page's text box, delivered to the chat as a user turn.
 
 The persistent store behind Remember, Forget and SearchMemory, its recall and its reviewer.
 
-62 files.
+66 files.
 
 **builtin** (1)
 
@@ -279,16 +279,20 @@ The persistent store behind Remember, Forget and SearchMemory, its recall and it
 
 - `config/mixins/llm/memory.py`
 
-**llm/capabilities** (15)
+**llm/capabilities** (19)
 
 - `llm/capabilities/hook/builtin/memory_cue.py`
 - `llm/capabilities/hook/builtin/memory_recall.py`
 - `llm/capabilities/hook/builtin/memory_review_batch.py`
+- `llm/capabilities/hook/builtin/memory_review_claims.py`
 - `llm/capabilities/hook/builtin/memory_review_queue.py`
+- `llm/capabilities/hook/builtin/memory_review_turn.py`
 - `llm/capabilities/hook/builtin/memory_reviewer.py`
 - `llm/capabilities/hook/builtin/memory_reviewer_note.py`
 - `llm/capabilities/hook/builtin/memory_week.py`
 - `llm/capabilities/prompt/memory_context.py`
+- `llm/capabilities/prompt/memory_context_rotation.py`
+- `llm/capabilities/prompt/memory_context_state.py`
 - `llm/capabilities/tool/memory/__init__.py`
 - `llm/capabilities/tool/memory/common.py`
 - `llm/capabilities/tool/memory/diary.py`
@@ -449,13 +453,13 @@ Search every recorded conversation for an exchange the derived store does not ho
 
 Claude-compatible lifecycle hooks, and the built-in hooks (finish nudge, memory) that use them.
 
-44 files.
+46 files.
 
 **config** (1)
 
 - `config/mixins/hooks.py`
 
-**llm/capabilities** (40)
+**llm/capabilities** (42)
 
 - `llm/capabilities/hook/__init__.py`
 - `llm/capabilities/hook/agent_hook_registry.py`
@@ -468,7 +472,9 @@ Claude-compatible lifecycle hooks, and the built-in hooks (finish nudge, memory)
 - `llm/capabilities/hook/builtin/memory_cue.py`
 - `llm/capabilities/hook/builtin/memory_recall.py`
 - `llm/capabilities/hook/builtin/memory_review_batch.py`
+- `llm/capabilities/hook/builtin/memory_review_claims.py`
 - `llm/capabilities/hook/builtin/memory_review_queue.py`
+- `llm/capabilities/hook/builtin/memory_review_turn.py`
 - `llm/capabilities/hook/builtin/memory_reviewer.py`
 - `llm/capabilities/hook/builtin/memory_reviewer_note.py`
 - `llm/capabilities/hook/builtin/memory_week.py`
@@ -794,7 +800,7 @@ Token and tool usage per model and component, logged per turn and shown by `/usa
 
 The system prompt: manager, profiles, personas and the text sections it reads by name.
 
-23 files.
+25 files.
 
 **builtin** (1)
 
@@ -804,7 +810,7 @@ The system prompt: manager, profiles, personas and the text sections it reads by
 
 - `config/mixins/llm/prompt.py`
 
-**llm/capabilities** (13)
+**llm/capabilities** (15)
 
 - `llm/capabilities/prompt/__init__.py`
 - `llm/capabilities/prompt/claude.py`
@@ -816,6 +822,8 @@ The system prompt: manager, profiles, personas and the text sections it reads by
 - `llm/capabilities/prompt/live_context/providers.py`
 - `llm/capabilities/prompt/manager.py`
 - `llm/capabilities/prompt/memory_context.py`
+- `llm/capabilities/prompt/memory_context_rotation.py`
+- `llm/capabilities/prompt/memory_context_state.py`
 - `llm/capabilities/prompt/profile.py`
 - `llm/capabilities/prompt/registry.py`
 - `llm/capabilities/prompt/system_context.py`
