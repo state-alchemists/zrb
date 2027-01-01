@@ -139,10 +139,7 @@ class BaseUI(
                     if self.initial_message:
                         self.submit_user_message(self.llm_task, self.initial_message)
                     try:
-                        while True:
-                            await asyncio.sleep(CFG.LLM_UI_STATUS_INTERVAL / 1000)
-                    except asyncio.CancelledError:
-                        pass
+                        await asyncio.Event().wait()
                     finally:
                         self.process_messages_task.cancel()
     """
