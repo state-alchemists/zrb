@@ -161,9 +161,7 @@ def create_week_note_hook() -> "HookCallable":
         # Run week and year summaries concurrently with independent timeout
         # budgets so a slow week summary on New Year's week never starves the
         # year note (and vice versa).
-        await asyncio.gather(
-            _run_week_note(), _run_year_note(), return_exceptions=True
-        )
+        await asyncio.gather(_run_week_note(), _run_year_note(), return_exceptions=True)
         return HookResult()
 
     return week_note

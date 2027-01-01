@@ -27,7 +27,6 @@ from dataclasses import dataclass, field
 
 from zrb.config.config import CFG
 from zrb.llm.contracts.memory import paths, store
-from zrb.util.owner_only import makedirs_owner_only, write_text_owner_only
 from zrb.llm.contracts.memory.model import (
     GLOBAL_SCOPE,
     KIND_FACT,
@@ -45,6 +44,7 @@ from zrb.llm.contracts.memory.model import (
     split_document,
     week_error,
 )
+from zrb.util.owner_only import makedirs_owner_only, write_text_owner_only
 
 
 @dataclass
