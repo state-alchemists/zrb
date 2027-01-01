@@ -35,23 +35,15 @@ from zrb.llm.engine.agent.run.completion import (
     _resolve_crash_history,
     _retry_empty_completion,
 )
-from zrb.llm.engine.agent.run.error_classifier import (
-    add_credential_hint,
-)
+from zrb.llm.engine.agent.run.error_classifier import add_credential_hint
 from zrb.llm.engine.agent.run.event_stream import create_event_stream_handler
-from zrb.llm.engine.agent.run.history_utils import (
-    sanitize_history,
-)
+from zrb.llm.engine.agent.run.history_utils import sanitize_history
 from zrb.llm.engine.agent.run.output_salvage import reply_to_keep
 from zrb.llm.engine.agent.run.partial_run import PartialRunAccumulator
 from zrb.llm.engine.agent.run.retry_loop import RetryState
 from zrb.llm.engine.agent.run.round_budget import measure_round_budget
-from zrb.llm.engine.agent.run.session_extension import (
-    ExtensionState,
-)
-from zrb.llm.engine.agent.run.structured_output import (
-    drop_rejected_output_calls,
-)
+from zrb.llm.engine.agent.run.session_extension import ExtensionState
+from zrb.llm.engine.agent.run.structured_output import drop_rejected_output_calls
 from zrb.llm.engine.agent.run.turn_cursor import TurnCursor
 from zrb.llm.engine.agent.run.turn_output import (
     _is_empty_turn_output,
@@ -211,7 +203,11 @@ class _TurnLoop:
             return await self._resume_deferred_requests()
         # Weak or overloaded providers sometimes return no text and no tool
         # call; regenerate a bounded number of times.
-        if _is_empty_turn_output(cursor):
+        if _is_empty_turn_output(
+            cursor,
+            after_block=self._extension_state.block_count > 0,
+            has_prior_answer=self._extension_state.has_prior_block_output,
+        ):
             _retry_empty_completion(self._retry_state, cursor, self._print_fn)
             return REASON_RETRY, None
         cursor.commit_round()

@@ -32,6 +32,7 @@ import json
 import os
 import re
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from functools import lru_cache
 
 from zrb.config.config import CFG
@@ -50,6 +51,11 @@ MAX_LIMIT = 50
 SNIPPET_CHARS = 240
 
 TRANSCRIPT_SUFFIX = ".json"
+
+_MIN_UTC = datetime.min.replace(tzinfo=timezone.utc)
+_SKIP_LIST_DICT_KEYS = frozenset(
+    {"data", "kind", "media_type", "type", "identifier", "vendor_metadata", "format"}
+)
 
 SOURCE_SESSION = "session"
 SOURCE_SUBAGENT = "subagent"
@@ -272,7 +278,7 @@ def _file_matches(
                     index=index,
                     kind=_part_kind_name(part),
                     timestamp=_part_timestamp(part, message),
-                    snippet=_snippet(text),
+                    snippet=_snippet(text, patterns),
                 )
             )
     return found
@@ -281,21 +287,63 @@ def _file_matches(
 def _part_text(part: dict[str, object]) -> str:
     """The text of *part*, whether it holds prose, a tool call's arguments or a result.
 
-    A tool result may be a dict rather than a string; it is written back as JSON
-    instead of dropped, so a reply that is only named inside a result is still
-    found.
+    A multimodal list extracts only text items and non-binary string fields so
+    inline images or base64 payloads are skipped instead of dumped as JSON. A
+    tool result dict is still written back as JSON so a reply named only inside
+    a structured result is found.
     """
     content = part.get("content")
     if content is None:
         content = part.get("args")
     if isinstance(content, str):
-        return content
-    if content is None:
+        return "" if _is_data_uri(content) else content
+    if content is None or _is_binary_payload(content):
         return ""
+    if isinstance(content, list):
+        return _extract_list_text(content)
     try:
         return json.dumps(content, ensure_ascii=False, default=str)
     except (TypeError, ValueError):
         return str(content)
+
+
+def _is_data_uri(text: str) -> bool:
+    return text.lstrip().lower().startswith("data:")
+
+
+def _is_binary_payload(item: object) -> bool:
+    if isinstance(item, dict):
+        if item.get("kind") == "binary":
+            return True
+        return "data" in item and "media_type" in item
+    if getattr(item, "kind", None) == "binary":
+        return True
+    return hasattr(item, "data") and hasattr(item, "media_type")
+
+
+def _extract_list_text(items: list[object]) -> str:
+    chunks = [chunk for item in items if (chunk := _extract_item_text(item))]
+    return "\n".join(chunks)
+
+
+def _extract_item_text(item: object) -> str:
+    if isinstance(item, str):
+        return "" if _is_data_uri(item) else item
+    if _is_binary_payload(item) or not isinstance(item, dict):
+        return ""
+    for key in ("text", "content"):
+        value = item.get(key)
+        if isinstance(value, str):
+            return "" if _is_data_uri(value) else value
+    parts = [
+        value
+        for key, value in item.items()
+        if key not in _SKIP_LIST_DICT_KEYS
+        and isinstance(value, str)
+        and value
+        and not _is_data_uri(value)
+    ]
+    return " ".join(parts)
 
 
 def _part_kind_name(part: dict[str, object]) -> str:
@@ -317,17 +365,57 @@ def _part_timestamp(part: dict[str, object], message: dict[str, object]) -> str:
     return ""
 
 
-def _snippet(text: str) -> str:
-    """*text* on one line, cut to `SNIPPET_CHARS` with an ellipsis when cut."""
+def _snippet(text: str, patterns: tuple[re.Pattern[str], ...] = ()) -> str:
+    """*text* on one line, centered on the first match and cut to `SNIPPET_CHARS`."""
     folded = " ".join(text.split())
     if len(folded) <= SNIPPET_CHARS:
         return folded
-    return f"{folded[: SNIPPET_CHARS - 1]}…"
+    span = _first_match_span(folded.lower(), patterns)
+    if span is None:
+        return f"{folded[: SNIPPET_CHARS - 1]}…"
+    start, end = span
+    mid = (start + end) // 2
+    window_start = max(0, min(mid - SNIPPET_CHARS // 2, start))
+    if window_start == 0:
+        return f"{folded[: SNIPPET_CHARS - 1]}…"
+    if len(folded) - window_start <= SNIPPET_CHARS - 1:
+        tail_start = len(folded) - (SNIPPET_CHARS - 1)
+        return f"…{folded[tail_start:]}"
+    inner = SNIPPET_CHARS - 2
+    window_start = max(1, min(mid - inner // 2, start, len(folded) - inner - 1))
+    return f"…{folded[window_start : window_start + inner]}…"
 
 
-def _newest_first(exchange: Exchange) -> tuple[str, str, int]:
-    """Newest stamp first; a tie by path then position, never by directory order."""
-    return (exchange.timestamp, exchange.path, exchange.index)
+def _first_match_span(
+    lower_text: str, patterns: tuple[re.Pattern[str], ...]
+) -> tuple[int, int] | None:
+    earliest: tuple[int, int] | None = None
+    for pattern in patterns:
+        match = pattern.search(lower_text)
+        if match is None:
+            continue
+        if earliest is None or match.start() < earliest[0]:
+            earliest = (match.start(), match.end())
+    return earliest
+
+
+def _parse_timestamp(stamp: str) -> datetime:
+    """Parse an ISO timestamp to UTC, falling back to `_MIN_UTC` when unreadable."""
+    if not stamp:
+        return _MIN_UTC
+    normalized = f"{stamp[:-1]}+00:00" if stamp.endswith(("Z", "z")) else stamp
+    try:
+        parsed = datetime.fromisoformat(normalized)
+    except ValueError:
+        return _MIN_UTC
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
+def _newest_first(exchange: Exchange) -> tuple[datetime, str, int]:
+    """Newest stamp first in UTC; a tie by path then position, never by directory order."""
+    return (_parse_timestamp(exchange.timestamp), exchange.path, exchange.index)
 
 
 def _truncated_lines(result: SearchResult) -> list[str]:
@@ -358,4 +446,4 @@ def _word_pattern(word: str) -> re.Pattern[str]:
     every conversation: a history of a thousand exchanges is a regex built once
     per word, not once per part.
     """
-    return re.compile(rf"(?<![0-9a-z]){re.escape(word)}(?![0-9a-z])")
+    return re.compile(rf"(?<![^\W_]){re.escape(word)}(?![^\W_])")

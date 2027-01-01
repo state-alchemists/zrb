@@ -18,6 +18,7 @@ sub-agent.
 from __future__ import annotations
 
 import logging
+import threading
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -64,36 +65,43 @@ class _SdkLoggerLease:
     def __init__(self, name: str, read_level: int) -> None:
         self._logger = logging.getLogger(name)
         self._read_level = read_level
+        self._lock = threading.RLock()
         self._holders = 0
         self._own_level = logging.NOTSET
         self._logger.addFilter(self.should_pass_on)
 
     def acquire(self) -> None:
-        if self._holders == 0:
-            self._own_level = self._logger.level
-            if self._logger.getEffectiveLevel() > self._read_level:
-                self._logger.setLevel(self._read_level)
-        self._holders += 1
+        with self._lock:
+            if self._holders == 0:
+                self._own_level = self._logger.level
+                if self._logger.getEffectiveLevel() > self._read_level:
+                    self._logger.setLevel(self._read_level)
+            self._holders += 1
 
     def release(self) -> None:
-        self._holders -= 1
-        # Put back only a level this lease set: one configured meanwhile stays.
-        if self._holders == 0 and self._logger.level == self._read_level:
-            self._logger.setLevel(self._own_level)
+        with self._lock:
+            if self._holders <= 0:
+                return
+            self._holders -= 1
+            # Put back only a level this lease set: one configured meanwhile stays.
+            if self._holders == 0 and self._logger.level == self._read_level:
+                self._logger.setLevel(self._own_level)
 
     def should_pass_on(self, record: logging.LogRecord) -> bool:
         watch = _current_watch.get()
         if watch is not None:
             read_sdk_record(watch, record)
-        if self._holders == 0:
-            return True
-        return record.levelno >= self._threshold()
+        with self._lock:
+            if self._holders == 0:
+                return True
+            return record.levelno >= self._threshold()
 
     def _threshold(self) -> int:
-        if self._own_level != logging.NOTSET:
-            return self._own_level
-        parent = self._logger.parent
-        return parent.getEffectiveLevel() if parent is not None else logging.WARNING
+        with self._lock:
+            if self._own_level != logging.NOTSET:
+                return self._own_level
+            parent = self._logger.parent
+            return parent.getEffectiveLevel() if parent is not None else logging.WARNING
 
 
 def read_sdk_record(watch: _RetryWatch, record: logging.LogRecord) -> None:
@@ -109,8 +117,13 @@ def read_sdk_record(watch: _RetryWatch, record: logging.LogRecord) -> None:
         return
     if not record.msg.startswith(_RETRY_PREFIX):
         return
-    watch.print_fn(create_retry_notice(watch.reason, args))
+    notice = create_retry_notice(watch.reason, args)
     watch.reason = ""
+    try:
+        watch.print_fn(notice)
+    except Exception:
+        # Never let a closed UI or stream abort the provider SDK's retry loop.
+        pass
 
 
 def create_retry_notice(reason: str, args: tuple[object, ...]) -> str:
@@ -133,15 +146,18 @@ def create_retry_notice(reason: str, args: tuple[object, ...]) -> str:
 
 
 _leases: list[_SdkLoggerLease] = []
+_leases_lock = threading.Lock()
 
 
 def _get_leases() -> list[_SdkLoggerLease]:
     """The lease of each SDK logger, made on the first watched request."""
-    if not _leases:
-        _leases.extend(
-            _SdkLoggerLease(name, level) for name, level in _SDK_LOGGER_LEVELS.items()
-        )
-    return _leases
+    with _leases_lock:
+        if not _leases:
+            _leases.extend(
+                _SdkLoggerLease(name, level)
+                for name, level in _SDK_LOGGER_LEVELS.items()
+            )
+        return list(_leases)
 
 
 @contextmanager

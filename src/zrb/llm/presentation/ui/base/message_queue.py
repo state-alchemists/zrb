@@ -146,6 +146,9 @@ class MessageQueue(asyncio.Queue):
         self.unattended_session_messages: int = 0
         # Signals `get_ready` when an entry arrives without popping it early.
         self._has_items = asyncio.Event()
+        # Signals `wait_for_a_ready_item` whenever the queue mutates (put/get/remove),
+        # so an `/exec` barrier suspends without periodic polling.
+        self._changed = asyncio.Event()
 
     async def get_ready(self) -> QueuedMessage:
         """Pop the oldest entry once any active paste-merge window settles.
@@ -219,24 +222,45 @@ class MessageQueue(asyncio.Queue):
             now = time.monotonic()
             if len(self.deliverable(now, grace)) > 0:
                 return
-            await asyncio.sleep(self._read_seconds_until_ready(now, grace))
+            delay = self._read_seconds_until_ready(now, grace)
+            self._changed.clear()
+            if delay is None:
+                await self._changed.wait()
+                continue
+            try:
+                await asyncio.wait_for(self._changed.wait(), timeout=delay)
+            except TimeoutError:
+                pass
 
-    def _read_seconds_until_ready(self, now: float, grace: float) -> float:
-        """Seconds until the first entry `deliverable` could take leaves its grace.
+    def _read_seconds_until_ready(self, now: float, grace: float) -> float | None:
+        """Seconds until the first entry `deliverable` could take leaves its grace,
+        or ``None`` when blocked by a non-editable barrier (e.g. ``/exec``).
 
-        The scan stops where `deliverable` stops, at an `/exec` job: a message
-        behind one cannot go however long it has waited, and counting it would
-        give a deadline already past, so the wait would spin at its floor. An
-        entry being edited, or a queue with nothing left to count, has no end
-        the queue can see, so the wait looks again after a short pause.
+        The scan stops where `deliverable` stops, at an `/exec` job: nothing
+        before it can become ready with time alone, so returning ``None`` lets
+        the waiter block on queue mutation instead of polling. An entry being
+        edited has no end the queue can observe directly, so the wait re-checks
+        after `_EDIT_RECHECK_SECONDS`.
         """
+        has_editable = False
+        has_edited = False
         waits: list[float] = []
         for entry in self._queue:
             if not entry.is_editable:
                 break
-            if not entry.is_being_edited:
+            has_editable = True
+            if entry.is_being_edited:
+                has_edited = True
+            else:
                 waits.append(entry.queued_at + grace - now)
-        return max(min(waits, default=_EDIT_RECHECK_SECONDS), _MIN_RECHECK_SECONDS)
+        if not has_editable:
+            return None
+        if not waits:
+            return _EDIT_RECHECK_SECONDS
+        delay = min(waits)
+        if has_edited:
+            delay = min(delay, _EDIT_RECHECK_SECONDS)
+        return max(delay, _MIN_RECHECK_SECONDS)
 
     def peek_latest(self) -> "QueuedMessage | None":
         """The newest not-yet-started entry, or None."""
@@ -334,6 +358,7 @@ class MessageQueue(asyncio.Queue):
         self._queue.remove(entry)
         if not self._queue:
             self._has_items.clear()
+        self._changed.set()
         self._unfinished_tasks -= 1
         if self._unfinished_tasks == 0:
             self._finished.set()
@@ -353,11 +378,13 @@ class MessageQueue(asyncio.Queue):
     def _put(self, item: QueuedMessage) -> None:
         super()._put(item)
         self._has_items.set()
+        self._changed.set()
 
     def _get(self) -> QueuedMessage:
         item = super()._get()
         if not self._queue:
             self._has_items.clear()
+        self._changed.set()
         return item
 
     def _get_paste_settle_delay(self, entry: QueuedMessage) -> float:

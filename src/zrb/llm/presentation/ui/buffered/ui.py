@@ -107,12 +107,13 @@ class BufferedUI(UIStateDefaultsMixin, AnyUI, AnyUIDisplay):
         return self._wrapped
 
     async def wait_for_queued_message(self) -> None:
-        """Return when the parent session has a message; see `AnyUIInput`.
+        """Keep waiting: a buffer has no queue of its own to deliver into a sub-agent.
 
-        A sub-agent runs inside the parent's turn, so the words that should end
-        a blocked wait are the parent session's, not the buffer's.
+        `deliver_queued_messages_early()` is a no-op on `BufferedUI`, so waking
+        on the parent session's queue would end a sub-agent's wait with no
+        message delivered and spin-loop on retry.
         """
-        await self._wrapped.input.wait_for_queued_message()
+        await asyncio.Event().wait()
 
     def has_queued_message(self) -> bool:
         """Whether the parent session's words are waiting to be read."""

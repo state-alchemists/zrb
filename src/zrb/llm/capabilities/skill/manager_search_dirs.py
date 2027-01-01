@@ -1,5 +1,6 @@
 """The directories a `SkillManager` scans by default, in priority order."""
 
+import os
 from pathlib import Path
 
 from zrb.config.config import CFG
@@ -28,9 +29,12 @@ def get_default_skill_search_dirs(root_dir: str | Path) -> list[str | Path]:
     6. Extra direct skill directories
     7. The root directory itself
 
-    A directory two tiers both reach is listed once, where it was first added:
-    the project walk passes through home on its way up, and a second home entry
-    there would let home override the project's own skills.
+    A directory two tiers both reach is deduplicated by canonical path
+    (resolving symlinks and relative segments) keeping the last — highest
+    priority — occurrence so explicit tiers (``LLM_PLUGIN_DIRS``,
+    ``LLM_BASE_SEARCH_DIRS``, ``LLM_EXTRA_SKILL_DIRS``, ``root_dir``) win over
+    lower tiers while a home directory passed during project traversal still
+    lands ahead of the project itself.
     """
     search_dirs: list[str | Path] = []
     search_dirs.extend(_get_builtin_dirs())
@@ -40,7 +44,24 @@ def get_default_skill_search_dirs(root_dir: str | Path) -> list[str | Path]:
     search_dirs.extend(_get_base_dirs())
     search_dirs.extend(_get_extra_dirs())
     search_dirs.append(Path(root_dir))
-    return list(dict.fromkeys(search_dirs))
+    return _dedupe_keep_last(search_dirs)
+
+
+def _canonical_path(path: str | Path) -> Path:
+    try:
+        return Path(path).resolve()
+    except OSError:
+        return Path(os.path.abspath(path))
+
+
+def _dedupe_keep_last(paths: list[str | Path]) -> list[str | Path]:
+    """Deduplicate *paths* by canonical path, keeping each directory's last slot."""
+    deduped: dict[Path, str | Path] = {}
+    for path in paths:
+        key = _canonical_path(path)
+        deduped.pop(key, None)
+        deduped[key] = path
+    return list(deduped.values())
 
 
 def _get_builtin_dirs() -> list[Path]:

@@ -275,3 +275,51 @@ def test_a_side_effect_after_a_replacing_extension_returns_the_replacement():
     assert output == "REPLACEMENT ANSWER"
     assert output != "PRE-REPLACEMENT ANSWER"
     assert history is replacement_history
+
+
+def test_a_block_continuation_with_empty_output_preserves_the_prior_answer():
+    """A delta-only continuation that settles a tool call and stops with ''
+    must keep the pre-block answer and the continuation's history."""
+    state = ExtensionState()
+    pre_history = ["round-1"]
+    continuation_history = ["round-1", "tool-call", "tool-return"]
+
+    block = apply_turn_end_extension(
+        [HookExecutionResult(success=True, decision="block", reason="mark todo")],
+        state,
+        "The parser is fixed.",
+        pre_history,
+        _noop,
+    )
+    assert block.should_continue is True
+
+    output, history = resolve_extended_return(state, "", continuation_history)
+
+    assert output == "The parser is fixed."
+    assert history is continuation_history
+
+
+def test_a_side_effect_after_an_empty_block_continuation_freezes_the_prior_answer():
+    """block -> empty continuation -> side-effect extension preserves round 1's answer."""
+    state = ExtensionState()
+    continuation_history = ["round-1", "tool-call", "tool-return"]
+
+    apply_turn_end_extension(
+        [HookExecutionResult(success=True, decision="block", reason="mark todo")],
+        state,
+        "The parser is fixed.",
+        ["round-1"],
+        _noop,
+    )
+    apply_turn_end_extension(
+        [HookExecutionResult(success=True, system_message="journal")],
+        state,
+        "",
+        continuation_history,
+        _noop,
+    )
+
+    output, history = resolve_extended_return(state, "Noted.", ["side-effect"])
+
+    assert output == "The parser is fixed."
+    assert history is continuation_history

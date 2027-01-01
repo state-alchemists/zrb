@@ -191,6 +191,11 @@ def test_a_user_prompt_equal_to_the_marker_stays_genuine():
     assert [part.content for part in without_synthetic_parts([message])[0].parts] == [
         OPENING_MARKER
     ]
+    # A second pass must still keep the user's literal prompt (consumed marker
+    # provenance was removed on pass 1).
+    once = without_synthetic_parts([message])
+    twice = without_synthetic_parts(once)
+    assert [part.content for part in twice[0].parts] == [OPENING_MARKER]
 
 
 def test_removing_a_synthetic_part_forgets_it():
