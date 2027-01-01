@@ -16,6 +16,8 @@ from zrb.llm.contracts.memory.model import (
     digest_body,
     injection_reason,
 )
+from zrb.llm.contracts.memory.schedule import is_expired, parse_iso_date
+from zrb.llm.contracts.memory.scope import is_scope_inherited, resolve_active_scope
 
 if TYPE_CHECKING:
     from zrb.llm.capabilities.hook.contracts.interface import HookContext
@@ -59,7 +61,11 @@ def create_reviewer_note(context: "HookContext") -> str:
     belongs to, and the debts a turn can close. A replayed batch adds a third
     first: which conversation the turns came from.
     """
-    parts = (_conversation_note(context), _day_note(context), _open_loops_note())
+    parts = (
+        _conversation_note(context),
+        _day_note(context),
+        _open_loops_note(active_scope=resolve_active_scope(context.cwd)),
+    )
     return "\n\n".join(part for part in parts if part)
 
 
@@ -127,27 +133,32 @@ def _day_note(context: "HookContext") -> str:
     return f"{head}\n\n{_describe_full_day(day, entry.body, at)}"
 
 
-def _open_loops_note() -> str:
-    """The loops still open, newest first, and the one rule for closing one.
+def _open_loops_note(active_scope: str | None = None) -> str:
+    """The loops still open in *active_scope*, newest first, and the rule for closing one.
 
     The prompt says a loop closes on the turn's own evidence, but the reviewer
     has no reason to suspect a loop is owed: a thread finished across three
     turns is read by three turns and closed by none. This is the list that makes
-    that rule a decision.
+    that rule a decision. Unrelated scopes and expired (`until`) loops are
+    excluded so the reviewer only sees live debts that apply here.
     """
+    # The turn's day inside a review (`store.as_of`): a loop's age and expiry are
+    # evaluated against when the turns ran, not when a replay reads them.
+    today = store.today()
+    today_date = parse_iso_date(today)
+    scope = resolve_active_scope() if active_scope is None else active_scope
     loops = sorted(
         (
             fact
             for fact in store.load_facts(include_bodies=False)
             if fact.kind == KIND_LOOP
+            and is_scope_inherited(fact.scope, scope)
+            and not (today_date is not None and is_expired(fact.until, today_date))
         ),
         key=lambda fact: (fact.updated, fact.id),
         reverse=True,
     )
     named = _select_loops_to_name(loops)
-    # The turn's day inside a review (`store.as_of`): a loop's age is counted
-    # to when the turns ran, not to when a replay reads them.
-    today = store.today()
     lines = [line for line in (render.core_line(fact, today) for fact in named) if line]
     if not lines:
         return ""
