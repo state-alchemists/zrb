@@ -30,6 +30,33 @@ from datetime import datetime
 FENCE = "---"
 
 
+from zrb.llm.contracts.memory.body_check import (  # noqa: F401 -- re-exported
+    append_past_compaction,
+    body_error,
+    body_limit,
+    body_overflow,
+    compact_at,
+    digest_body,
+    first_hour,
+    rewrite_not_compacted,
+    rewrite_starts_later,
+)
+from zrb.llm.contracts.memory.channel_guard import (  # noqa: F401 -- re-exported
+    injection_reason,
+)
+from zrb.llm.contracts.memory.cue_check import (  # noqa: F401 -- re-exported
+    cue_error,
+    detect_declared_item_count,
+    normalize_names,
+)
+from zrb.llm.contracts.memory.period_id import (  # noqa: F401 -- re-exported
+    date_error,
+    is_date_shaped,
+    iso_week,
+    week_error,
+    week_span,
+    year_error,
+)
 from zrb.llm.contracts.memory.schedule import (  # noqa: F401 -- re-exported
     is_expired,
     is_when_matching,
@@ -47,6 +74,14 @@ from zrb.llm.contracts.memory.scope import (  # noqa: F401 -- re-exported
     scope_error,
 )
 from zrb.llm.contracts.memory.validation import (  # noqa: F401 -- re-exported
+    claim_error,
+    cut_claim,
+    evidence_error,
+    handover_error,
+    id_error,
+    reason_error,
+)
+from zrb.llm.contracts.memory.vocabulary import (  # noqa: F401 -- re-exported
     BODY_APPEND,
     BODY_MODES,
     BODY_REPLACE,
@@ -70,31 +105,6 @@ from zrb.llm.contracts.memory.validation import (  # noqa: F401 -- re-exported
     REASONS,
     STATUS_ACTIVE,
     STATUS_RETIRED,
-    append_past_compaction,
-    body_error,
-    body_limit,
-    body_overflow,
-    claim_error,
-    compact_at,
-    cue_error,
-    cut_claim,
-    date_error,
-    detect_declared_item_count,
-    digest_body,
-    evidence_error,
-    first_hour,
-    handover_error,
-    id_error,
-    injection_reason,
-    is_date_shaped,
-    iso_week,
-    normalize_names,
-    reason_error,
-    rewrite_not_compacted,
-    rewrite_starts_later,
-    week_error,
-    week_span,
-    year_error,
 )
 
 # Field order in the file is fixed: a diff stays readable when a claim is revised.
