@@ -305,9 +305,9 @@ def shell_containment_change_line(
     """The containment correction this turn's live context should carry, or None.
 
     The system prompt states the conversation's pinned Turn-1 verdict and stays
-    byte-identical to keep the prefix cache. A launch can still change what is
-    true, so the change is reported here — once — instead of rewriting the prompt
-    and dropping the cache.
+    byte-identical to keep the prefix cache. A probe, a launch, or the mechanism
+    leaving the machine can still change what is true, so the change is reported
+    here — once — instead of rewriting the prompt and dropping the cache.
     """
     if not session_key:
         return None
@@ -340,21 +340,24 @@ def forget_shell_containment_changes() -> None:
 
 
 def _render_containment_change(current: str) -> str:
+    # No line may claim what brought the state here: the change can come from a
+    # probe, an approved launch, or the mechanism appearing or leaving the
+    # machine. Only the state itself is known.
     if current == "contained":
         return (
-            "- Sandbox: a shell launch has since proven the wrap — commands now "
-            "run contained. The system prompt still describes the Turn-1 state, "
-            "which was unproven when this conversation started."
+            "- Sandbox: the wrap now works here — shell commands run contained. The "
+            "system prompt still describes the Turn-1 state, which was unproven when "
+            "this conversation started."
         )
     if current == "uncontained":
         return (
-            "- Sandbox: a launch since the prompt was written could not start the "
-            "wrap — shell commands now run directly on this machine, outside the "
-            "file boundary."
+            "- Sandbox: the wrap is no longer available on this machine — shell "
+            "commands now run directly, outside the file boundary. The system prompt "
+            "still describes the Turn-1 state."
         )
     return (
-        "- Sandbox: the wrap is present and still unproven — no shell launch has "
-        "run it yet, so treat a shell command as reaching the machine directly."
+        "- Sandbox: the wrap is present and still unproven — nothing has shown it "
+        "works here, so treat a shell command as reaching the machine directly."
     )
 
 
