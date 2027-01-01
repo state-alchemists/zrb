@@ -5,7 +5,7 @@ Composed into `BaseTask` as `self._base_context`.
 
 import os
 from collections.abc import Sequence
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TypeVar, cast
 
 from zrb.context.any_context import AnyContext
 from zrb.context.any_shared_context import AnySharedContext
@@ -17,6 +17,8 @@ from zrb.util.string.conversion import to_snake_case
 
 if TYPE_CHECKING:
     from zrb.task.base.base_task import BaseTask
+
+_Item = TypeVar("_Item")
 
 
 class BaseTaskContext:
@@ -109,22 +111,36 @@ class BaseTaskContext:
         return inputs
 
 
+def ensure_env_list(envs: Sequence[AnyEnv | None] | AnyEnv | None) -> list[AnyEnv]:
+    """Normalize an env, a sequence of envs or None into a list, dropping None."""
+    return _ensure_list(envs, AnyEnv)
+
+
+def ensure_input_list(
+    inputs: Sequence[AnyInput | None] | AnyInput | None,
+) -> list[AnyInput]:
+    """Normalize an input, a sequence of inputs or None into a list, dropping None."""
+    return _ensure_list(inputs, AnyInput)
+
+
+def _ensure_list(
+    items: Sequence[_Item | None] | _Item | None, item_type: type[_Item]
+) -> list[_Item]:
+    if items is None:
+        return []
+    if isinstance(items, item_type):
+        return [items]
+    sequence = cast("Sequence[_Item | None]", items)
+    return [item for item in sequence if item is not None]
+
+
 def _combine_inputs(
     existing_inputs: list[AnyInput],
     new_inputs: Sequence[AnyInput | None] | AnyInput | None,
 ):
     """Append new inputs to `existing_inputs` in place, skipping duplicate names."""
     input_names = {task_input.name for task_input in existing_inputs}
-    if isinstance(new_inputs, AnyInput):
-        new_inputs_list = [new_inputs]
-    elif new_inputs is None:
-        new_inputs_list = []
-    else:
-        new_inputs_list = new_inputs
-
-    for task_input in new_inputs_list:
-        if task_input is None:
-            continue
+    for task_input in ensure_input_list(new_inputs):
         if task_input.name not in input_names:
             existing_inputs.append(task_input)
             input_names.add(task_input.name)
@@ -135,14 +151,7 @@ def _combine_envs(
     new_envs: Sequence[AnyEnv | None] | AnyEnv | None,
 ):
     """Append new envs to `existing_envs` in place."""
-    if isinstance(new_envs, AnyEnv):
-        existing_envs.append(new_envs)
-    elif new_envs is None:
-        pass
-    else:
-        for env in new_envs:
-            if env is not None:
-                existing_envs.append(env)
+    existing_envs.extend(ensure_env_list(new_envs))
 
 
 def _upstream_closure(task: "AnyTask") -> list["AnyTask"]:
