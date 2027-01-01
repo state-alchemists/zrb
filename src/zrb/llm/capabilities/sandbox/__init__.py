@@ -25,6 +25,7 @@ from zrb.llm.capabilities.sandbox.os_sandbox import (
     pinned_shell_containment,
     probe_shell_sandbox,
     resolve_session_containment_state,
+    shell_containment_change_line,
     shell_containment_state,
     shell_sandbox_available,
 )
@@ -72,6 +73,7 @@ __all__ = [
     "pinned_shell_containment",
     "probe_shell_sandbox",
     "resolve_session_containment_state",
+    "shell_containment_change_line",
     "shell_containment_state",
     "shell_sandbox_available",
     "current_sandbox_policy",

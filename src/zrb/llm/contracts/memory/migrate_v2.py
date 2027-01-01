@@ -11,18 +11,23 @@ Invariants:
   ``journal/sessions/`` -> ``journal/sessions/`` (preserving pending receipts),
   and archives ``log/`` -> ``journal/archive/<YYYY-MM-DD>-v1-log.md``
   (permanent, excluded from receipt and log retention pruning).
-- Writes ``.version-v2`` in ``LLM_NOTES_DIR`` only after a clean pass with zero
-  skipped files, leaving ``.version`` untouched for v1 installs.
+- Writes ``.version-v2`` in ``LLM_NOTES_DIR`` after the pass finishes, leaving
+  ``.version`` untouched for v1 installs. A file this pass could not read does not
+  withhold the marker: its name goes into ``.state/migration-skips.json`` so a
+  later ``zrb memory migrate`` can name it, instead of re-walking the whole v1
+  store on every start and every locked write.
 """
 
 from __future__ import annotations
 
+import json
 import os
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from zrb.config.config import CFG
 from zrb.llm.contracts.memory import paths, store
+from zrb.util.owner_only import makedirs_owner_only, write_text_owner_only
 from zrb.llm.contracts.memory.model import (
     GLOBAL_SCOPE,
     KIND_FACT,
@@ -95,9 +100,42 @@ def _migrate_v1_to_v2_locked(
         f"{report.loops_migrated} loops, {report.days_migrated} days, "
         f"{report.weeks_migrated} weeks)"
     )
-    if _is_default_v2_layout(src) and not report.skipped_files:
+    if _is_default_v2_layout(src):
+        _record_skipped_files(report)
         paths.mark_v2_converted()
     return report
+
+
+_SKIP_LEDGER_FILENAME = "migration-skips.json"
+
+
+def _skip_ledger_path() -> str:
+    return os.path.join(paths.memory_dir(), paths.STATE_DIR, _SKIP_LEDGER_FILENAME)
+
+
+def _record_skipped_files(report: V2MigrationReport) -> None:
+    """Keep the names of the v1 files this pass could not read, for a later retry.
+
+    The marker is evidence the conversion ran, not that every file parsed. One
+    unreadable file must not withhold it: that re-walks the whole v1 store on
+    every start and every locked write, and the claim stays out of the store
+    either way. Keeping the names means ``zrb memory migrate`` can still say what
+    it could not read.
+    """
+    path = _skip_ledger_path()
+    try:
+        if not report.skipped_files:
+            if os.path.exists(path):
+                os.remove(path)
+            return
+        makedirs_owner_only(os.path.dirname(path))
+        write_text_owner_only(
+            path,
+            json.dumps({"skipped": sorted(report.skipped_files)}, indent=2) + "\n",
+        )
+    except OSError:
+        # The ledger is a convenience; the marker is written either way.
+        pass
 
 
 def _is_default_v2_layout(src: str) -> bool:
@@ -124,9 +162,10 @@ def convert_v1_if_needed_locked() -> None:
     report = _migrate_v1_to_v2_locked(paths.v1_memory_dir(), dry_run=False)
     if report.skipped_files:
         CFG.LOGGER.warning(
-            "Memory v2 migration skipped %d unreadable v1 file(s); leaving "
-            "`.version-v2` unset so the next startup retries.",
+            "Memory v2 migration could not read %d v1 file(s); their names are "
+            "kept in %s. Fix them and run `zrb memory migrate` to import them.",
             len(report.skipped_files),
+            _skip_ledger_path(),
         )
 
 

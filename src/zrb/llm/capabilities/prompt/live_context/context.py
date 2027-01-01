@@ -32,6 +32,8 @@ from zrb.llm.capabilities.prompt.memory_context import (
     render_memory_block,
     render_memory_delta,
 )
+from zrb.llm.capabilities.sandbox.os_sandbox import shell_containment_change_line
+from zrb.llm.capabilities.sandbox.state import get_effective_sandbox_policy
 from zrb.llm.contracts.shared.ambient_state import (
     get_active_worktree,
     get_current_working_dir,
@@ -296,8 +298,22 @@ def _render_parts(
     if todos_data:
         parts.extend(_format_todo_lines_safely(todos_data))
     parts.extend(render_background_process_lines())
+    parts.extend(_sandbox_change_lines(session_name))
     parts.extend(memory_lines)
     return "\n".join(parts)
+
+
+def _sandbox_change_lines(session_name: str) -> list[str]:
+    """The one line a containment change earns, or nothing when it has not changed.
+
+    The system prompt keeps the conversation's pinned Turn-1 verdict, so this is
+    where a launch that proved or disproved the wrap is reported without
+    invalidating the cached prompt prefix.
+    """
+    if not session_name:
+        return []
+    line = shell_containment_change_line(session_name, get_effective_sandbox_policy())
+    return [line] if line else []
 
 
 def _render_worktree_and_input_lines() -> list[str]:

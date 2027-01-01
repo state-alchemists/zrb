@@ -161,7 +161,9 @@ def create_week_note_hook() -> "HookCallable":
         # Run week and year summaries concurrently with independent timeout
         # budgets so a slow week summary on New Year's week never starves the
         # year note (and vice versa).
-        await asyncio.gather(_run_week_note(), _run_year_note())
+        await asyncio.gather(
+            _run_week_note(), _run_year_note(), return_exceptions=True
+        )
         return HookResult()
 
     return week_note
@@ -188,7 +190,7 @@ async def _run_year_note() -> None:
     if year_req is None:
         return
     year, material = year_req
-    timeout = CFG.LLM_HOOK_MEMORY_WEEK_TIMEOUT
+    timeout = CFG.LLM_HOOK_MEMORY_YEAR_TIMEOUT
     try:
         async with asyncio.timeout(timeout if timeout and timeout > 0 else None):
             claim = await _ask_year_model(material)

@@ -166,9 +166,15 @@ def watch_sdk_retries(print_fn: Callable[..., object]) -> Iterator[None]:
     leases = _get_leases()
     for lease in leases:
         lease.acquire()
+    token = _current_watch.set(_RetryWatch(print_fn))
     try:
-        with scoped(_current_watch, _RetryWatch(print_fn)):
-            yield
+        yield
     finally:
+        try:
+            _current_watch.reset(token)
+        except (ValueError, RuntimeError):
+            # A generator resumed or closed in another context cannot reset a
+            # token this one set; clearing this context's watch is enough.
+            _current_watch.set(None)
         for lease in leases:
             lease.release()

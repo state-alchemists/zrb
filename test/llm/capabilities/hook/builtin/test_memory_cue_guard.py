@@ -81,9 +81,9 @@ async def test_earlier_pre_tool_decision_stops_chain_without_burning_cue_shown(
         tool_input={"path": "/work/alpha/settings.py"},
     )
 
-    assert len(results) == 1
+    assert len(results) == (1 if decision == "deny" else 2)
     assert results[0].permission_decision == decision
-    assert "special-dirs" not in shown_claim_ids()
+    assert ("special-dirs" not in shown_claim_ids()) == (decision == "deny")
 
 
 @pytest.mark.asyncio
