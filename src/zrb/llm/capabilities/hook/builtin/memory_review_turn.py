@@ -8,24 +8,13 @@ nothing at all from a tool's return: the store is read back into a prompt.
 
 from __future__ import annotations
 
-import re
 from collections.abc import Mapping, Sequence
 
 from zrb.llm.capabilities.hook.builtin.memory_review_queue import PendingTurn
 from zrb.llm.contracts.memory.receipt import TurnSection, clock, first_line
 from zrb.llm.contracts.shared.input_source import INPUT_CHANNEL_KEY, is_user_request
 from zrb.llm.contracts.util.live_context_block import split_live_context
-
-# A sensing plugin's nudge carries this explicit marker; unlike `[SYSTEM ...]`,
-# it never collides with something a person would type.
-_NUDGE_NOTE_RE = re.compile(r"\s*\[[^\]\n]*not typed by the user[^\]\n]*\]")
-
-# Matches `finish_nudge_request._SYSTEM_NOTE_RE`. Used only to prefer a typed
-# part when one sits beside a note in the same request, never to discard a
-# user's sole prompt.
-_SYSTEM_NOTE_RE = re.compile(
-    r"\s*(?:\[SYSTEM[\] ]|\[[^\]\n]*not typed by the user[^\]\n]*\])"
-)
+from zrb.llm.contracts.util.system_note import is_nudge_note, is_system_note
 
 
 def distill_turn(
@@ -187,10 +176,10 @@ def _user_prompt_in_message(message: object, *, allow_nudge: bool) -> str:
     ]
     if not texts:
         return ""
-    typed = [text for text in texts if not _SYSTEM_NOTE_RE.match(text)]
+    typed = [text for text in texts if not is_system_note(text)]
     if typed:
         return typed[-1]
     if allow_nudge:
         return texts[0]
-    non_nudge = [text for text in texts if not _NUDGE_NOTE_RE.match(text)]
+    non_nudge = [text for text in texts if not is_nudge_note(text)]
     return non_nudge[0] if non_nudge else ""
