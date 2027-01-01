@@ -143,13 +143,18 @@ def _poll_until_child_exits(
     pending: memoryview,
 ) -> None:
     while sel.get_map():
+        # Sampled before the select: once the child is gone, everything it wrote
+        # is already in the pipes, so a select that finds nothing means nothing
+        # is left. Sampled after, a child that writes and exits between the two
+        # would leave its output unread.
+        exited = has_exited(process)
         events = sel.select(timeout=_HOOK_DRAIN_INTERVAL)
         for key, _ in events:
             if process.stdin is not None and key.fileobj is process.stdin:
                 pending = _write_stdin(sel, process.stdin, pending)
             else:
                 _read_pipe(sel, key, collected[key.fd])
-        if not has_exited(process):
+        if not exited:
             continue
         if process.stdin is not None:
             _unregister(sel, process.stdin)

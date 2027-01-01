@@ -173,6 +173,44 @@ def test_read_hook_output_does_not_drop_a_child_that_exits_in_the_first_poll():
     os.name != "posix",
     reason="the close-error guard is in the selector loop; Windows uses communicate",
 )
+class _ProcThatWritesAsItExits:
+    """A child that writes and exits just after a select found nothing to read.
+
+    Its stdout stays open, as when a backgrounded descendant holds the pipe, so
+    no EOF arrives: the output is only ever seen by reading what is buffered.
+    """
+
+    def __init__(self):
+        stdout_r, self.stdout_w = os.pipe()
+        stderr_r, self.stderr_w = os.pipe()
+        self.stdout = _FakePipe(stdout_r)
+        self.stderr = _FakePipe(stderr_r)
+        self.stdin = None
+        self.returncode = 0
+        self._has_written = False
+
+    def poll(self):
+        if not self._has_written:
+            self._has_written = True
+            os.write(self.stdout_w, b"late-context")
+        return self.returncode
+
+    def wait(self):
+        return self.returncode
+
+
+def test_read_hook_output_keeps_output_written_as_the_child_exits():
+    "Output buffered when the child exits is read, even with no EOF to wait for."
+    process = _ProcThatWritesAsItExits()
+    try:
+        stdout, _ = read_hook_output(process, b"")
+    finally:
+        os.close(process.stdout_w)
+        os.close(process.stderr_w)
+
+    assert stdout == b"late-context"
+
+
 def test_read_hook_output_survives_a_pipe_that_fails_to_close():
     "A close() that raises must not escape."
     process = _FakeProc(
