@@ -49,7 +49,7 @@ from zrb.llm.capabilities.hook.contracts.types import (
 from zrb.llm.capabilities.sandbox.policy import resolved_workspace_roots
 from zrb.llm.capabilities.sandbox.state import get_effective_sandbox_policy
 from zrb.llm.contracts.config.model_resolver import resolve_configured_small_model
-from zrb.llm.contracts.memory import store
+from zrb.llm.contracts.memory import retention, store
 from zrb.llm.contracts.memory.model import injection_reason
 from zrb.llm.contracts.memory.receipt import redact_secrets
 from zrb.llm.contracts.memory.scope import resolve_active_scope
@@ -433,7 +433,7 @@ def _write_log_line(context: "HookContext", text: str) -> None:
                 tags=_format_log_tags(context),
                 scope=resolve_active_scope(context.cwd),
             )
-            store.prune_logs()
+            retention.prune_logs()
             # Inside the lock, like the memory tools' commits: `git_commit`
             # stages every managed path, so a commit outside it can sweep up a
             # writer's half-finished change or lose the race for `.git/index.lock`.

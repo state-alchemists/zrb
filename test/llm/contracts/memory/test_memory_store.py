@@ -15,7 +15,7 @@ from zrb.llm.capabilities.hook.builtin.memory_reviewer import _append_event_line
 from zrb.llm.capabilities.hook.contracts.interface import HookContext
 from zrb.llm.capabilities.hook.contracts.types import HookEvent
 from zrb.llm.capabilities.tool.memory import forget, remember
-from zrb.llm.contracts.memory import paths, render, search, store
+from zrb.llm.contracts.memory import paths, render, retention, search, store
 from zrb.llm.contracts.memory.model import Diary, Fact, WeekNote
 from zrb.util.file_lock import FileLockTimeout
 from zrb.util.owner_only import DIR_MODE, FILE_MODE
@@ -142,7 +142,7 @@ def test_pruning_is_off_by_default(store_dir, monkeypatch):
     monkeypatch.setattr(CFG, "LLM_MEMORY_LOG_RETENTION_DAYS", 0, raising=False)
     old = (date.today() - timedelta(days=400)).isoformat()
     store.append_log("Ancient", day=old)
-    assert store.prune_logs() == []
+    assert retention.prune_logs() == []
     assert store.log_lines(old)
 
 
@@ -151,7 +151,7 @@ def test_pruning_drops_a_log_day_past_the_retention(store_dir, monkeypatch):
     store.append_log("Ancient", day=old)
     store.append_log("Recent")
     monkeypatch.setattr(CFG, "LLM_MEMORY_LOG_RETENTION_DAYS", 90, raising=False)
-    removed = store.prune_logs()
+    removed = retention.prune_logs()
     assert removed == [f"{old}.md"]
     assert store.log_lines(old) == []
     assert store.log_lines(store.today())
@@ -161,7 +161,7 @@ def test_pruning_keeps_everything_when_retention_is_zero(store_dir, monkeypatch)
     old = (date.today() - timedelta(days=400)).isoformat()
     store.append_log("Ancient", day=old)
     monkeypatch.setattr(CFG, "LLM_MEMORY_LOG_RETENTION_DAYS", 0, raising=False)
-    assert store.prune_logs() == []
+    assert retention.prune_logs() == []
     assert store.log_lines(old)
 
 
