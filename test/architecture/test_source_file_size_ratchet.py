@@ -25,17 +25,11 @@ MAX_SOURCE_FILE_LINES = 600
 
 OVERSIZED = {
     # A facade: its length is public surface, held by test_facade_size_budget.py.
-    "llm/presentation/ui/base/ui.py": 848,
-    "llm/capabilities/hook/builtin/memory_review_batch.py": 770,
-    "llm/contracts/memory/validation.py": 766,
+    "llm/presentation/ui/base/ui.py": 845,
     # A facade: its length is public surface, held by test_facade_size_budget.py.
     "llm/presentation/ui/default/ui.py": 696,
     # A table of CFG settings, mostly user-facing docs, with no logic to move.
     "config/mixins/llm/dictation.py": 669,
-    "llm/capabilities/prompt/memory_context.py": 637,
-    "llm/contracts/shared/request_snapshot.py": 633,
-    "llm/contracts/memory/search.py": 631,
-    "llm/contracts/util/stream_response.py": 612,
 }
 
 
