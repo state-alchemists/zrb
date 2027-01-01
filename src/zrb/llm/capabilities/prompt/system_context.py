@@ -14,9 +14,6 @@ from typing import Any
 
 from zrb.context.any_context import AnyContext
 from zrb.llm.capabilities.prompt.live_context.context import LIVE_CONTEXT_ANCHOR
-from zrb.llm.capabilities.sandbox.os_sandbox import shell_containment_state
-from zrb.llm.capabilities.sandbox.policy import resolved_writable_roots
-from zrb.llm.capabilities.sandbox.state import get_effective_sandbox_policy
 
 _DEFAULT_TOOLS: list[tuple[str, str]] = [
     ("docker", "Docker"),
@@ -119,9 +116,6 @@ def _render_context_lines(model: object) -> list[str]:
     python_line = _format_python_line(cwd)
     if python_line:
         lines.append(python_line)
-    sandbox_line = _format_sandbox_line()
-    if sandbox_line:
-        lines.append(sandbox_line)
     model_line = _format_model_line(model)
     if model_line:
         lines.append(model_line)
@@ -262,38 +256,6 @@ def _read_venv_version(config_path: str) -> str | None:
         return version
     match = _VERSION_PATTERN.search(config.get("home", ""))
     return match.group(0) if match else None
-
-
-def _format_sandbox_line() -> str | None:
-    """State what is contained, and what is not, whenever something is not.
-
-    Silence is kept for one state only — the fully contained one. A "you are
-    sandboxed" line would invite the model to relax its confirm-before-destructive
-    rule, so the partially contained state says which tools are held and which
-    still reach the machine directly, and the off state says nothing is held.
-    """
-    policy = get_effective_sandbox_policy()
-    if not policy.enabled:
-        return (
-            "- Sandbox: none — file writes and shell commands take effect on this "
-            "machine directly and are not contained."
-        )
-    state = shell_containment_state(policy)
-    if state == "contained":
-        return None
-    roots = ", ".join(resolved_writable_roots(policy))
-    if state == "unverified":
-        return (
-            "- Sandbox: files contained, shell commands unproven — Write, Edit, RM "
-            f"and MV may only touch {roots}. No shell command has run under the "
-            "wrap on this machine yet, so treat a shell command as reaching the "
-            "machine directly until a shell launch verifies the wrap."
-        )
-    return (
-        "- Sandbox: files contained, shell commands not — Write, Edit, RM and MV "
-        f"may only touch {roots}. Shell runs commands directly on this machine, "
-        "outside that boundary."
-    )
 
 
 def _format_model_line(model: "Any") -> str | None:

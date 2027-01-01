@@ -15,9 +15,6 @@ import stat
 import subprocess
 import threading
 from collections import OrderedDict
-from collections.abc import Iterator
-from contextlib import contextmanager
-from contextvars import ContextVar
 
 from zrb.config.config import CFG
 from zrb.llm.capabilities.permission.observability import record_policy_decision
@@ -26,7 +23,6 @@ from zrb.llm.capabilities.sandbox.policy import SandboxPolicy
 from zrb.llm.capabilities.sandbox.seatbelt import create_sbpl
 from zrb.llm.contracts.shared.agent_state import get_current_agent_run_scope
 from zrb.llm.contracts.shared.ambient_state import get_current_chat_session_id
-from zrb.util.contextvar_scope import scoped
 
 ESCAPE_NOTE = "[NOTE] executed outside the sandbox (dangerously_skip_sandbox=true)"
 
@@ -35,17 +31,6 @@ ESCAPE_NOTE = "[NOTE] executed outside the sandbox (dangerously_skip_sandbox=tru
 # sessions do not evict each other while a long-running server stays bounded.
 _MAX_WARNED_SESSIONS = 64
 _WARNED_SESSIONS: OrderedDict[str, set[str]] = OrderedDict()
-_PINNED_CONTAINMENT: OrderedDict[str, tuple[bool, str]] = OrderedDict()
-# The containment state each conversation's live context has already been told
-# about, so a change is reported once rather than every turn after it.
-_REPORTED_CONTAINMENT: OrderedDict[str, str] = OrderedDict()
-
-# Per-turn pinned containment state bound around system-prompt rendering so a
-# conversation's system prompt stays byte-identical across turns (preserving
-# prompt prefix caching).
-_pinned_shell_containment: ContextVar[str | None] = ContextVar(
-    "_pinned_shell_containment", default=None
-)
 
 # Trusted system directories eligible for Turn-1 auto-probing before any tool
 # call is approved. Binaries resolved from cwd, home, temp, or arbitrary PATH
@@ -92,18 +77,10 @@ def forget_seatbelt_capability() -> None:
 
 
 def forget_sandbox_capability() -> None:
-    """Probe all OS sandbox mechanisms again and clear pinned prompt states."""
+    """Probe all OS sandbox mechanisms again, for a process whose host changed."""
     with _STATE_LOCK:
         _BWRAP_USABLE.clear()
         _SEATBELT_USABLE.clear()
-        _PINNED_CONTAINMENT.clear()
-
-
-@contextmanager
-def pinned_shell_containment(state: str | None) -> Iterator[None]:
-    """Bind a conversation's pinned containment state around prompt rendering."""
-    with scoped(_pinned_shell_containment, state):
-        yield
 
 
 class SandboxUnavailableError(Exception):
@@ -175,8 +152,8 @@ def is_shell_sandbox_available(policy: SandboxPolicy) -> bool:
 
     True unless this machine is known to have no working mechanism: a present
     ``bwrap`` that no launch has tried yet counts as available.
-    :func:`shell_containment_state` is the finer answer, and the one the prompt
-    reads.
+    :func:`shell_containment_state` is the finer answer, and the one the live
+    context reads.
     """
     return shell_containment_state(policy) != "uncontained"
 
@@ -189,19 +166,10 @@ def shell_containment_state(policy: SandboxPolicy) -> str:
     start one, and ``"unverified"`` when a mechanism is present and no probe
     or launch has tried it yet.
 
-    Reads only the pinned per-conversation state (if bound around prompt
-    rendering) or what earlier probes/launches left in :data:`_BWRAP_USABLE` /
-    :data:`_SEATBELT_USABLE`. Never executes a binary itself.
+    Reads only what earlier probes/launches left in :data:`_BWRAP_USABLE` /
+    :data:`_SEATBELT_USABLE`, and never executes a binary itself — so it is cheap
+    enough to answer on every turn, which is what the live context does.
     """
-    if not policy.enabled:
-        return "uncontained"
-    pinned = _pinned_shell_containment.get()
-    if pinned is not None:
-        return pinned
-    return _unpinned_shell_containment_state(policy)
-
-
-def _unpinned_shell_containment_state(policy: SandboxPolicy) -> str:
     if not policy.enabled:
         return "uncontained"
     system = platform.system()
@@ -277,11 +245,11 @@ def _is_dir_chain_root_locked(directory: str) -> bool:
 def probe_shell_sandbox(policy: SandboxPolicy) -> str:
     """Probe a trusted system OS sandbox binary once per process and return its state.
 
-    Safe to run asynchronously before Turn-1 prompt rendering so the system
-    prompt already reflects the verified ``"contained"`` / ``"uncontained"``
-    status on Turn 1 without breaking prompt prefix caching on Turn 2. Untrusted
-    custom ``$PATH`` binaries are never executed here and stay ``"unverified"``
-    until an approved tool launch runs them.
+    Safe to run asynchronously before a turn renders its live context, so the
+    first status line already reflects the verified ``"contained"`` /
+    ``"uncontained"`` verdict instead of ``"unverified"``. Untrusted custom
+    ``$PATH`` binaries are never executed here and stay ``"unverified"`` until an
+    approved tool launch runs them.
     """
     if not policy.enabled:
         return "uncontained"
@@ -294,111 +262,7 @@ def probe_shell_sandbox(policy: SandboxPolicy) -> str:
         binary = shutil.which("bwrap")
         if binary is not None and _is_trusted_system_binary(binary):
             is_bwrap_usable(binary)
-    return _unpinned_shell_containment_state(policy)
-
-
-def resolve_session_containment_state(session_key: str, policy: SandboxPolicy) -> str:
-    """Resolve and pin a conversation's containment state for Turn 1 and beyond.
-
-    Probes trusted system binaries on Turn 1 so Turn 1 gets the final verdict,
-    and pins that verdict for the rest of the conversation (even if a non-trusted
-    custom PATH binary later runs) so the system prompt prefix stays byte-stable.
-    An explicit toggle changing ``policy.enabled`` (e.g. ``/sandbox``) updates
-    the pinned state immediately.
-    """
-    if not policy.enabled:
-        if session_key:
-            with _STATE_LOCK:
-                _PINNED_CONTAINMENT[session_key] = (False, "uncontained")
-                _PINNED_CONTAINMENT.move_to_end(session_key)
-                while len(_PINNED_CONTAINMENT) > _MAX_WARNED_SESSIONS:
-                    _PINNED_CONTAINMENT.popitem(last=False)
-        return "uncontained"
-    if session_key:
-        with _STATE_LOCK:
-            cached = _PINNED_CONTAINMENT.get(session_key)
-            if cached is not None and cached[0] == policy.enabled:
-                _PINNED_CONTAINMENT.move_to_end(session_key)
-                return cached[1]
-    state = probe_shell_sandbox(policy)
-    if session_key:
-        with _STATE_LOCK:
-            _PINNED_CONTAINMENT[session_key] = (policy.enabled, state)
-            _PINNED_CONTAINMENT.move_to_end(session_key)
-            while len(_PINNED_CONTAINMENT) > _MAX_WARNED_SESSIONS:
-                _PINNED_CONTAINMENT.popitem(last=False)
-    return state
-
-
-def shell_containment_change_line(
-    session_key: str, policy: SandboxPolicy
-) -> str | None:
-    """The containment correction this turn's live context should carry, or None.
-
-    The system prompt states the conversation's pinned Turn-1 verdict and stays
-    byte-identical to keep the prefix cache. A probe, a launch, or the mechanism
-    leaving the machine can still change what is true, so the change is reported
-    here — once — instead of rewriting the prompt and dropping the cache.
-    """
-    if not session_key:
-        return None
-    with _STATE_LOCK:
-        pinned = _PINNED_CONTAINMENT.get(session_key)
-    if pinned is None:
-        return None
-    current = _unpinned_shell_containment_state(policy)
-    with _STATE_LOCK:
-        if current == pinned[1]:
-            _REPORTED_CONTAINMENT.pop(session_key, None)
-            return None
-        if _REPORTED_CONTAINMENT.get(session_key) == current:
-            return None
-        _REPORTED_CONTAINMENT[session_key] = current
-        _REPORTED_CONTAINMENT.move_to_end(session_key)
-        while len(_REPORTED_CONTAINMENT) > _MAX_WARNED_SESSIONS:
-            _REPORTED_CONTAINMENT.popitem(last=False)
-    return _render_containment_change(current, policy)
-
-
-def forget_shell_containment_changes() -> None:
-    """Let the next turn report a conversation's containment change again.
-
-    For a process that runs more than one scenario — the test suite does — where
-    a change reported in one test must not silence the next.
-    """
-    with _STATE_LOCK:
-        _REPORTED_CONTAINMENT.clear()
-
-
-def _render_containment_change(current: str, policy: SandboxPolicy) -> str:
-    # No line may claim what brought the state here: the change can come from a
-    # probe, an approved launch, or the mechanism appearing or leaving the
-    # machine. Only the state itself is known.
-    if current == "contained":
-        return (
-            "- Sandbox: the wrap now works here — shell commands run contained. The "
-            "system prompt still describes the Turn-1 state, which was unproven when "
-            "this conversation started."
-        )
-    if current == "uncontained":
-        # What an uncontained shell call actually does is the fallback's call, and
-        # saying it runs directly under `deny` would be a lie the model then reasons
-        # from.
-        if policy.fallback == "deny":
-            return (
-                "- Sandbox: OS-level containment is no longer available on this "
-                "machine and the fallback is 'deny' — shell commands are refused, not "
-                "run directly. The system prompt still describes the Turn-1 state."
-            )
-        return (
-            "- Sandbox: the wrap is no longer available on this machine — shell "
-            "commands now run directly, outside the file boundary. The system prompt "
-            "still describes the Turn-1 state."
-        )
-    return (
-        "- Sandbox: the wrap is present and still unproven — nothing has shown it "
-        "works here, so treat a shell command as reaching the machine directly."
-    )
+    return shell_containment_state(policy)
 
 
 def _containment_from_cache(binary: str | None, cache: dict[str, bool]) -> str:

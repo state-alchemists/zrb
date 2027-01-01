@@ -22,10 +22,7 @@ from zrb.llm.capabilities.sandbox.os_sandbox import (
     has_private_pid_namespace,
     is_seatbelt_usable,
     is_shell_sandbox_available,
-    pinned_shell_containment,
     probe_shell_sandbox,
-    resolve_session_containment_state,
-    shell_containment_change_line,
     shell_containment_state,
     shell_sandbox_available,
 )
@@ -47,6 +44,7 @@ from zrb.llm.capabilities.sandbox.state import (
     is_read_allowed_now,
     sandbox_policy,
 )
+from zrb.llm.capabilities.sandbox.status_line import sandbox_status_line
 
 __all__ = [
     "DEFAULT_DENY_READ_PATHS",
@@ -70,12 +68,10 @@ __all__ = [
     "has_private_pid_namespace",
     "is_seatbelt_usable",
     "is_shell_sandbox_available",
-    "pinned_shell_containment",
     "probe_shell_sandbox",
-    "resolve_session_containment_state",
-    "shell_containment_change_line",
     "shell_containment_state",
     "shell_sandbox_available",
+    "sandbox_status_line",
     "current_sandbox_policy",
     "get_current_sandbox_policy",
     "sandbox_policy",

@@ -32,13 +32,12 @@ from zrb.llm.capabilities.prompt.memory_context import (
     render_memory_block,
     render_memory_delta,
 )
-from zrb.llm.capabilities.sandbox.os_sandbox import shell_containment_change_line
 from zrb.llm.capabilities.sandbox.state import get_effective_sandbox_policy
+from zrb.llm.capabilities.sandbox.status_line import sandbox_status_line
 from zrb.llm.contracts.shared.ambient_state import (
     get_active_worktree,
     get_current_working_dir,
     get_input_provenance,
-    get_session_ownership_key,
     in_working_dir,
     set_active_worktree,
     set_current_tool_session,
@@ -299,28 +298,21 @@ def _render_parts(
     if todos_data:
         parts.extend(_format_todo_lines_safely(todos_data))
     parts.extend(render_background_process_lines())
-    parts.extend(_sandbox_change_lines(session_name))
+    parts.extend(_sandbox_status_lines())
     parts.extend(memory_lines)
     return "\n".join(parts)
 
 
-def _sandbox_change_lines(session_name: str) -> list[str]:
-    """The one line a containment change earns, or nothing when it has not changed.
+def _sandbox_status_lines() -> list[str]:
+    """State what the sandbox holds this turn, in every state.
 
-    The system prompt keeps the conversation's pinned Turn-1 verdict, so this is
-    where a changed verdict is reported without invalidating the cached prompt
-    prefix.
-
-    Turn 1 pins the verdict under the session's ownership key, which in web chat
-    is the chat session ID, not the display name *session_name*; the lookup has
-    to use that same key or a web chat never hears of a change.
+    A containment verdict is a probe result, so it is rendered here rather than in
+    the system prompt: there it would either go stale as the machine changes, or
+    force a rewrite that drops the cached prompt prefix. The line is written every
+    turn, including the fully contained one, because silence in a per-turn block
+    reads as no information rather than as safety.
     """
-    if not session_name:
-        return []
-    line = shell_containment_change_line(
-        get_session_ownership_key(session_name), get_effective_sandbox_policy()
-    )
-    return [line] if line else []
+    return [sandbox_status_line(get_effective_sandbox_policy())]
 
 
 def _render_worktree_and_input_lines() -> list[str]:

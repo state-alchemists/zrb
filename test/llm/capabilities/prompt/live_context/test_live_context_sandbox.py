@@ -1,8 +1,8 @@
-"""Live context reports a changed sandbox verdict under the key Turn 1 pinned it.
+"""The live context states the sandbox status every turn, in every state.
 
-Turn 1 pins the verdict under the session's ownership key. In web chat that key
-is the chat session ID, while the render is handed the display name, so a lookup
-by name finds nothing and the change is never reported.
+The status is a probe result, so it is a per-turn fact: the system prompt no
+longer carries it, and silence is not one of the states — in a per-turn block it
+reads as no information rather than as safety.
 """
 
 import pytest
@@ -13,10 +13,7 @@ from zrb.llm.capabilities.prompt.live_context.context import render_live_context
 from zrb.llm.capabilities.sandbox import SandboxPolicy
 from zrb.llm.capabilities.sandbox import os_sandbox as os_sandbox_module
 from zrb.llm.capabilities.sandbox import sandbox_policy
-from zrb.llm.contracts.shared.ambient_state import (
-    current_chat_session_id,
-    get_session_ownership_key,
-)
+from zrb.llm.capabilities.sandbox import status_line as status_line_module
 
 
 def _ctx(session: str) -> Context:
@@ -24,33 +21,74 @@ def _ctx(session: str) -> Context:
     return Context(shared_ctx, "test", 0, "")
 
 
+def _render(policy: SandboxPolicy) -> str:
+    with sandbox_policy(policy):
+        return render_live_context(_ctx("sandbox-status"))
+
+
 @pytest.mark.skipif(
     os_sandbox_module.platform.system() == "Windows",
-    reason="no POSIX sandbox to pin",
+    reason="no POSIX mechanism to state",
 )
-def test_a_web_chat_hears_of_a_containment_change(monkeypatch, tmp_path):
-    """Pinned under the chat session ID, reported while rendering by display name."""
+def test_a_contained_shell_is_stated_rather_than_left_silent(monkeypatch):
+    monkeypatch.setattr(
+        status_line_module, "shell_containment_state", lambda policy: "contained"
+    )
+
+    line = _render(SandboxPolicy(enabled=True))
+
+    assert "files contained" in line
+    assert "shell commands run inside the same boundary" in line
+
+
+@pytest.mark.skipif(
+    os_sandbox_module.platform.system() == "Windows",
+    reason="no POSIX mechanism to state",
+)
+def test_an_unproven_wrap_is_stated_as_unproven(monkeypatch):
+    monkeypatch.setattr(
+        status_line_module, "shell_containment_state", lambda policy: "unverified"
+    )
+
+    line = _render(SandboxPolicy(enabled=True))
+
+    assert "shell commands unproven" in line
+    assert "treat a shell command as reaching it directly" in line
+
+
+def test_a_deny_fallback_is_stated_as_a_refusal(monkeypatch):
     monkeypatch.setattr(os_sandbox_module.platform, "system", lambda: "Linux")
-    os_sandbox_module.forget_shell_containment_changes()
-    untrusted = tmp_path / "bwrap"
-    untrusted.write_text("")
-    monkeypatch.setattr(os_sandbox_module.shutil, "which", lambda name: str(untrusted))
+    monkeypatch.setattr(os_sandbox_module.shutil, "which", lambda name: None)
+
+    line = _render(SandboxPolicy(enabled=True, fallback="deny"))
+
+    assert "shell commands refused" in line
+    assert "Shell runs commands directly" not in line
+
+
+def test_an_uncontained_shell_is_stated_as_reaching_the_machine(monkeypatch):
+    monkeypatch.setattr(os_sandbox_module.platform, "system", lambda: "Linux")
+    monkeypatch.setattr(os_sandbox_module.shutil, "which", lambda name: None)
+
+    line = _render(SandboxPolicy(enabled=True))
+
+    assert "Shell runs commands directly on this machine" in line
+
+
+def test_the_disabled_state_is_stated_too():
+    line = _render(SandboxPolicy(enabled=False))
+
+    assert "Sandbox: none" in line
+
+
+def test_every_turn_states_it_again(monkeypatch):
+    monkeypatch.setattr(os_sandbox_module.platform, "system", lambda: "Linux")
+    monkeypatch.setattr(os_sandbox_module.shutil, "which", lambda name: None)
     policy = SandboxPolicy(enabled=True)
-    display_name = "My web chat"
-    token = current_chat_session_id.set("web-chat-session-id")
-    try:
-        key = get_session_ownership_key(display_name)
-        assert key != display_name
-        assert (
-            os_sandbox_module.resolve_session_containment_state(key, policy)
-            == "unverified"
-        )
 
-        # The mechanism is gone before the next turn: that is news.
-        monkeypatch.setattr(os_sandbox_module.shutil, "which", lambda name: None)
-        with sandbox_policy(policy):
-            text = render_live_context(_ctx(display_name))
-    finally:
-        current_chat_session_id.reset(token)
+    with sandbox_policy(policy):
+        first = render_live_context(_ctx("sandbox-status"))
+        second = render_live_context(_ctx("sandbox-status"))
 
-    assert "- Sandbox:" in text
+    assert "- Sandbox:" in first
+    assert "- Sandbox:" in second

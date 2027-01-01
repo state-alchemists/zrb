@@ -17,8 +17,7 @@ from zrb.llm.capabilities.sandbox import (
     SandboxPolicy,
     coerce_sandbox,
     get_effective_sandbox_policy,
-    pinned_shell_containment,
-    resolve_session_containment_state,
+    probe_shell_sandbox,
     sandbox_policy,
 )
 from zrb.llm.contracts.config.model_resolver import apply_model_hooks
@@ -27,7 +26,6 @@ from zrb.llm.contracts.shared.agent_state import (
     override_run_scope,
     pending_turn_id,
 )
-from zrb.llm.contracts.shared.ambient_state import get_session_ownership_key
 from zrb.llm.contracts.shared.usage_log import CompactionDetail
 from zrb.llm.contracts.util.attachment import get_attachments
 from zrb.llm.contracts.util.spoken_reply import voice_output_type
@@ -131,12 +129,10 @@ async def execute_llm_task_turn(
     )
     with sandbox_scope, override_run_scope(ui=prompt_ui):
         effective_sandbox = get_effective_sandbox_policy()
-        session_key = get_session_ownership_key(conversation_name)
-        containment_state = await asyncio.to_thread(
-            resolve_session_containment_state, session_key, effective_sandbox
-        )
-        with pinned_shell_containment(containment_state):
-            system_prompt = task.get_system_prompt(ctx)
+        # Pre-warm the mechanism probe off the event loop, so this turn's live
+        # context states a verified verdict instead of "unverified".
+        await asyncio.to_thread(probe_shell_sandbox, effective_sandbox)
+        system_prompt = task.get_system_prompt(ctx)
         live_context = await task.get_live_context_async(
             ctx,
             inject_memory=not message_history,

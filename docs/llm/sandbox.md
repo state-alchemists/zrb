@@ -59,17 +59,24 @@ Python API: both `LLMTask(..., sandbox=...)` and `LLMChatTask(..., sandbox=...)`
 
 Inside a conversation, `/sandbox` (`ZRB_LLM_UI_COMMAND_SANDBOX`) flips containment for that session, and `/sandbox on` / `/sandbox off` names the state. The choice belongs to the session and to nothing else: it is obeyed by the next tool call, including one inside a turn already running, and it leaves the settings above exactly as the deployment set them — a second chat session in the same process keeps its own. The info bar's `Sandbox:` and the status bar's `🐚 sandboxed` both show it, and both answer with what a tool call would actually get — so a task that passes `sandbox=True` over a deployment that has it off reads as sandboxed too.
 
-## What the Prompt Says
+## What the Live Context Says
 
-The system prompt tells the model how much containment to count on, in one of three states — resolved once on Turn 1 and pinned for the rest of the conversation so subsequent turns stay byte-identical and preserve the prompt prefix cache (unless the user explicitly flips `/sandbox`).
+Every turn states what the sandbox holds, in the `<live-context>` block above the
+user's message, and never in the system prompt. The status is a probe result rather
+than a setting: in the prompt it would either go stale as the machine changes under
+a running conversation, or force a rewrite that drops the cached prompt prefix.
+
+There is no silent state. A per-turn block that says nothing reads as no information
+rather than as safety, so the fully contained case is stated too.
 
 | State | When | What the model is told |
 | --- | --- | --- |
-| contained | a trusted Turn-1 probe or earlier launch proved the mechanism works here | nothing; silence means the default rules already hold |
-| unverified | a non-trusted custom `$PATH` binary is present and has not run yet | files contained, shell commands unproven; treat a shell as reaching the machine directly until a shell launch verifies the wrap |
-| uncontained | no mechanism, or a probe said it cannot start one | files contained, shell commands not |
+| contained | a trusted probe, or an earlier launch, proved the mechanism works here | files contained to the writable roots, and shell commands run inside the same boundary |
+| unverified | a mechanism is present and nothing has tried it yet | files contained, shell commands unproven; treat a shell as reaching the machine directly until a launch verifies the wrap |
+| uncontained | no mechanism, or a probe said it cannot start one | files contained, shell commands not — or, under `fallback="deny"`, that a shell command is refused rather than run directly |
+| off | the sandbox is disabled for this task or session | nothing is contained; file writes and shell commands reach the machine directly |
 
-On Turn 1, `execute_llm_task_turn` runs `probe_shell_sandbox` off the event loop before rendering the prompt: binaries in trusted system directories (`/usr/bin`, `/bin`, `/usr/sbin`, `/sbin`, `/usr/local/bin`, `/opt/homebrew/bin`) are probed once per process via `is_bwrap_usable` (Linux) or `is_seatbelt_usable` (macOS) so Turn 1 already knows `contained` vs `uncontained`. The directory is not enough on its own: the file must also be owned by root and unwritable by group and others, so a binary planted in a user-owned prefix such as `/opt/homebrew/bin` is never executed. Every directory from `/` down to both the `$PATH` entry and the real file must pass the same rule: a directory anyone but root can write lets the file be swapped between the check and the run, so a user-owned Homebrew prefix is never probed even when the file in it is root's. Binaries resolved from cwd, home, temp, or arbitrary `$PATH` entries are never executed during prompt setup and stay `unverified` until an approved tool launch runs them; even after a launch runs, the conversation keeps its Turn-1 pinned state so the prompt prefix cache is never invalidated mid-conversation, and the change is reported once in that turn's `<live-context>` instead.
+On every turn, `execute_llm_task_turn` runs `probe_shell_sandbox` off the event loop before the live context is rendered: binaries in trusted system directories (`/usr/bin`, `/bin`, `/usr/sbin`, `/sbin`, `/usr/local/bin`, `/opt/homebrew/bin`) are probed once per process via `is_bwrap_usable` (Linux) or `is_seatbelt_usable` (macOS) so Turn 1 already knows `contained` vs `uncontained`. The directory is not enough on its own: the file must also be owned by root and unwritable by group and others, so a binary planted in a user-owned prefix such as `/opt/homebrew/bin` is never executed. Every directory from `/` down to both the `$PATH` entry and the real file must pass the same rule: a directory anyone but root can write lets the file be swapped between the check and the run, so a user-owned Homebrew prefix is never probed even when the file in it is root's. Binaries resolved from cwd, home, temp, or arbitrary `$PATH` entries are never executed during prompt setup and stay `unverified` until an approved tool launch runs them; and a launch that runs one of them turns the next turn's line from `unverified` to `contained`.
 
 ## Escape Hatch
 
