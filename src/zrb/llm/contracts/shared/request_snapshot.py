@@ -16,30 +16,24 @@ Two capabilities make the fork:
   any other tool in the list is refused by the agent as an unknown tool, before
   it executes.
 
+`request_snapshot_model` holds the snapshot, `request_snapshot_registry` the
+requests a process remembers, `request_snapshot_fork_reply` the adjustments a
+fork makes for a side agent with fewer tools. This module re-exports their public
+names and holds the capabilities.
+
 Imported only where a request is recorded or forked: it loads pydantic-ai.
 """
 
 from __future__ import annotations
 
-import threading
-from collections import deque
 from collections.abc import Sequence
-from dataclasses import dataclass, replace
+from dataclasses import replace
 
 from pydantic_ai import RunContext
 from pydantic_ai.capabilities import AbstractCapability
-from pydantic_ai.messages import (
-    ModelMessage,
-    ModelRequest,
-    ModelResponse,
-    TextPart,
-    ToolCallPart,
-    ToolReturnPart,
-)
+from pydantic_ai.messages import ModelMessage, ModelResponse
 from pydantic_ai.models import Model, ModelRequestContext, ModelRequestParameters
 from pydantic_ai.models.wrapper import WrapperModel
-from pydantic_ai.settings import ModelSettings
-from pydantic_ai.tools import ToolDefinition
 
 from zrb.config.config import CFG
 from zrb.llm.contracts.shared.request_log import prompt_digest
@@ -48,10 +42,20 @@ from zrb.llm.contracts.shared.request_log.prefix_change import (
     sign_request,
 )
 from zrb.llm.contracts.shared.request_shape import (
-    MessageShapes,
     describe_shape_change,
     instructions_shape,
     message_shapes,
+)
+from zrb.llm.contracts.shared.request_snapshot_fork_reply import (
+    read_output_calls_as_text,
+    remind_unknown_tool_refusals,
+)
+from zrb.llm.contracts.shared.request_snapshot_model import ForkPoint, RequestSnapshot
+from zrb.llm.contracts.shared.request_snapshot_registry import (
+    describe_history_divergence,
+    find_extended_request,
+    find_request_for,
+    remember_request,
 )
 from zrb.llm.contracts.shared.usage_log import (
     current_caller,
@@ -60,96 +64,17 @@ from zrb.llm.contracts.shared.usage_log import (
 )
 from zrb.util.string.name import get_conversation_key
 
-
-@dataclass(frozen=True)
-class RequestSnapshot:
-    """One model request as it went on the wire, and the response it got.
-
-    `messages` are the request's messages after every history processor and
-    request-only rewrite, so a fork resends exactly what the provider cached.
-    `parameters` carry the instructions and the tool definitions.
-
-    `answers` are the results a history holds for calls the response made, when
-    the turn ran them and ended before sending them (a cancel, a failed next
-    request). `find_request_for` fills them in; a fork sends them after the
-    response, so the side agent reads what the tools returned.
-
-    `shapes` is what each message held when it was recorded, as part kinds and
-    content lengths rather than text: a fork compares it with the messages it is
-    about to send, so a history rewritten in place after the record names the
-    message it changed instead of paying for an unexplained cache miss.
-    """
-
-    model: Model
-    messages: tuple[ModelMessage, ...]
-    response: ModelResponse
-    model_settings: ModelSettings | None
-    parameters: ModelRequestParameters
-    answers: tuple[ToolReturnPart, ...] = ()
-    shapes: MessageShapes = ()
-
-    @property
-    def model_name(self) -> str:
-        """The served model's name, the only one a fork can be cached against."""
-        return self.model.model_name
-
-    @property
-    def conversation(self) -> list[ModelMessage]:
-        """The request's messages followed by its response: what a fork continues."""
-        return [*self.messages, self.response]
-
-
-@dataclass(frozen=True)
-class ForkPoint:
-    """What a fork sends before the side agent's own messages.
-
-    `messages` is the conversation the fork replays. The recorded request sent
-    its leading messages, so a cache serves them at cache price and only what
-    follows them is paid for.
-
-    Two shapes reach here. A history that continues a recorded request exactly
-    (`continuing`) replays the recorded conversation, with a call's answer when
-    the turn left one open. A history that has moved on (`after`) replays itself:
-    the recorded conversation is its prefix and the rest is what happened since,
-    so the summary describes the history as it stands rather than as it stood
-    when the request was sent.
-    """
-
-    snapshot: RequestSnapshot
-    messages: tuple[ModelMessage, ...]
-
-    @property
-    def shared(self) -> int:
-        """How many leading messages the recorded request sent, and a cache holds.
-
-        The recorded response is not among them: the model wrote it and no
-        request carried it, so the bytes a provider holds stop where the request
-        stopped.
-        """
-        return len(self.snapshot.messages)
-
-    @classmethod
-    def continuing(cls, snapshot: RequestSnapshot) -> "ForkPoint":
-        """The point that replays the recorded conversation."""
-        return cls(snapshot=snapshot, messages=tuple(snapshot.conversation))
-
-    @classmethod
-    def after(
-        cls, snapshot: RequestSnapshot, messages: Sequence[ModelMessage]
-    ) -> "ForkPoint":
-        """The point that replays a history beginning with the recorded conversation."""
-        return cls(snapshot=snapshot, messages=tuple(messages))
-
-    @property
-    def is_exact_continuation(self) -> bool:
-        """Whether what this replays is the recorded conversation, whole."""
-        return self.messages == tuple(self.snapshot.conversation)
-
-    def head(self) -> list[ModelMessage]:
-        """The messages to send before the side agent's own."""
-        if not self.is_exact_continuation:
-            return list(self.messages)
-        return [*self.messages, *_answer_open_calls(self.snapshot)]
+__all__ = [
+    "ForkPoint",
+    "ForkRequest",
+    "RecordRequest",
+    "RequestSnapshot",
+    "describe_fork_mismatch",
+    "describe_history_divergence",
+    "find_extended_request",
+    "find_request_for",
+    "remember_request",
+]
 
 
 class RecordRequest(AbstractCapability[None]):
@@ -175,20 +100,18 @@ class RecordRequest(AbstractCapability[None]):
         response: ModelResponse,
     ) -> ModelResponse:
         messages = tuple(request_context.messages)
+        parameters = request_context.model_request_parameters
+        model = _unwrapped(request_context.model)
         self.snapshot = RequestSnapshot(
-            model=_unwrapped(request_context.model),
+            model=model,
             messages=messages,
             shapes=message_shapes(messages),
             response=response,
             model_settings=request_context.model_settings,
-            parameters=request_context.model_request_parameters,
+            parameters=parameters,
         )
         self.prefix_changes.append(
-            _note_prefix_change(
-                messages,
-                request_context.model_request_parameters,
-                _unwrapped(request_context.model).model_name,
-            )
+            _note_prefix_change(messages, parameters, model.model_name)
         )
         return response
 
@@ -230,12 +153,9 @@ class ForkRequest(AbstractCapability[None]):
     guessed from the bill.
     """
 
-    def __init__(self, fork: "ForkPoint | RequestSnapshot", reminder: str = "") -> None:
-        # A plain snapshot keeps working: it forks the conversation it recorded.
+    def __init__(self, fork: ForkPoint | RequestSnapshot, reminder: str = "") -> None:
         self._fork = fork if isinstance(fork, ForkPoint) else ForkPoint.continuing(fork)
         self._reminder = reminder
-        # The side agent's own output tools, read from the request before the
-        # fork replaces its parameters: a name it holds is its own to answer.
         self._own_output_tools: frozenset[str] = frozenset()
 
     async def prepare_model_request(
@@ -250,7 +170,7 @@ class ForkRequest(AbstractCapability[None]):
         )
         messages = [
             *fork.head(),
-            *_with_reminder(request_context.messages, self._reminder),
+            *remind_unknown_tool_refusals(request_context.messages, self._reminder),
         ]
         parameters = replace(snapshot.parameters, allow_text_output=True)
         CFG.LOGGER.info(_describe_fork(fork, messages, parameters))
@@ -268,7 +188,7 @@ class ForkRequest(AbstractCapability[None]):
         request_context: ModelRequestContext,
         response: ModelResponse,
     ) -> ModelResponse:
-        return _answer_in_text(
+        return read_output_calls_as_text(
             response,
             self._fork.snapshot.parameters.output_tools,
             self._own_output_tools,
@@ -294,115 +214,6 @@ def describe_fork_mismatch(
     return None
 
 
-# Enough for the conversations one process holds at once — a chat, its
-# sub-agents, a hook's own run — and small enough that what it keeps alive is a
-# handful of requests.
-_REMEMBERED_REQUESTS = 8
-_remembered: deque[RequestSnapshot] = deque(maxlen=_REMEMBERED_REQUESTS)
-_remembered_lock = threading.Lock()
-
-
-def remember_request(snapshot: RequestSnapshot) -> None:
-    """Keep *snapshot* for a side agent that runs after its turn has ended.
-
-    The summarizer compacts at the start of the next turn, when the turn that
-    sent the request is gone; it finds the request again by the history it
-    continues (`find_request_for`).
-    """
-    with _remembered_lock:
-        _remembered.append(snapshot)
-
-
-def find_request_for(messages: Sequence[ModelMessage]) -> RequestSnapshot | None:
-    """The remembered request whose conversation *messages* continue, or None.
-
-    Matched by value, not by session: a history whose leading messages equal a
-    request's messages and its response is that conversation, whoever holds it.
-    What may follow is only the results of calls the response made, each call
-    answered at most once; the snapshot returned carries them as `answers`. A
-    history with anything else after it has moved on, and the newest such
-    snapshot does not describe it.
-    """
-    with _remembered_lock:
-        candidates = list(reversed(_remembered))
-    for snapshot in candidates:
-        conversation = snapshot.conversation
-        if len(messages) < len(conversation):
-            continue
-        answers = _answers_to(snapshot.response, messages[len(conversation) :])
-        if answers is not None and list(messages[: len(conversation)]) == list(
-            conversation
-        ):
-            return replace(snapshot, answers=answers) if answers else snapshot
-    return None
-
-
-def find_extended_request(messages: Sequence[ModelMessage]) -> "ForkPoint | None":
-    """The remembered request whose whole conversation *messages* begins with.
-
-    A compaction at a turn's start sees a history one message past the request it
-    wants to continue — the prompt that opened the turn — and `find_request_for`
-    refuses it, because a prompt is not a result. This asks what the cache needs
-    and the snapshot can answer: does this history begin with everything a
-    recorded request sent? A provider matches leading bytes, so that run is read
-    at cache price and what the history has added since is paid for.
-
-    The recorded conversation is required whole, not a shared beginning. The
-    snapshot lends the fork its instructions, tool definitions and settings, so
-    a partial match would lend them to a history that may belong to another
-    agent: a history merely opening with the same message as a sub-agent's would
-    be summarized under that sub-agent's instructions, and the provider would
-    miss the cache anyway. Containment is the identity available here — the same
-    run's next turn holds its whole previous conversation, and another run's
-    does not.
-
-    The newest request wins a tie. Two requests can hold the same conversation
-    with different parameters — a sub-agent and the turn that prompted it — and
-    the later one is the bytes the provider saw last, so it is both the snapshot
-    whose prefix is most likely still cached and the settings the run last used.
-
-    The fork replays the history itself rather than the recorded conversation, so
-    the summary still describes what happened. A history containing no recorded
-    conversation whole is not a continuation at all, and `None` comes back: the
-    history is quoted as text instead.
-    """
-    with _remembered_lock:
-        candidates = list(reversed(_remembered))
-    best: "ForkPoint | None" = None
-    for snapshot in candidates:
-        conversation = snapshot.conversation
-        if _shared_prefix_length(conversation, messages) != len(conversation):
-            continue
-        if best is None or len(conversation) > len(best.snapshot.conversation):
-            best = ForkPoint.after(snapshot, messages)
-    return best
-
-
-def describe_history_divergence(messages: Sequence[ModelMessage]) -> str:
-    """Why no remembered request matched *messages*, for the log.
-
-    Names the closest remembered request and how much of it this history still
-    begins with, so a request that was recorded but rewritten since reads as a
-    partial match instead of one that never existed. Every remembered request is
-    measured, not only the newest: sub-agents and hooks record into the same
-    registry, and the newest of them may share nothing with this history.
-    """
-    with _remembered_lock:
-        candidates = list(_remembered)
-    if not candidates:
-        return "no request is recorded in this process"
-    measured = [
-        (_shared_prefix_length(snapshot.conversation, messages), snapshot)
-        for snapshot in candidates
-    ]
-    shared, closest = max(measured, key=lambda pair: pair[0])
-    return (
-        f"the closest of {len(candidates)} recorded requests "
-        f"({len(closest.conversation)} messages) shares its first {shared} with "
-        f"this history ({len(messages)} messages)"
-    )
-
-
 def _note_prefix_change(
     messages: Sequence[ModelMessage], parameters: ModelRequestParameters, model: str
 ) -> dict[str, object] | None:
@@ -423,20 +234,8 @@ def _note_prefix_change(
         key = (get_conversation_key(name), current_component(), current_caller())
         return note_request(key, sign_request(messages, parameters, model))
     except (TypeError, ValueError, AttributeError):
-        # A message or tool definition this module cannot serialize.
         CFG.LOGGER.debug("Request prefix comparison failed", exc_info=True)
         return None
-
-
-def _shared_prefix_length(
-    conversation: Sequence[ModelMessage], messages: Sequence[ModelMessage]
-) -> int:
-    """How many leading messages the two hold in common."""
-    limit = min(len(conversation), len(messages))
-    index = 0
-    while index < limit and conversation[index] == messages[index]:
-        index += 1
-    return index
 
 
 def _describe_fork(
@@ -467,136 +266,6 @@ def _describe_fork(
     return f"{line}{describe_shape_change(snapshot.shapes, snapshot.messages)}"
 
 
-def _with_reminder(messages: list[ModelMessage], reminder: str) -> list[ModelMessage]:
-    """*messages* with *reminder* after every refusal of an unknown tool.
-
-    Copies, never edits: the agent's own history keeps pydantic-ai's words.
-    """
-    if not reminder:
-        return messages
-    return [
-        (
-            replace(
-                message,
-                parts=[_reminded(part, reminder) for part in message.parts],
-            )
-            if isinstance(message, ModelRequest)
-            else message
-        )
-        for message in messages
-    ]
-
-
-def _reminded(part: object, reminder: str) -> object:
-    """*part* with *reminder* appended when it refuses an unknown tool.
-
-    pydantic-ai answers such a call with a retried tool return whose cause is
-    `unknown_tool`, before anything runs.
-    """
-    if (
-        isinstance(part, ToolReturnPart)
-        and part.retry is not None
-        and part.retry.cause == "unknown_tool"
-        and isinstance(part.content, str)
-    ):
-        return replace(part, content=f"{part.content} {reminder}")
-    return part
-
-
-def _answer_in_text(
-    response: ModelResponse,
-    turn_output_tools: Sequence[ToolDefinition],
-    own_output_tools: frozenset[str],
-) -> ModelResponse:
-    """*response* with calls to the turn's output tool read as the text they carry.
-
-    Only a response made of such calls is rewritten: one that also calls a tool
-    the side agent holds is a step toward an answer, and stays as it is. The
-    text is the call's string arguments the tool's schema declares free-form,
-    in schema order, so a tone enum (`emotion`) is not mistaken for words. A
-    call carrying no text leaves the response alone, and the refusal that
-    follows names what the side agent may call.
-    """
-    turn_names = {tool.name: tool for tool in turn_output_tools}
-    calls = [part for part in response.parts if isinstance(part, ToolCallPart)]
-    if not _is_only_unheld_output_calls(calls, turn_names, own_output_tools):
-        return response
-    pieces = (_text_arguments(call, turn_names[call.tool_name]) for call in calls)
-    text = "\n\n".join(piece for piece in pieces if piece).strip()
-    if not text:
-        return response
-    CFG.LOGGER.info(
-        f"The fork called {calls[0].tool_name}, which it does not hold; "
-        f"its {len(text)} characters are read as the text reply."
-    )
-    kept = [part for part in response.parts if not isinstance(part, ToolCallPart)]
-    return replace(response, parts=[*kept, TextPart(content=text)])
-
-
-def _is_only_unheld_output_calls(
-    calls: Sequence[ToolCallPart],
-    turn_names: dict[str, ToolDefinition],
-    own_output_tools: frozenset[str],
-) -> bool:
-    """Whether *calls* is non-empty and every call is to an output tool the side
-    agent does not hold."""
-    return bool(calls) and all(
-        call.tool_name in turn_names and call.tool_name not in own_output_tools
-        for call in calls
-    )
-
-
-def _text_arguments(call: ToolCallPart, definition: ToolDefinition) -> str:
-    """The free-form string arguments of *call*, in the order its schema lists them."""
-    try:
-        arguments = call.args_as_dict()
-    except (ValueError, TypeError):
-        return ""
-    properties = definition.parameters_json_schema.get("properties", {})
-    return "\n\n".join(
-        value.strip()
-        for name, spec in properties.items()
-        if isinstance(spec, dict)
-        and spec.get("type") == "string"
-        and "enum" not in spec
-        and isinstance(value := arguments.get(name), str)
-        and value.strip()
-    )
-
-
-# What pydantic-ai itself answers an output tool with, so a fork reads the end of
-# the turn the way the turn's own history records it.
-_OUTPUT_CALL_ANSWER = "Final result processed."
-_OPEN_CALL_ANSWER = "Not run: the turn ended before this call's result was read."
-
-
-def _answer_open_calls(snapshot: RequestSnapshot) -> list[ModelMessage]:
-    """A request answering every tool call in *snapshot*'s response, if any.
-
-    A turn in reply mode ends on an output tool call, and a failed turn may end
-    on any call: either leaves a call the side agent's prompt cannot follow. A
-    call the history already answered gets that answer, as the tool returned
-    it; only a call nothing answered gets a stand-in, so no call is answered
-    twice.
-    """
-    output_names = {tool.name for tool in snapshot.parameters.output_tools}
-    answered = {part.tool_call_id for part in snapshot.answers}
-    answers = [*snapshot.answers] + [
-        ToolReturnPart(
-            tool_name=part.tool_name,
-            content=(
-                _OUTPUT_CALL_ANSWER
-                if part.tool_name in output_names
-                else _OPEN_CALL_ANSWER
-            ),
-            tool_call_id=part.tool_call_id,
-        )
-        for part in snapshot.response.parts
-        if isinstance(part, ToolCallPart) and part.tool_call_id not in answered
-    ]
-    return [ModelRequest(parts=answers)] if answers else []
-
-
 def _served_name(model: str | Model | None) -> str:
     """The name the provider serves *model* under, or "" for no model."""
     if model is None:
@@ -604,26 +273,6 @@ def _served_name(model: str | Model | None) -> str:
     if isinstance(model, str):
         return model.partition(":")[2] or model
     return _unwrapped(model).model_name
-
-
-def _answers_to(
-    response: ModelResponse, rest: Sequence[ModelMessage]
-) -> tuple[ToolReturnPart, ...] | None:
-    """The tool results in *rest*, or None when *rest* is more than results to
-    *response*'s calls, one each."""
-    calls = {
-        part.tool_call_id for part in response.parts if isinstance(part, ToolCallPart)
-    }
-    answers: list[ToolReturnPart] = []
-    for message in rest:
-        if not isinstance(message, ModelRequest):
-            return None
-        for part in message.parts:
-            if not isinstance(part, ToolReturnPart) or part.tool_call_id not in calls:
-                return None
-            calls.discard(part.tool_call_id)
-            answers.append(part)
-    return tuple(answers)
 
 
 def _unwrapped(model: Model) -> Model:

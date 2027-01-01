@@ -27,7 +27,7 @@ Every file under `src/zrb/` that implements a feature, grouped by layer. Paths a
 | [LSP](#lsp) | 18 | Language-server clients and the tools that query them. |
 | [MCP](#mcp) | 1 | Model Context Protocol servers surfaced as agent tools; one module owns it. |
 | [Live context](#live-context) | 7 | Per-turn context blocks (git state, background work) delivered into the prompt. |
-| [Turn trace and request log](#turn-trace-and-request-log) | 9 | What a turn did and what each request looked like, kept for debugging. |
+| [Turn trace and request log](#turn-trace-and-request-log) | 12 | What a turn did and what each request looked like, kept for debugging. |
 | [Usage accounting](#usage-accounting) | 18 | Token and tool usage per model and component, logged per turn and shown by `/usage`. |
 | [Prompt composition](#prompt-composition) | 23 | The system prompt: manager, profiles, personas and the text sections it reads by name. |
 | [Skills](#skills) | 47 | Skill discovery, activation and the built-in skills that ship with zrb. |
@@ -731,9 +731,9 @@ Per-turn context blocks (git state, background work) delivered into the prompt.
 
 What a turn did and what each request looked like, kept for debugging.
 
-9 files.
+12 files.
 
-**llm/contracts** (9)
+**llm/contracts** (12)
 
 - `llm/contracts/shared/request_log/__init__.py`
 - `llm/contracts/shared/request_log/fingerprint.py`
@@ -742,6 +742,9 @@ What a turn did and what each request looked like, kept for debugging.
 - `llm/contracts/shared/request_log/store.py`
 - `llm/contracts/shared/request_shape.py`
 - `llm/contracts/shared/request_snapshot.py`
+- `llm/contracts/shared/request_snapshot_fork_reply.py`
+- `llm/contracts/shared/request_snapshot_model.py`
+- `llm/contracts/shared/request_snapshot_registry.py`
 - `llm/contracts/shared/tracked_spans.py`
 - `llm/contracts/shared/turn_trace.py`
 
