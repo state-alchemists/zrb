@@ -2,10 +2,10 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from zrb.llm.contracts.util.stream_event_fields import get_event_part_args
 from zrb.llm.contracts.util.stream_response import (
     StreamEventHandler,
     create_event_handler,
-    get_event_part_args,
 )
 
 
