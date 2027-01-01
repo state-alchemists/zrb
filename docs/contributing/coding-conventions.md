@@ -115,6 +115,7 @@ Two more rules that keep startup cheap: an annotation-only name goes behind `if 
 
 ## Code in the small
 
+- **Aim for under ~500 lines per module.** Past that, a module should justify itself in review: it usually holds more than one job. `test/architecture/test_source_file_size_ratchet.py` holds the hard ceiling at 600, and a file already past it is pinned at its length and may only shrink. Split by concern, not by line count: the new module needs its own job and explicit dependencies, and a cohesive module a little over 500 lines is better than two halves a reader must jump between.
 - **Aim for under ~30 lines per function** and put a helper below its caller. This is a target for new code, not an invariant: `test/architecture/test_complexity_ratchet.py` pins mccabe and radon at 13, and a function inflated by a nested handler may carry `# noqa: C901` with a one-line reason (it must have a nested `def` and a radon score ≤ 4).
 - **Never cross a `_` name on another object.** Add the public accessor instead; this holds in tests too (`test/architecture/test_private_test_access_ratchet.py`). On a class users subclass, store an owner-only part as `self._base_<aspect>` so a subclass's own attribute cannot silently overwrite it.
 - **Error handling.** An error the *model* must recover from carries `[SYSTEM SUGGESTION]` with the next action (ADR-0054); an error the *user* must fix names the setting, the bad value and the accepted values; no bare `Exception`, and no constant message under 40 characters (R10).
