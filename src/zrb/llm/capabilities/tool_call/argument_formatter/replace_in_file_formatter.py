@@ -70,6 +70,10 @@ def _format_replace(path, old_text, new_text, count) -> str | None:
 
     if old_text not in content:
         return None
+    if isinstance(count, int) and 0 < count < content.count(old_text):
+        # `Edit` refuses a count below its matches, so a diff of the first
+        # ones would preview a change that is never written.
+        return None
 
     new_content = content.replace(old_text, new_text, count)
     if content == new_content:
