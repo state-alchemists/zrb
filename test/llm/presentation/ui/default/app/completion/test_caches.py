@@ -145,6 +145,24 @@ def test_walks_when_git_times_out(tmp_path):
     assert files == ["a.txt"]
 
 
+def test_reads_git_paths_as_file_names_whatever_the_locale_is(tmp_path):
+    """Git writes UTF-8, so its output must be decoded as file names, not by the
+    locale codec `text=True` would pick.
+
+    On a machine whose locale is not UTF-8 a mangled name fails the on-disk
+    check and drops out of completion unseen. The suite cannot make such a
+    locale, so this pins the contract: git's bytes reach the listing as bytes.
+    """
+    _touch(tmp_path, "café.txt")
+    listed = "café.txt\0".encode("utf-8")
+    fake = subprocess.CompletedProcess(args=["git"], returncode=0, stdout=listed)
+
+    with patch("subprocess.run", return_value=fake):
+        files = walk_recursive_files(str(tmp_path), 100, {})
+
+    assert files == ["café.txt"]
+
+
 def test_serves_the_cached_listing_within_the_ttl(tmp_path):
     cache = {}
     _touch(tmp_path, "a.txt")

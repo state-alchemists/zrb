@@ -133,15 +133,16 @@ def _iter_git_paths(root: str) -> "Iterator[str] | None":
             ["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z"],
             cwd=root,
             capture_output=True,
-            text=True,
-            errors="surrogateescape",
             timeout=_GIT_LIST_TIMEOUT_SECONDS,
         )
     except (subprocess.SubprocessError, OSError):
         return None
     if result.returncode != 0:
         return None
-    return _iter_listed_paths(root, result.stdout.split("\0"))
+    # Git writes UTF-8, and the locale codec `text=True` would pick is not UTF-8
+    # on many Windows machines. A mangled name fails the `lexists` check below
+    # and drops out of completion unseen, so decode as file names instead.
+    return _iter_listed_paths(root, os.fsdecode(result.stdout).split("\0"))
 
 
 def _iter_listed_paths(root: str, listed: list[str]) -> "Iterator[str]":
