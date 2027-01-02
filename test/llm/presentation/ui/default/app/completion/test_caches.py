@@ -81,6 +81,32 @@ def test_leaves_out_a_tracked_file_deleted_from_the_tree(repo):
 
 
 @needs_git
+def test_lists_a_submodule_as_a_directory(repo):
+    module = repo / "mod"
+    module.mkdir()
+    _touch(module, "inner.py")
+    _git(module, "init", "-q")
+    _git(module, "add", "inner.py")
+    _git(
+        module,
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=t@example.com",
+        "commit",
+        "-q",
+        "-m",
+        "init",
+    )
+    _git(repo, "add", "mod")
+
+    files = walk_recursive_files(str(repo), 100, {})
+
+    assert "mod" + os.sep in files
+    assert "mod" not in files
+
+
+@needs_git
 def test_stops_at_the_limit(repo):
     assert len(walk_recursive_files(str(repo), 2, {})) == 2
 

@@ -153,12 +153,16 @@ def _iter_listed_paths(root: str, listed: list[str]) -> "Iterator[str]":
         parts = listed_path.split("/")
         if not listed_path or _is_skipped(parts, cwd_is_hidden):
             continue
+        on_disk = os.path.join(root, *parts)
         # A file git still lists but the working tree no longer has.
-        if not os.path.lexists(os.path.join(root, *parts)):
+        if not os.path.lexists(on_disk):
             continue
-        for depth in range(1, len(parts)):
+        # A submodule is one entry to git, but a directory to the reader.
+        is_directory = os.path.isdir(on_disk)
+        for depth in range(1, len(parts) + is_directory):
             directories.add(os.path.join(*parts[:depth]) + os.sep)
-        files.append(os.path.join(*parts))
+        if not is_directory:
+            files.append(os.path.join(*parts))
     yield from sorted(directories)
     yield from files
 
