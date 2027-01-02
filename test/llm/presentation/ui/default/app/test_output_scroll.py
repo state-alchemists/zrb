@@ -121,3 +121,84 @@ def test_a_reader_on_the_tail_keeps_following_the_append(editing_ui):
 
     assert editing_ui.output_follow.following is True
     assert field.buffer.cursor_position == len(field.text)
+
+
+def _tail_text(lines: int = 10) -> str:
+    return "\n".join(f"L{i}" for i in range(lines))
+
+
+def test_an_append_behind_the_reader_is_unseen_until_they_reach_it():
+    follow = OutputFollow()
+    text_area = create_output_field(_tail_text(), SimpleLexer(), follow=follow)
+    text_area.buffer.cursor_position = 0
+
+    follow.record_append(was_at_tail=False)
+
+    assert follow.has_unseen_below(text_area)
+    text_area.buffer.cursor_position = len(text_area.text)
+    assert not follow.has_unseen_below(text_area)
+
+
+def test_an_append_the_reader_was_at_the_tail_for_is_seen():
+    follow = OutputFollow()
+
+    follow.record_append(was_at_tail=True)
+
+    assert follow.following
+    assert not follow.unseen
+
+
+def test_reaching_the_tail_by_wheel_clears_the_unseen_flag():
+    follow = OutputFollow()
+    text_area = create_output_field(_tail_text(), SimpleLexer(), follow=follow)
+    _scroll(text_area, MouseEventType.SCROLL_UP)
+    follow.record_append(was_at_tail=False)
+
+    _scroll(text_area, MouseEventType.SCROLL_DOWN)
+    _scroll(text_area, MouseEventType.SCROLL_DOWN)
+
+    assert not follow.unseen
+
+
+def test_resume_clears_the_unseen_flag():
+    follow = OutputFollow()
+    follow.record_append(was_at_tail=False)
+
+    follow.resume()
+
+    assert follow.following
+    assert not follow.unseen
+
+
+def test_jump_to_tail_moves_the_reader_and_follows_again():
+    follow = OutputFollow()
+    text_area = create_output_field(_tail_text(), SimpleLexer(), follow=follow)
+    text_area.buffer.cursor_position = 0
+    follow.record_append(was_at_tail=False)
+
+    follow.jump_to_tail(text_area)
+
+    assert is_at_last_line(text_area)
+    assert follow.following
+    assert not follow.unseen
+
+
+def test_a_second_append_behind_the_reader_keeps_the_flag(editing_ui):
+    field = editing_ui.output_field
+    field.text = "one\ntwo\nthree\n"
+    field.buffer.cursor_position = 0
+
+    editing_ui.append_to_output("four")
+    editing_ui.append_to_output("five")
+
+    assert editing_ui.output_follow.unseen
+
+
+def test_an_append_at_the_tail_leaves_nothing_unseen(editing_ui):
+    field = editing_ui.output_field
+    field.text = "one\n"
+    field.buffer.cursor_position = len(field.text)
+
+    editing_ui.append_to_output("two")
+
+    assert not editing_ui.output_follow.unseen

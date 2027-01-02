@@ -6,6 +6,9 @@ was at the tail and leaves it alone when it was not. The refresh loop cannot,
 because it repaints after the text has already grown, when both answers look
 alike. This keeps the answer from *before* the growth, and the wheel and the
 paging keys write it back when the reader moves.
+
+It also remembers whether anything landed while the reader was away from the
+tail, which is what the "new output" pill on the transcript shows.
 """
 
 from __future__ import annotations
@@ -21,14 +24,42 @@ class OutputFollow:
 
     def __init__(self, following: bool = True) -> None:
         self.following = following
+        self.unseen = False
+
+    def record_append(self, was_at_tail: bool) -> None:
+        """Remember the answer from before an append grew the text.
+
+        An append the reader was not at the tail for is output they have not
+        seen; one they were at the tail for is seen as it lands.
+        """
+        self.following = was_at_tail
+        self.unseen = not was_at_tail
 
     def note(self, text_area: "TextArea") -> None:
         """Remember whether *text_area* is on its last line."""
         self.following = is_at_last_line(text_area)
+        if self.following:
+            self.unseen = False
 
     def resume(self) -> None:
         """Follow again: a submitted message puts the reader back on the tail."""
         self.following = True
+        self.unseen = False
+
+    def has_unseen_below(self, text_area: "TextArea") -> bool:
+        """Whether output landed below the reader, who has not got back to it.
+
+        Reaching the last line by any route, a click included, counts as having
+        seen it, so the answer clears itself rather than waiting for a handler.
+        """
+        if self.unseen and is_at_last_line(text_area):
+            self.unseen = False
+        return self.unseen
+
+    def jump_to_tail(self, text_area: "TextArea") -> None:
+        """Put the reader on the newest output, and follow it from there."""
+        text_area.buffer.cursor_position = len(text_area.text)
+        self.resume()
 
 
 def is_at_last_line(text_area: "TextArea") -> bool:

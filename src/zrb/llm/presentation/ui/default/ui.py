@@ -693,4 +693,5 @@ class UI(BaseUI, AnyUIDisplay):
             ),
             agent_activity_text=self._output.get_agent_activity_text,
             queued_messages_text=self._output.get_queued_messages_text,
+            follow=self.output_follow,
         )

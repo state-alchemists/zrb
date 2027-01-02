@@ -29,7 +29,7 @@ SRC = REPO_ROOT / "src" / "zrb"
 # additions, which is the drift this file exists to make visible.
 FACADE_BUDGETS = {
     "llm/presentation/ui/base/ui.py": 825,
-    "llm/presentation/ui/default/ui.py": 688,
+    "llm/presentation/ui/default/ui.py": 689,
     "llm/orchestration/task/chat/task.py": 463,
     "llm/orchestration/task/llm_task.py": 507,
     "llm/orchestration/subagent/manager/manager.py": 143,

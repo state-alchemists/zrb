@@ -393,7 +393,7 @@ class UIOutput:
 
         should_scroll_to_end = self._is_cursor_at_last_line(self._ui.output_field.text)
         # Capture follow state before the buffer grows for the refresh loop.
-        self.output_follow.following = should_scroll_to_end
+        self.output_follow.record_append(should_scroll_to_end)
         new_cursor_position = self._get_next_cursor_position(
             len(new_text), should_scroll_to_end, cut, marker
         )
