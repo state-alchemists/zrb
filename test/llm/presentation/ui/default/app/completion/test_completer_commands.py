@@ -146,7 +146,12 @@ def test_different_prefix_completion(mock_history_manager, complete_event):
 @pytest.mark.asyncio
 async def test_file_completion_public_api(completer, complete_event):
     """Test public file completion behavior via get_completions."""
-    with patch("os.walk") as mock_os_walk:
+    # No git, so the listing is the walk this test fakes rather than whatever
+    # repository the suite happens to run in.
+    with (
+        patch("os.walk") as mock_os_walk,
+        patch("subprocess.run", side_effect=FileNotFoundError("git")),
+    ):
         # Simulate a file system with a few files and directories
         mock_os_walk.return_value = [
             (".", ["dir1", "dir2"], ["file1.txt", "file2.py"]),

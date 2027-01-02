@@ -3,6 +3,10 @@
 Loads shell history, Ollama model names, and a recursive file listing.
 The two cached helpers take a small mutable cache dict so the caller
 controls invalidation; this keeps `InputCompleter` ignorant of cache TTLs.
+
+The file listing asks git first, so build output, coverage reports and
+everything else a `.gitignore` names never crowd out the files a user means.
+A directory outside a repository, or a machine without git, is walked instead.
 """
 
 from __future__ import annotations
@@ -16,6 +20,7 @@ from typing import Any
 from zrb.config.config import CFG
 
 _CACHE_TTL_SECONDS = 30
+_GIT_LIST_TIMEOUT_SECONDS = 5
 
 
 def load_cmd_history() -> list[str]:
@@ -91,7 +96,11 @@ def walk_recursive_files(
     limit: int,
     cache: dict[str, Any],
 ) -> list[str]:
-    """Walk `root` recursively, returning relative paths up to `limit`. 30s cache."""
+    """Relative paths under `root`, up to `limit`. 30s cache.
+
+    Git's listing when `root` is in a repository, so ignored paths are left out;
+    a plain walk otherwise.
+    """
     now = time.time()
     if (
         cache.get("files") is not None
@@ -100,7 +109,7 @@ def walk_recursive_files(
         return cache["files"]
     paths: list[str] = []
     try:
-        for path in _iter_completion_paths(root):
+        for path in _iter_git_paths(root) or _iter_walked_paths(root):
             paths.append(path)
             if len(paths) >= limit:
                 break
@@ -112,13 +121,70 @@ def walk_recursive_files(
     return paths
 
 
-def _iter_completion_paths(root: str) -> "Iterator[str]":
+def _iter_git_paths(root: str) -> "Iterator[str] | None":
+    """Relative paths git lists under `root`, or None when git cannot say.
+
+    Tracked and untracked files that no `.gitignore` excludes, with the
+    directories that hold them. The same paths `_iter_walked_paths` would skip
+    (hidden entries, `_SKIP_DIRS`) are skipped here too.
+    """
+    try:
+        result = subprocess.run(
+            ["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z"],
+            cwd=root,
+            capture_output=True,
+            timeout=_GIT_LIST_TIMEOUT_SECONDS,
+        )
+    except (subprocess.SubprocessError, OSError):
+        return None
+    if result.returncode != 0:
+        return None
+    # Git writes UTF-8, and the locale codec `text=True` would pick is not UTF-8
+    # on many Windows machines. A mangled name fails the `lexists` check below
+    # and drops out of completion unseen, so decode as file names instead.
+    return _iter_listed_paths(root, os.fsdecode(result.stdout).split("\0"))
+
+
+def _iter_listed_paths(root: str, listed: list[str]) -> "Iterator[str]":
+    """Directories first, then files, from git's `/`-separated file list."""
+    cwd_is_hidden = _is_hidden_dir(root)
+    directories: set[str] = set()
+    files: list[str] = []
+    for listed_path in listed:
+        parts = listed_path.split("/")
+        if not listed_path or _is_skipped(parts, cwd_is_hidden):
+            continue
+        on_disk = os.path.join(root, *parts)
+        # A file git still lists but the working tree no longer has.
+        if not os.path.lexists(on_disk):
+            continue
+        # A submodule is one entry to git, but a directory to the reader.
+        is_directory = os.path.isdir(on_disk)
+        for depth in range(1, len(parts) + is_directory):
+            directories.add(os.path.join(*parts[:depth]) + os.sep)
+        if not is_directory:
+            files.append(os.path.join(*parts))
+    yield from sorted(directories)
+    yield from files
+
+
+def _is_skipped(parts: list[str], cwd_is_hidden: bool) -> bool:
+    if any(part in _SKIP_DIRS for part in parts[:-1]):
+        return True
+    return not cwd_is_hidden and any(part.startswith(".") for part in parts)
+
+
+def _is_hidden_dir(root: str) -> bool:
+    return os.path.basename(os.path.abspath(root)).startswith(".")
+
+
+def _iter_walked_paths(root: str) -> "Iterator[str]":
     """Relative paths under `root`, directories first within each level.
 
     Hidden entries are skipped unless `root` is itself hidden — inside a
     dotted directory the user is plainly working on hidden files.
     """
-    cwd_is_hidden = os.path.basename(os.path.abspath(root)).startswith(".")
+    cwd_is_hidden = _is_hidden_dir(root)
     for dirpath, dirnames, filenames in os.walk(root):
         if not cwd_is_hidden:
             dirnames[:] = [d for d in dirnames if not d.startswith(".")]

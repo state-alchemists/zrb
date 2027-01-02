@@ -60,7 +60,7 @@ All interval and delay values are in **milliseconds**.
 
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `ZRB_LLM_MAX_COMPLETION_FILES` | Maximum files scanned for path autocompletion | `5000` |
+| `ZRB_LLM_MAX_COMPLETION_FILES` | Maximum files listed for `@path` autocompletion. Inside a git repository the list is what git tracks plus untracked files that `.gitignore` does not exclude, so ignored build output does not count; elsewhere the directory is walked. Past the cap, completion falls back to plain path prefixes instead of fuzzy matching. | `5000` |
 | `ZRB_LLM_MAX_OUTPUT_CHARS` | Maximum characters returned by shell command and file read tools | `100000` |
 | `ZRB_LLM_MAX_CONSOLE_OUTPUT_CHARS` | Max characters of a shell command's output mirrored to the console (separate from `ZRB_LLM_MAX_OUTPUT_CHARS`, which caps what the model sees). Output past the cap is still captured and reaches the model. | `100000` |
 | `ZRB_LLM_MAX_TOOL_RESULT_CHARS` | Model-facing tool-result threshold (characters). With `ZRB_LLM_TOOL_SPILL_ENABLED=on`, larger results are spilled losslessly to a private local store and replaced by a preview and a `ReadToolResult` handle; otherwise they are flagged `oversized` in app-only metadata and passed through. `0` disables both. | `100000` |
