@@ -4,7 +4,8 @@
 presents an interactive session, because the task may not import the UI layer.
 This module fills that seam, and `task/chat/running.py` imports it, so every chat
 task has a runner however it was declared or imported: `zrb llm chat`, a task in a
-`zrb_init.py`, or a chat task used as a library.
+`zrb_init.py`, or a chat task used as a library. It registers as the default, so a
+runner the application registered first is kept.
 
 What is registered is a stand-in. The session loop itself, `ui/session.py`, brings
 the terminal UI and everything it assembles, so it is imported when a session
@@ -15,7 +16,9 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Unpack
 
-from zrb.llm.contracts.shared.session_presentation import register_interactive_runner
+from zrb.llm.contracts.shared.session_presentation import (
+    register_default_interactive_runner,
+)
 
 if TYPE_CHECKING:
     from zrb.llm.orchestration.task.chat.running import InteractiveSessionRunArgs
@@ -32,4 +35,4 @@ async def run_interactive_session_on_demand(
     return await run_interactive_session(llm_chat_task, **session_args)
 
 
-register_interactive_runner(run_interactive_session_on_demand)
+register_default_interactive_runner(run_interactive_session_on_demand)

@@ -46,12 +46,12 @@ _REGISTER = re.compile(r"^register(_\w+)?$")
 REGISTRATIONS: dict[tuple[str, str], tuple[int, str]] = {
     (
         "llm/presentation/ui/fallback/interactive_runner.py",
-        "register_interactive_runner",
+        "register_default_interactive_runner",
     ): (
         1,
         "every chat task may run interactively, and it asks L0 for the runner "
         "instead of importing the session UI; the runner is a stand-in, so the UI "
-        "loads when a session starts",
+        "loads when a session starts, and it never replaces one the application set",
     ),
     ("builtin/llm/chat.py", "apply_common_tools"): (
         1,

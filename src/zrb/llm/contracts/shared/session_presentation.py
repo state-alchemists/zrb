@@ -35,6 +35,18 @@ def register_interactive_runner(runner: "InteractiveRunner") -> None:
     _runner = runner
 
 
+def register_default_interactive_runner(runner: "InteractiveRunner") -> None:
+    """Make *runner* the session runner, unless one is registered already.
+
+    For a module that fills the seam when it loads. Which loads first is not
+    something an application controls, so the default must never replace a runner
+    it chose; `register_interactive_runner` after it still does.
+    """
+    global _runner
+    if _runner is None:
+        _runner = runner
+
+
 def get_interactive_runner() -> "InteractiveRunner | None":
     """The registered runner, or ``None`` when nothing registered one."""
     return _runner

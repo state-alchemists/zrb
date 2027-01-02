@@ -13,6 +13,7 @@ from pathlib import Path
 
 import pytest
 
+from zrb.llm.contracts.shared import session_presentation
 from zrb.llm.presentation.ui import session as ui_session
 from zrb.llm.presentation.ui.fallback.interactive_runner import (
     run_interactive_session_on_demand,
@@ -107,3 +108,57 @@ async def test_the_stand_in_hands_the_session_to_the_real_runner(monkeypatch):
 
     assert result == "ui-ran"
     assert received == {"task": task, "ctx": "ctx", "initial_message": "hello"}
+
+
+def test_a_runner_the_application_registered_first_survives_loading_a_chat_task():
+    """Import order must not decide which runner a session uses."""
+    found = _probe_in_clean_interpreter(
+        "import json\n"
+        "from zrb.llm.contracts.shared.session_presentation import (\n"
+        "    get_interactive_runner, register_interactive_runner)\n"
+        "async def custom_runner(task, **session_args): return 'custom'\n"
+        "register_interactive_runner(custom_runner)\n"
+        "from zrb import LLMChatTask\n"
+        "LLMChatTask(name='mine', message='hi')\n"
+        "print(json.dumps({'kept': get_interactive_runner() is custom_runner}))"
+    )
+
+    assert found["kept"], "loading a chat task replaced the application's own runner"
+
+
+def test_a_runner_registered_after_a_chat_task_loads_replaces_the_default():
+    found = _probe_in_clean_interpreter(
+        "import json\n"
+        "from zrb import LLMChatTask\n"
+        "LLMChatTask(name='mine', message='hi')\n"
+        "from zrb.llm.contracts.shared.session_presentation import (\n"
+        "    get_interactive_runner, register_interactive_runner)\n"
+        "async def custom_runner(task, **session_args): return 'custom'\n"
+        "register_interactive_runner(custom_runner)\n"
+        "print(json.dumps({'wins': get_interactive_runner() is custom_runner}))"
+    )
+
+    assert found["wins"], "an explicit registration lost to the default"
+
+
+async def _runner(*args, **kwargs):
+    return "runner"
+
+
+def test_a_default_runner_fills_an_empty_seam(monkeypatch):
+    monkeypatch.setattr(session_presentation, "_runner", None)
+
+    session_presentation.register_default_interactive_runner(_runner)
+
+    assert session_presentation.get_interactive_runner() is _runner
+
+
+def test_a_default_runner_keeps_the_one_already_registered(monkeypatch):
+    async def chosen(*args, **kwargs):
+        return "chosen"
+
+    monkeypatch.setattr(session_presentation, "_runner", chosen)
+
+    session_presentation.register_default_interactive_runner(_runner)
+
+    assert session_presentation.get_interactive_runner() is chosen
