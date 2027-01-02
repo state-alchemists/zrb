@@ -26,6 +26,7 @@ class OutputFollow:
         self.following = following
         self.unseen = False
         self._unseen_while_parked = False
+        self._parked_cursor: int | None = None
 
     def record_append(self, was_at_tail: bool) -> None:
         """Remember the answer from before an append grew the text.
@@ -36,17 +37,38 @@ class OutputFollow:
         self.following = was_at_tail
         self.unseen = not was_at_tail
 
+    def park_main(self, text_area: "TextArea") -> None:
+        """The main transcript is about to leave the pane for a sub-agent's view.
+
+        Remembers where the reader was in it, since the pane's cursor is the
+        sub-agent's from here on, and carries over what they had not seen: the
+        pill is not drawn over the sub-agent's own pane.
+        """
+        self._parked_cursor = (
+            None if is_at_last_line(text_area) else text_area.buffer.cursor_position
+        )
+        self._unseen_while_parked = self.unseen
+        self.unseen = False
+
     def record_parked_append(self) -> None:
         """Output landed in the main transcript while a sub-agent's view held the
         pane. Nothing is unseen until the main transcript is back on screen."""
         self._unseen_while_parked = True
 
     def restore_main(self, text_area: "TextArea") -> None:
-        """The main transcript is back in the pane: the reader is on its tail or
-        not, and whatever arrived while it was parked is unseen unless they are."""
+        """The main transcript is back in the pane: put the reader where they were.
+
+        A reader who was on the tail lands on the tail of what it has grown to;
+        one who was reading further up stays there. What they had not seen, plus
+        what arrived while it was parked, is unseen unless they are on the tail.
+        """
+        text = text_area.text
+        cursor = len(text) if self._parked_cursor is None else self._parked_cursor
+        text_area.buffer.cursor_position = min(cursor, len(text))
         self.following = is_at_last_line(text_area)
         self.unseen = self._unseen_while_parked and not self.following
         self._unseen_while_parked = False
+        self._parked_cursor = None
 
     def note(self, text_area: "TextArea") -> None:
         """Remember whether *text_area* is on its last line."""

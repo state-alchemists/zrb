@@ -177,6 +177,7 @@ class UIAgentPicker:
         # transcript parked: the pane now shows the first sub-agent's output.
         if self._viewing_agent_id is None:
             self._saved_main_output = self._ui.output_text
+            self._ui.output_follow.park_main(self._ui.output_field)
         self._viewing_agent_id = session.agent_id
         self._show_viewed_agent_output(session.buffered_ui.get_buffered_output())
 

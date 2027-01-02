@@ -208,30 +208,51 @@ def test_restoring_the_main_transcript_off_its_tail_shows_what_arrived_parked():
     follow = OutputFollow()
     text_area = create_output_field(_tail_text(), SimpleLexer(), follow=follow)
     text_area.buffer.cursor_position = 0
+    follow.park_main(text_area)
+    text_area.buffer.cursor_position = len(text_area.text)  # the sub-agent's pane
     follow.record_parked_append()
 
     follow.restore_main(text_area)
 
     assert follow.unseen
     assert not follow.following
+    assert text_area.buffer.cursor_position == 0  # back where they were reading
 
 
-def test_restoring_the_main_transcript_on_its_tail_leaves_nothing_unseen():
+def test_restoring_the_main_transcript_on_its_tail_follows_what_it_grew_to():
     follow = OutputFollow()
     text_area = create_output_field(_tail_text(), SimpleLexer(), follow=follow)
+    follow.park_main(text_area)
+    text_area.text = _tail_text(12)
+    text_area.buffer.cursor_position = 0  # the sub-agent's pane
     follow.record_parked_append()
 
     follow.restore_main(text_area)
 
     assert not follow.unseen
     assert follow.following
+    assert is_at_last_line(text_area)
 
 
 def test_restoring_a_transcript_that_did_not_grow_leaves_nothing_unseen():
     follow = OutputFollow()
     text_area = create_output_field(_tail_text(), SimpleLexer(), follow=follow)
     text_area.buffer.cursor_position = 0
+    follow.park_main(text_area)
 
     follow.restore_main(text_area)
 
     assert not follow.unseen
+
+
+def test_parking_carries_an_unseen_flag_over_and_hides_the_pill_meanwhile():
+    follow = OutputFollow()
+    text_area = create_output_field(_tail_text(), SimpleLexer(), follow=follow)
+    text_area.buffer.cursor_position = 0
+    follow.record_append(was_at_tail=False)
+
+    follow.park_main(text_area)
+    assert not follow.unseen  # the sub-agent's pane is on screen
+    follow.restore_main(text_area)
+
+    assert follow.unseen
