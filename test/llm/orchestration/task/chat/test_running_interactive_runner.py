@@ -6,6 +6,7 @@ import pytest
 
 from zrb.llm.contracts.shared import session_presentation
 from zrb.llm.orchestration.task.chat.running import ChatRunning
+from zrb.llm.presentation.ui import session as ui_session
 
 
 class _ChatTask:
@@ -18,7 +19,7 @@ class _ChatTask:
 async def test_an_interactive_run_with_no_runner_says_so(monkeypatch):
     monkeypatch.setattr(session_presentation, "_runner", None)
 
-    with pytest.raises(RuntimeError, match="No interactive session runner"):
+    with pytest.raises(RuntimeError, match="No interactive session runner") as error:
         await ChatRunning(_ChatTask()).run_interactive_session(  # type: ignore[arg-type]
             ctx=MagicMock(),
             llm_task_core=MagicMock(),
@@ -29,6 +30,13 @@ async def test_an_interactive_run_with_no_runner_says_so(monkeypatch):
             initial_yolo=False,
             initial_attachments=[],
         )
+
+    # The message names the fix, and the names it gives are real.
+    message = str(error.value)
+    assert "register_interactive_runner(run_interactive_session)" in message
+    assert hasattr(session_presentation, "register_interactive_runner")
+    assert "interactive=False" in message
+    assert hasattr(ui_session, "run_interactive_session")
 
 
 @pytest.mark.asyncio

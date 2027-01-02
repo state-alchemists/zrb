@@ -167,10 +167,15 @@ class ChatRunning:
         runner = get_interactive_runner()
         if runner is None:
             raise RuntimeError(
-                "No interactive session runner is registered. An interactive "
-                "chat presents itself through `zrb llm chat`, which registers "
-                "one; a task run another way can only run one-shot "
-                "(run_non_interactive_session)."
+                "No interactive session runner is registered, so this task has "
+                "no UI to run its chat in. `zrb llm chat` registers one when it "
+                "loads. For any other task, register it before the task runs:\n"
+                "    from zrb.llm.contracts.shared.session_presentation import "
+                "register_interactive_runner\n"
+                "    from zrb.llm.presentation.ui.session import "
+                "run_interactive_session\n"
+                "    register_interactive_runner(run_interactive_session)\n"
+                "Or set `interactive=False` to run the message once, without a UI."
             )
         await self._replay_memory_reviews(ctx)
         return await runner(
