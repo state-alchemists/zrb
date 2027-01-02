@@ -74,7 +74,13 @@ class UIKeybindings:
         no_active_choice: "Filter",
         viewing_sub_agent: "Filter",
     ) -> None:
+        # lazy: heavy third-party
+        from prompt_toolkit.filters import Condition
+
         ui = self._ui
+        has_unseen_output = Condition(
+            lambda: ui.output_follow.has_unseen_below(ui.output_field)
+        )
 
         @app_keybindings.add("up", filter=active_choice)
         def _(event):
@@ -99,6 +105,12 @@ class UIKeybindings:
         @app_keybindings.add("pagedown")
         def _(event):
             self._handle_page_output(event, 1)
+
+        # Only while the pill advertises it: otherwise Ctrl+End is the input's
+        # own "end of the draft".
+        @app_keybindings.add("c-end", filter=has_unseen_output)
+        def _(event):
+            self._handle_jump_to_tail(event)
 
         @app_keybindings.add("c-k", filter=no_active_choice)
         def _(event):
@@ -205,6 +217,10 @@ class UIKeybindings:
     def _handle_page_output(self, event: "KeyPressEvent", direction: int) -> None:
         """PageUp/PageDown: move the transcript, not whichever pane has focus."""
         page_output(self._ui.output_field, event, direction, self._ui.output_follow)
+
+    def _handle_jump_to_tail(self, event: "KeyPressEvent") -> None:
+        """Ctrl+End: back to the newest output, following it again."""
+        self._ui.output_follow.jump_to_tail(self._ui.output_field)
 
     def _handle_toggle_focus(self, event: Any) -> None:
         ui = self._ui

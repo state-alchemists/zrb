@@ -148,6 +148,7 @@ class UIOutput:
         # parked snapshot rather than overwriting the viewed pane.
         if self._get_parked_main_output() is not None:
             self._set_main_text(new_text)
+            self.output_follow.record_parked_append()
             return
         self._show_appended_text(new_text, cut, marker)
 
@@ -393,7 +394,7 @@ class UIOutput:
 
         should_scroll_to_end = self._is_cursor_at_last_line(self._ui.output_field.text)
         # Capture follow state before the buffer grows for the refresh loop.
-        self.output_follow.following = should_scroll_to_end
+        self.output_follow.record_append(should_scroll_to_end)
         new_cursor_position = self._get_next_cursor_position(
             len(new_text), should_scroll_to_end, cut, marker
         )

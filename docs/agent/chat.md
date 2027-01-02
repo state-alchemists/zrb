@@ -14,6 +14,7 @@ How to work with the built-in coding agent in your terminal: starting it, the fl
 - [Attach files, images and screenshots](#attach-files-images-and-screenshots)
 - [Recall and queue messages](#recall-and-queue-messages)
 - [Ask a side question with `/btw`](#ask-a-side-question-with-btw)
+- [Read back while a reply streams](#read-back-while-a-reply-streams)
 - [Read the status bar](#read-the-status-bar)
 - [Sessions, quiet chats and peer chats](#sessions-quiet-chats-and-peer-chats)
 - [Voice and photo](#voice-and-photo)
@@ -186,6 +187,14 @@ A submitted message joins a queue and runs when the turn ahead finishes. A corre
 - **Where it appears.** A full-width panel above the input (twelve rows, scrolling), the same place a question or the sub-agent picker appears. It does not enter the transcript or the saved history.
 - **Typing under the panel** starts a message in the input, and `Backspace`, `Delete` and the arrows edit it as usual.
 - **Closing it.** `Enter` closes the panel and leaves the draft unsent, wherever the focus was, except over a prompt waiting for an answer, which is answered first. `Esc` also closes it. A second `/btw` replaces the answer.
+
+## Read back while a reply streams
+
+The transcript follows the newest line until you scroll away from it with the wheel, `PageUp` or `↑`. Then it stays where you put it, so a reply can stream in while you read an earlier one.
+
+- **The pill.** When new output lands below your view, the row under the transcript shows `↓ New output · Ctrl+End or click to jump`. It is not a timer: it stays for as long as you are away from the bottom with something unseen, and goes the moment you are back on the last line, by any route.
+- **Jump.** `Ctrl+End` or a click on the pill takes you to the newest output and follows it again. `Ctrl+End` works only while the pill shows; otherwise it still moves to the end of your draft. Many terminals send no `Ctrl+End`; `PageDown` or the wheel gets you there too.
+- **Sending a message** also puts you back on the bottom, because the reply you are waiting for arrives there.
 
 ## Read the status bar
 

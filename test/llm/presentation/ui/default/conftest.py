@@ -113,6 +113,7 @@ class MockEditingUI:
         if getattr(self, "saved_main_output", None) is not None:
             self.set_output_text(self.saved_main_output)
             self.saved_main_output = None
+            self.output_follow.restore_main(self.output_field)
 
     def execute_hook(self, *args, **kwargs):
         pass

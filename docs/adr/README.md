@@ -328,6 +328,7 @@ Records are numbered in reading order: foundations first, then the task engine, 
 - **ADR-0240** — [The non-interactive loop finalizes its answer like the CLI does](adr-0240.md)
 - **ADR-0241** — [Web chat renders markdown, math and diagrams in the browser](adr-0241.md)
 - **ADR-0242** — [Web chat sanitizes rendered markdown with DOMPurify](adr-0242.md)
+- **ADR-0294** — [A reader scrolled away from the transcript's tail is told, by a pill, that output is waiting](adr-0294.md)
 
 ### Voice and media
 

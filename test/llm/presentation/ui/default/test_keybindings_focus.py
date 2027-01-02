@@ -32,6 +32,7 @@ class MockUI:
 
         self.input_field = MagicMock()
         self.output_field = MagicMock()
+        self.output_follow = MagicMock()
         self.input_field.buffer = MagicMock(text="", cursor_position=0)
 
         self.outputs = []

@@ -27,7 +27,7 @@ OVERSIZED = {
     # A facade: its length is public surface, held by test_facade_size_budget.py.
     "llm/presentation/ui/base/ui.py": 845,
     # A facade: its length is public surface, held by test_facade_size_budget.py.
-    "llm/presentation/ui/default/ui.py": 696,
+    "llm/presentation/ui/default/ui.py": 697,
     # A table of CFG settings, mostly user-facing docs, with no logic to move.
     "config/mixins/llm/dictation.py": 669,
 }

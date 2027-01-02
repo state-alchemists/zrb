@@ -9,6 +9,7 @@ painted in `output_chrome.py`, from text the UI supplies.
 from collections.abc import Awaitable, Callable, Iterable
 from typing import TYPE_CHECKING, Any, cast
 
+from prompt_toolkit.application import get_app
 from prompt_toolkit.filters import Condition, Filter, has_completions, has_selection
 from prompt_toolkit.formatted_text import HTML, AnyFormattedText, to_formatted_text
 from prompt_toolkit.history import History
@@ -27,6 +28,7 @@ from prompt_toolkit.mouse_events import MouseEventType
 from prompt_toolkit.utils import Event
 from prompt_toolkit.widgets import Frame, TextArea
 
+from zrb.config.config import CFG
 from zrb.llm.capabilities.history_manager.any_history_manager import AnyHistoryManager
 from zrb.llm.contracts.config.ui_config import UIConfig
 from zrb.llm.orchestration.custom_command.any_custom_command import AnyCustomCommand
@@ -41,6 +43,7 @@ if TYPE_CHECKING:
     from zrb.llm.presentation.ui.default.app.follow import OutputFollow
     from zrb.llm.presentation.ui.default.selection import UISelection
 
+_NEW_OUTPUT_PILL_TEXT = " ↓ New output · Ctrl+End or click to jump "
 INPUT_FRAME_TITLE = "Ctrl+J newline · Ctrl+E edit · Ctrl+V/Alt+V paste · ESC cancel"
 
 
@@ -147,6 +150,7 @@ def create_layout(
     dock_panels: list[AnyContainer] | None = None,
     input_panel: AnyContainer | None = None,
     input_panel_active: Filter | None = None,
+    follow: "OutputFollow | None" = None,
 ) -> Layout:
     rows = [
         _create_title_bar(title, jargon),
@@ -157,7 +161,7 @@ def create_layout(
         ),
         Window(height=1),
         output_field,
-        Window(height=1),
+        _build_new_output_pill(output_field, follow),
         *_build_queued_panel(queued_messages_text),
         *(dock_panels or []),
         *_input_slot(input_field, input_panel, input_panel_active),
@@ -322,6 +326,34 @@ def _note_follow(follow: "OutputFollow | None", text_area: TextArea) -> None:
 
 def _no_invalidate_events() -> Iterable[Event[object]]:
     return ()
+
+
+def _build_new_output_pill(
+    output_field: TextArea, follow: "OutputFollow | None"
+) -> Window:
+    """The row under the transcript: a pill while output waits below the view.
+
+    Always one row, so the transcript does not jump when the pill comes and
+    goes. Blank without *follow*, or while the reader is at the tail.
+    """
+    if follow is None:
+        return Window(height=1)
+
+    def jump_to_tail(mouse_event):
+        if mouse_event.event_type != MouseEventType.MOUSE_UP:
+            return NotImplemented
+        follow.jump_to_tail(output_field)
+        get_app().invalidate()
+        return None
+
+    def get_text() -> AnyFormattedText:
+        if not follow.has_unseen_below(output_field):
+            return []
+        return [(CFG.LLM_UI_STYLE_STATUS, _NEW_OUTPUT_PILL_TEXT, jump_to_tail)]
+
+    return Window(
+        height=1, content=FormattedTextControl(get_text), align=WindowAlign.CENTER
+    )
 
 
 def _build_queued_panel(
