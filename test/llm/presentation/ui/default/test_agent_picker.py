@@ -6,6 +6,7 @@ from unittest.mock import MagicMock, patch
 from zrb.llm.contracts.shared.ambient_state import current_chat_session_id
 from zrb.llm.presentation.ui.base.confirmation_state import BaseUIConfirmationState
 from zrb.llm.presentation.ui.default.agent_picker import UIAgentPicker
+from zrb.llm.presentation.ui.default.app.follow import OutputFollow
 from zrb.util.contextvar_scope import scoped
 
 
@@ -27,6 +28,7 @@ class FakeUI:
         self._output_field.text = ""
         self._output_field.buffer = MagicMock(cursor_position=0)
         self.confirmation = BaseUIConfirmationState()
+        self.output_follow = OutputFollow()
         self._picker = UIAgentPicker(self)
         self._picker.init_agent_picker_state()
 

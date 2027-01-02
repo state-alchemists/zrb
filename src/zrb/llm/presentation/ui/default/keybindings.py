@@ -74,7 +74,13 @@ class UIKeybindings:
         no_active_choice: "Filter",
         viewing_sub_agent: "Filter",
     ) -> None:
+        # lazy: heavy third-party
+        from prompt_toolkit.filters import Condition
+
         ui = self._ui
+        has_unseen_output = Condition(
+            lambda: ui.output_follow.has_unseen_below(ui.output_field)
+        )
 
         @app_keybindings.add("up", filter=active_choice)
         def _(event):
@@ -100,7 +106,9 @@ class UIKeybindings:
         def _(event):
             self._handle_page_output(event, 1)
 
-        @app_keybindings.add("c-end")
+        # Only while the pill advertises it: otherwise Ctrl+End is the input's
+        # own "end of the draft".
+        @app_keybindings.add("c-end", filter=has_unseen_output)
         def _(event):
             self._handle_jump_to_tail(event)
 

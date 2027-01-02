@@ -188,6 +188,7 @@ class UIAgentPicker:
         if self._saved_main_output is not None:
             self._ui.set_output_text(self._saved_main_output)
             self._saved_main_output = None
+            self._ui.output_follow.restore_main(self._ui.output_field)
         self._invalidate()
 
     def cancel_viewed_agent(self) -> bool:

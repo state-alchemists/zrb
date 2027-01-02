@@ -148,6 +148,7 @@ class UIOutput:
         # parked snapshot rather than overwriting the viewed pane.
         if self._get_parked_main_output() is not None:
             self._set_main_text(new_text)
+            self.output_follow.record_parked_append()
             return
         self._show_appended_text(new_text, cut, marker)
 

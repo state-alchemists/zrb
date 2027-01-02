@@ -64,3 +64,45 @@ def test_reset_while_viewing_a_sub_agent_empties_the_pane_on_screen(editing_ui):
     assert ui.output_text == ""
     ui.append_to_output("notice")
     assert ui.output_text.strip() == "notice"
+
+
+def test_main_output_that_lands_while_a_sub_agent_is_viewed_is_unseen_on_return(
+    editing_ui,
+):
+    ui = editing_ui
+    ui.append_to_output("one\ntwo\nthree")
+    _enter_agent_view(ui, "[sub-agent] reading files\n")
+    ui.append_to_output("four")
+    # The pane on screen is the sub-agent's: nothing is unseen there yet.
+    assert ui.output_follow.unseen is False
+    ui.output_field.buffer.cursor_position = 0  # the reader is not at the tail
+
+    ui.exit_agent_view()
+
+    assert ui.output_follow.unseen is True
+    assert ui.output_follow.following is False
+
+
+def test_nothing_is_unseen_on_return_when_the_main_transcript_did_not_grow(
+    editing_ui,
+):
+    ui = editing_ui
+    ui.append_to_output("one\ntwo\nthree")
+    _enter_agent_view(ui, "[sub-agent] reading files\n")
+    ui.output_field.buffer.cursor_position = 0
+
+    ui.exit_agent_view()
+
+    assert ui.output_follow.unseen is False
+
+
+def test_main_output_is_seen_on_return_when_the_reader_lands_on_the_tail(editing_ui):
+    ui = editing_ui
+    ui.append_to_output("one")
+    _enter_agent_view(ui, "[sub-agent] reading files\n")
+    ui.append_to_output("two")
+
+    ui.exit_agent_view()  # the pane's cursor was at its end, so it is at the tail
+
+    assert ui.output_follow.unseen is False
+    assert ui.output_follow.following is True

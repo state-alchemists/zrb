@@ -48,13 +48,28 @@ def test_ctrl_end_is_bound(setup_bindings):
     assert setup_bindings.get_bindings_for_keys(("c-end",))
 
 
+def _binding(setup_bindings):
+    return setup_bindings.get_bindings_for_keys(("c-end",))[-1]
+
+
 def test_ctrl_end_jumps_to_the_newest_output(mock_ui, setup_bindings):
     mock_ui.output_field.buffer.cursor_position = 0
     mock_ui.output_follow.record_append(was_at_tail=False)
 
-    binding = setup_bindings.get_bindings_for_keys(("c-end",))[-1]
-    binding.handler(MagicMock())
+    assert _binding(setup_bindings).filter()
+    _binding(setup_bindings).handler(MagicMock())
 
     assert is_at_last_line(mock_ui.output_field)
     assert mock_ui.output_follow.following
     assert not mock_ui.output_follow.unseen
+
+
+def test_ctrl_end_is_left_to_the_input_while_no_pill_is_showing(
+    mock_ui, setup_bindings
+):
+    # Nothing unseen: Ctrl+End is the input's own "end of the draft".
+    assert not _binding(setup_bindings).filter()
+
+    # Unseen output, but the reader is already on the last line.
+    mock_ui.output_follow.record_append(was_at_tail=False)
+    assert not _binding(setup_bindings).filter()

@@ -193,7 +193,7 @@ A submitted message joins a queue and runs when the turn ahead finishes. A corre
 The transcript follows the newest line until you scroll away from it with the wheel, `PageUp` or `↑`. Then it stays where you put it, so a reply can stream in while you read an earlier one.
 
 - **The pill.** When new output lands below your view, the row under the transcript shows `↓ New output · Ctrl+End or click to jump`. It is not a timer: it stays for as long as you are away from the bottom with something unseen, and goes the moment you are back on the last line, by any route.
-- **Jump.** `Ctrl+End` or a click on the pill takes you to the newest output and follows it again. Many terminals send no `Ctrl+End`; `PageDown` or the wheel gets you there too.
+- **Jump.** `Ctrl+End` or a click on the pill takes you to the newest output and follows it again. `Ctrl+End` works only while the pill shows; otherwise it still moves to the end of your draft. Many terminals send no `Ctrl+End`; `PageDown` or the wheel gets you there too.
 - **Sending a message** also puts you back on the bottom, because the reply you are waiting for arrives there.
 
 ## Read the status bar

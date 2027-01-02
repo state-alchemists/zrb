@@ -25,6 +25,7 @@ class OutputFollow:
     def __init__(self, following: bool = True) -> None:
         self.following = following
         self.unseen = False
+        self._unseen_while_parked = False
 
     def record_append(self, was_at_tail: bool) -> None:
         """Remember the answer from before an append grew the text.
@@ -34,6 +35,18 @@ class OutputFollow:
         """
         self.following = was_at_tail
         self.unseen = not was_at_tail
+
+    def record_parked_append(self) -> None:
+        """Output landed in the main transcript while a sub-agent's view held the
+        pane. Nothing is unseen until the main transcript is back on screen."""
+        self._unseen_while_parked = True
+
+    def restore_main(self, text_area: "TextArea") -> None:
+        """The main transcript is back in the pane: the reader is on its tail or
+        not, and whatever arrived while it was parked is unseen unless they are."""
+        self.following = is_at_last_line(text_area)
+        self.unseen = self._unseen_while_parked and not self.following
+        self._unseen_while_parked = False
 
     def note(self, text_area: "TextArea") -> None:
         """Remember whether *text_area* is on its last line."""

@@ -202,3 +202,36 @@ def test_an_append_at_the_tail_leaves_nothing_unseen(editing_ui):
     editing_ui.append_to_output("two")
 
     assert not editing_ui.output_follow.unseen
+
+
+def test_restoring_the_main_transcript_off_its_tail_shows_what_arrived_parked():
+    follow = OutputFollow()
+    text_area = create_output_field(_tail_text(), SimpleLexer(), follow=follow)
+    text_area.buffer.cursor_position = 0
+    follow.record_parked_append()
+
+    follow.restore_main(text_area)
+
+    assert follow.unseen
+    assert not follow.following
+
+
+def test_restoring_the_main_transcript_on_its_tail_leaves_nothing_unseen():
+    follow = OutputFollow()
+    text_area = create_output_field(_tail_text(), SimpleLexer(), follow=follow)
+    follow.record_parked_append()
+
+    follow.restore_main(text_area)
+
+    assert not follow.unseen
+    assert follow.following
+
+
+def test_restoring_a_transcript_that_did_not_grow_leaves_nothing_unseen():
+    follow = OutputFollow()
+    text_area = create_output_field(_tail_text(), SimpleLexer(), follow=follow)
+    text_area.buffer.cursor_position = 0
+
+    follow.restore_main(text_area)
+
+    assert not follow.unseen
