@@ -22,6 +22,9 @@ from zrb.llm.contracts.util.spoken import shown_text
 from zrb.llm.orchestration.custom_command.message_expansion import expand_message
 from zrb.llm.orchestration.custom_command.resolver import resolve_custom_commands
 from zrb.llm.orchestration.task.chat.conversation_wiring import resolve_ui_factories
+from zrb.llm.presentation.ui.fallback import (  # noqa: F401 — registers the runner
+    interactive_runner,
+)
 from zrb.session.session import Session
 from zrb.util.cli.style import stylize_muted
 
@@ -159,17 +162,19 @@ class ChatRunning:
         """Run the session through the UI the presentation layer assembles.
 
         Assembling that UI, and running its loop, is presentation work and
-        lives in `zrb.llm.presentation.ui.session`; the command offering an interactive
-        chat registers it there (`builtin/llm/chat.py`). A task asked to run
-        interactively with nothing registered has no way to present itself, so
-        it says that instead of running without the session loop.
+        lives in `zrb.llm.presentation.ui.session`; importing this module registers
+        a stand-in for it (`presentation/ui/fallback/interactive_runner.py`). If
+        something cleared it, a task asked to run interactively has no way to
+        present itself, so it says that instead of running without the session
+        loop.
         """
         runner = get_interactive_runner()
         if runner is None:
             raise RuntimeError(
                 "No interactive session runner is registered, so this task has "
-                "no UI to run its chat in. `zrb llm chat` registers one when it "
-                "loads. For any other task, register it before the task runs:\n"
+                "no UI to run its chat in. A chat task registers one when it "
+                "loads, so something cleared it (`clear_interactive_runner`). "
+                "Register it again before the task runs:\n"
                 "    from zrb.llm.contracts.shared.session_presentation import "
                 "register_interactive_runner\n"
                 "    from zrb.llm.presentation.ui.session import "

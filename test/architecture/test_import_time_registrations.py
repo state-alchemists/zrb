@@ -44,10 +44,14 @@ _REGISTER = re.compile(r"^register(_\w+)?$")
 # made at import). A call count is part of the key's meaning: a second call in
 # the same file is a second registration, and it must be named too.
 REGISTRATIONS: dict[tuple[str, str], tuple[int, str]] = {
-    ("builtin/llm/chat.py", "register_interactive_runner"): (
+    (
+        "llm/presentation/ui/fallback/interactive_runner.py",
+        "register_default_interactive_runner",
+    ): (
         1,
-        "this command alone offers the interactive UI; the task asks L0 for it "
-        "instead of importing the presentation layer",
+        "every chat task may run interactively, and it asks L0 for the runner "
+        "instead of importing the session UI; the runner is a stand-in, so the UI "
+        "loads when a session starts, and it never replaces one the application set",
     ),
     ("builtin/llm/chat.py", "apply_common_tools"): (
         1,

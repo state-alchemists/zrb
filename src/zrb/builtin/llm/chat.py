@@ -49,7 +49,6 @@ from zrb.llm.capabilities.tool_call import (
 from zrb.llm.capabilities.tool_call.tool_policy.replace_in_file_validation import (
     replace_in_file_validation_policy,
 )
-from zrb.llm.contracts.shared.session_presentation import register_interactive_runner
 from zrb.llm.orchestration.common_tools import apply_common_tools
 from zrb.llm.orchestration.custom_command import get_skill_custom_command
 from zrb.llm.orchestration.custom_command.goal.command import create_goal_commands
@@ -62,7 +61,6 @@ from zrb.llm.presentation.emotion import enable_emotion
 from zrb.llm.presentation.screenshot import enable_screenshot
 from zrb.llm.presentation.speech import enable_speech
 from zrb.llm.presentation.typed import enable_typed_input
-from zrb.llm.presentation.ui.session import run_interactive_session
 from zrb.runner.cli import cli
 
 
@@ -164,10 +162,6 @@ llm_chat = LLMChatTask(
 
 # A launch flag reaches `CFG` before the session and its hooks are built.
 llm_chat.before_session = apply_launch_flags
-
-# This command is the only one that offers the interactive UI; a chat run any
-# other way is one-shot and never asks for it.
-register_interactive_runner(run_interactive_session)
 
 # Storage-only: nothing resolves (and `pydantic_ai` does not load) until the
 # first agent build.
